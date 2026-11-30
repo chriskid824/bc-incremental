@@ -1,0 +1,234 @@
+import { Texture } from 'pixi.js';
+import type { Particle } from 'pixi.js';
+import { describe, expect, it } from 'vitest';
+import { TAG } from '../data/tags';
+import type { PayloadView, ShotPoolState } from '../sim';
+import { PROJECTILE_CAP } from '../sim/caps';
+import { MOTION_HOMING, MOTION_LOB, MOTION_STRAIGHT } from '../sim/systems/shots';
+import {
+  LOOK_BARRAGE,
+  LOOK_COLORS,
+  LOOK_ICE,
+  LOOK_PLAIN,
+  LOOK_POISON,
+  SourceLooks,
+} from './effectLooks';
+import type { LookColors } from './effectLooks';
+import { BIG_CONE_SCALE, STRAIGHT, StraightShotLayer } from './straightShots';
+
+const glow = new Texture();
+const streak = new Texture();
+const shard = new Texture();
+
+interface Shot {
+  readonly x?: number;
+  readonly y?: number;
+  readonly vx?: number;
+  readonly vy?: number;
+  readonly motion?: number;
+  readonly round?: number;
+  readonly launched?: number;
+  readonly tags?: number;
+  readonly source?: number;
+  /** A shot that has ended this tick, its payload let go until the pool compacts. */
+  readonly ended?: boolean;
+}
+
+/** A shot pool holding `shots` in its first slots, in order; straight unless they say otherwise. */
+function pool(shots: readonly Shot[]): ShotPoolState {
+  const n = Math.max(1, shots.length);
+  const payload: (PayloadView | null)[] = [];
+  const state: ShotPoolState = {
+    id: new Int32Array(n),
+    motion: new Uint8Array(n),
+    x: new Float64Array(n),
+    y: new Float64Array(n),
+    vx: new Float64Array(n),
+    vy: new Float64Array(n),
+    until: new Int32Array(n),
+    form: new Uint8Array(n),
+    launched: new Int32Array(n),
+    round: new Int32Array(n).fill(-1),
+    payload,
+  };
+  shots.forEach((shot, s) => {
+    state.id[s] = s + 1;
+    state.motion[s] = shot.motion ?? MOTION_STRAIGHT;
+    state.x[s] = shot.x ?? 500;
+    state.y[s] = shot.y ?? 400;
+    state.vx[s] = shot.vx ?? 20;
+    state.vy[s] = shot.vy ?? 0;
+    state.launched[s] = shot.launched ?? 0;
+    state.round[s] = shot.round ?? -1;
+    payload[s] =
+      shot.ended === true
+        ? null
+        : { tags: shot.tags ?? TAG.hit | TAG.projectile, source: shot.source ?? 0 };
+  });
+  return state;
+}
+
+/** The run's sources: the center, the barrage outer, the fire outer and the poison outer. */
+const SOURCES = ['center', 'outer.barrage', 'outer.fire', 'outer.poison'];
+const BARRAGE = 1;
+const FIRE = 2;
+const POISON = 3;
+/** Tags of a cone's hits, and a barrage bullet's. */
+const CONE = TAG.hit | TAG.projectile | TAG.cold;
+const BULLET = TAG.hit | TAG.projectile;
+
+function setup() {
+  const layer = new StraightShotLayer({ glow, streak, shard }, new SourceLooks('frostCrystal'));
+  /** Draws `shots` after tick `tick` at `alpha`; returns the sprites drawn. */
+  const draw = (shots: readonly Shot[], tick = 100, alpha = 1): readonly Particle[] => {
+    layer.update(pool(shots), shots.length, tick, alpha, SOURCES);
+    return layer.view.particleChildren as Particle[];
+  };
+  return { layer, draw };
+}
+
+/** The colour (0xRRGGBB) of a sprite's packColor tint (BGR, alpha on top). */
+const rgbOf = (packed: number): number =>
+  ((packed & 0xff) << 16) | (packed & 0xff00) | ((packed >> 16) & 0xff);
+const tintsOf = (sprites: readonly Particle[]): number[] => sprites.map((p) => rgbOf(p.color));
+const colorsOf = (look: number): LookColors => LOOK_COLORS[look] as LookColors;
+
+describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', () => {
+  it('reads the sim’s straight shots and fits a full pool', () => {
+    expect(STRAIGHT).toBe(MOTION_STRAIGHT);
+    const { draw } = setup();
+    const full: Shot[] = Array.from({ length: PROJECTILE_CAP }, (_, s) => ({
+      round: 1,
+      x: s,
+      tags: CONE,
+    }));
+    // One round of 512 cones: a trail, a shard and a core each.
+    expect(draw(full)).toHaveLength(PROJECTILE_CAP * 3);
+  });
+
+  it('draws only the straight shots: the homing and lobbed ones are other layers’', () => {
+    const { draw } = setup();
+    expect(draw([{ motion: MOTION_HOMING }, { motion: MOTION_LOB }])).toHaveLength(0);
+    expect(draw([{ motion: MOTION_HOMING }, {}, { motion: MOTION_LOB }])).toHaveLength(3);
+  });
+
+  it('draws a fan’s cone as an ice shard pointing where it flies, with a frost trail and a white core', () => {
+    const { draw } = setup();
+    const ice = colorsOf(LOOK_ICE);
+    const round = [-1, 0, 1].map((k) => ({ round: 4, vx: 20, vy: k * 4, tags: CONE }));
+    const sprites = draw(round);
+    expect(sprites).toHaveLength(9);
+    const [trail, body, core] = sprites as Particle[];
+    expect([trail?.texture, body?.texture, core?.texture]).toEqual([streak, shard, glow]);
+    expect(tintsOf([trail, body, core] as Particle[])).toEqual([ice.main, ice.main, 0xffffff]);
+    // The shard's long axis is its texture's y: a quarter turn past the flight, here up −y.
+    expect(body?.rotation).toBeCloseTo(Math.atan2(-4, 20) + Math.PI / 2, 12);
+    expect(trail?.rotation).toBeCloseTo(Math.atan2(-4, 20), 12);
+  });
+
+  it('draws a round of one cone (冰柱, 稜鏡) bigger and in a halo', () => {
+    const { layer, draw } = setup();
+    const fan = draw([
+      { round: 7, tags: CONE },
+      { round: 7, tags: CONE },
+    ]);
+    const fanShard = fan[1] as Particle;
+    const fanLength = fanShard.scaleY;
+    const icicle = draw([{ round: 8, tags: CONE }]);
+    expect(layer.roundCones(7)).toBe(2);
+    expect(layer.roundCones(8)).toBe(1);
+    expect(layer.roundCones(9)).toBe(0);
+    // A trail, a halo, the shard and its core.
+    expect(icicle).toHaveLength(4);
+    expect(icicle.map((p) => p.texture)).toEqual([streak, glow, shard, glow]);
+    expect((icicle[2] as Particle).scaleY).toBeCloseTo(fanLength * BIG_CONE_SCALE, 12);
+  });
+
+  it('keeps a round’s size from the frame it was first seen, as its cones end', () => {
+    const { layer, draw } = setup();
+    draw([{ round: 3 }, { round: 3 }, { round: 3 }]);
+    // Two of its cones hit their enemies and left the pool: the last is no icicle.
+    const last = draw([{ round: 3 }]);
+    expect(layer.roundCones(3)).toBe(3);
+    expect(last).toHaveLength(3);
+  });
+
+  it('draws the barrage’s small shots in its amber, whatever they carry', () => {
+    const { draw } = setup();
+    const amber = colorsOf(LOOK_BARRAGE);
+    for (const tags of [BULLET, CONE]) {
+      const sprites = draw([{ source: BARRAGE, tags }]);
+      expect(sprites.map((p) => p.texture)).toEqual([streak, glow, glow]);
+      expect(tintsOf(sprites)).toEqual([amber.main, amber.main, amber.light]);
+    }
+  });
+
+  it('draws any other straight shot as a bolt in its element’s look, else its source’s', () => {
+    const { draw } = setup();
+    // 冰晶哨's cones (a projectiles effect: round −1) carry cold.
+    expect(tintsOf(draw([{ source: FIRE, tags: CONE }]))).toEqual([
+      colorsOf(LOOK_ICE).main,
+      colorsOf(LOOK_ICE).main,
+      colorsOf(LOOK_ICE).light,
+    ]);
+    expect(tintsOf(draw([{ source: POISON, tags: BULLET }]))).toEqual([
+      colorsOf(LOOK_POISON).main,
+      colorsOf(LOOK_POISON).main,
+      colorsOf(LOOK_POISON).light,
+    ]);
+    // A shot that ended this tick, its payload let go: plain.
+    expect(tintsOf(draw([{ ended: true }]))).toEqual([
+      colorsOf(LOOK_PLAIN).main,
+      colorsOf(LOOK_PLAIN).main,
+      colorsOf(LOOK_PLAIN).light,
+    ]);
+  });
+
+  it('draws a shot back by the rest of its tick’s move, its trail no longer than its way so far', () => {
+    const { draw } = setup();
+    // Launched on tick 100 and drawn after it: where it starts, no trail yet.
+    const fresh = draw([{ x: 500, launched: 100, source: BARRAGE }], 100, 0.25);
+    expect(fresh).toHaveLength(2);
+    expect((fresh[0] as Particle).x).toBe(500);
+    // A tick on (it moved 20 to 520): at alpha 0.25 it is 15 back, 5 along its way.
+    const young = draw([{ x: 520, launched: 100, source: BARRAGE }], 101, 0.25);
+    expect(young).toHaveLength(3);
+    expect(young.map((p) => p.x)).toEqual([505, 505, 505]);
+    expect((young[0] as Particle).scaleX).toBeCloseTo(5 / 64, 12);
+    // Long in flight: its full trail.
+    const old = draw([{ x: 900, launched: 60, source: BARRAGE }], 101, 0.25);
+    expect((old[0] as Particle).scaleX).toBeCloseTo(34 / 64, 12);
+  });
+
+  it('tells which way the newest round flies, once, for 霜晶’s attack pose', () => {
+    const { layer, draw } = setup();
+    expect(Number.isNaN(layer.newRoundAngle)).toBe(true);
+    const fan = [-1, 0, 1].map((k) => ({ round: 11, vx: 0, vy: 20, x: 500 + k * 4 }));
+    /** A round of 3 cones fanned 0.2 apart about `angle`. */
+    const round = (serial: number, angle: number): Shot[] =>
+      [-1, 0, 1].map((k) => ({
+        round: serial,
+        vx: 20 * Math.cos(angle + k * 0.2),
+        vy: 20 * Math.sin(angle + k * 0.2),
+      }));
+    draw(fan);
+    expect(layer.newRoundAngle).toBeCloseTo(Math.PI / 2, 12);
+    // Seen before: none new.
+    draw(fan);
+    expect(Number.isNaN(layer.newRoundAngle)).toBe(true);
+    // Two new rounds in one frame, the newer first in the pool: the newer's, its fan's middle.
+    draw([...fan, ...round(13, Math.PI), ...round(12, -Math.PI / 2)]);
+    expect(Math.abs(layer.newRoundAngle)).toBeCloseTo(Math.PI, 12);
+    // A barrage bullet or a bolt is no round.
+    draw([{ source: BARRAGE }, { source: FIRE }]);
+    expect(Number.isNaN(layer.newRoundAngle)).toBe(true);
+  });
+
+  it('forgets its rounds and sprites on reset', () => {
+    const { layer, draw } = setup();
+    draw([{ round: 5 }]);
+    layer.reset();
+    expect([layer.roundCones(5), layer.view.particleChildren.length]).toEqual([0, 0]);
+    expect(Number.isNaN(layer.newRoundAngle)).toBe(true);
+  });
+});

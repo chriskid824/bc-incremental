@@ -2,13 +2,17 @@
  * V1a and V1b's view members and their render helpers (src/render/simViews.ts): a zone's slow by
  * its slot through ZonePoolState's record and slow, the pool's own arrays, as zones are added,
  * end and are evicted; and ShotPoolState.launched, written at every shot's spawn and carried
- * through the pool's compaction, with a lob's flight progress from it.
+ * through the pool's compaction, with a lob's flight progress from it. V2's: a zone's look terms
+ * by its slot the same way, its pulses on the ticks render's pulseAge counts from, and a shot's
+ * round and payload, a fan round's cones together in the pool.
  */
 
 import { describe, expect, it } from 'vitest';
 import type { SignatureSpec } from '../data/rules';
+import { TAG } from '../data/tags';
+import { APPLIED_AILMENTS } from '../data/triggers';
 import type { GroundZoneSpec, TriggerSpec } from '../data/triggers';
-import { ZONE_SOURCE_CAP } from '../sim/caps';
+import { PULSE_TICKS, ZONE_SOURCE_CAP } from '../sim/caps';
 import { runEffect } from '../sim/effects/execute';
 import { createEffectEntry } from '../sim/effects/queue';
 import { SHATTER_TRIGGER } from '../sim/effects/types';
@@ -29,7 +33,18 @@ import { stepZones } from '../sim/systems/zones';
 import { centerTriggers, makeConfig, makeStats, makeTestData, placedEnemies } from '../sim/testing';
 import { NO_INPUT } from '../sim/types';
 import type { ShotPoolState, SimEvent, ZonePoolState } from '../sim/types';
-import { lobProgress, zoneSlowAt } from './simViews';
+import {
+  lobProgress,
+  shotSourceAt,
+  shotTagsAt,
+  zoneAilmentAt,
+  zoneFrostAt,
+  zoneScaleAt,
+  zoneSlowAt,
+  zoneSourceAt,
+  zoneTagsAt,
+} from './simViews';
+import { pulseAge } from './zones';
 
 type ZoneEvent = Extract<SimEvent, { type: 'zone' }>;
 type LobEvent = Extract<SimEvent, { type: 'lob' }>;
@@ -61,13 +76,16 @@ function zoneCtx(): RunContext {
   });
 }
 
-/** Runs zone effect k at a spot of its own; returns the tick's events, the zone's first. */
-function addZoneOf(ctx: RunContext, k: number, spot: number): SimEvent[] {
+/**
+ * Runs zone effect k at a spot of its own, credited to source `source`; returns the tick's
+ * events, the zone's first.
+ */
+function addZoneOf(ctx: RunContext, k: number, spot: number, source = 0): SimEvent[] {
   const entry = createEffectEntry();
   entry.effect = (ctx.build.triggers[FIRST + k] as CompiledTrigger).effectStart;
   entry.depth = 0;
   entry.origin = -1;
-  entry.source = 0;
+  entry.source = source;
   entry.x = 200 + (spot % 30) * 50;
   entry.y = 200 + (Math.floor(spot / 30) % 16) * 50;
   ctx.events.length = 0;
@@ -318,6 +336,8 @@ describe('lobProgress (V1b)', () => {
     until: Int32Array.of(until),
     form: Uint8Array.of(0),
     launched: Int32Array.of(launched),
+    round: Int32Array.of(-1),
+    payload: [null],
   });
 
   it('is 0 on the launch tick, 1 on the landing tick and linear between, clamped outside', () => {
@@ -366,5 +386,229 @@ describe('lobProgress (V1b)', () => {
       flights++;
     }
     expect(flights).toBeGreaterThan(20);
+  });
+});
+
+describe('a zone’s look terms (V2): its source, frost, ailment, scale and tags by its slot', () => {
+  /** 凍土's frost alone, 暴風雪's cold hits with frost, 毒雲's poison alone, 焦痕's burning hits. */
+  const LOOK_ZONES: readonly GroundZoneSpec[] = [
+    {
+      kind: 'groundZone',
+      radius: 60,
+      durationSec: 2,
+      damagePctPerSec: 0,
+      addFrostPerSec: 0.2,
+      element: 'cold',
+    },
+    {
+      kind: 'groundZone',
+      radius: 200,
+      durationSec: 2,
+      damagePctPerSec: 0.6,
+      addFrostPerSec: 0.4,
+      element: 'cold',
+    },
+    { kind: 'groundZone', radius: 80, durationSec: 0.5, damagePctPerSec: 0, ailment: 'poison' },
+    { kind: 'groundZone', radius: 50, durationSec: 3, damagePctPerSec: 0.2, ailment: 'burn' },
+  ];
+  /** Each one's frost a pulse, its ailment's ordinal, whether it hits, and its hits' cold. */
+  const TERMS: readonly (readonly [number, number, boolean, boolean])[] = [
+    [0.05, -1, false, true],
+    [0.1, -1, true, true],
+    [0, APPLIED_AILMENTS.indexOf('poison'), false, false],
+    [0, APPLIED_AILMENTS.indexOf('burn'), true, false],
+  ];
+  const lookCtx = (): RunContext =>
+    placedEnemies([], {
+      stats: makeStats({ damage: 400, critChance: 0 }, [], centerTriggers(LOOK_ZONES.map(idle))),
+    });
+
+  it('are the pool’s own arrays: the view copies nothing', () => {
+    const ctx = lookCtx();
+    const view: ZonePoolState = ctx.state.zones;
+    const pool = ctx.sys.zones;
+    expect(view.source).toBe(pool.source);
+    expect(view.frost).toBe(pool.frost);
+    expect(view.ailment).toBe(pool.ailment);
+    expect(view.scale).toBe(pool.scale);
+    expect(view.payload).toBe(pool.payload);
+  });
+
+  it('reads each zone’s terms by its slot as older zones end and are evicted', () => {
+    const ctx = lookCtx();
+    const kindOf = new Map<number, number>();
+    const sourceOf = new Map<number, number>();
+    let spot = 0;
+    let checked = 0;
+    let moved = 0;
+    for (let t = 0; t < 420; t++) {
+      const burst = t % 140 === 70 ? ZONE_SOURCE_CAP + 2 : t % 5 === 0 ? 1 : 0;
+      for (let b = 0; b < burst; b++) {
+        const k = (t + b) % LOOK_ZONES.length;
+        const source = (t + b) % 3 === 0 ? 1 : 0;
+        const events = addZoneOf(ctx, k, spot++, source);
+        const added = events.find((event): event is ZoneEvent => event.type === 'zone');
+        expect(added?.source).toBe(source);
+        kindOf.set(added?.id ?? -1, k);
+        sourceOf.set(added?.id ?? -1, source);
+      }
+      ctx.now = ++ctx.state.tick;
+      ctx.events.length = 0;
+      stepZones(ctx);
+      const z = ctx.state.zones;
+      for (let s = 0; s < ctx.state.zoneCount; s++) {
+        const id = z.id[s] as number;
+        const [frost, ailment, hits, cold] = TERMS[kindOf.get(id) as number] as [
+          number,
+          number,
+          boolean,
+          boolean,
+        ];
+        const at = `tick ${ctx.now} slot ${s}`;
+        expect(zoneSourceAt(z, s), at).toBe(sourceOf.get(id));
+        expect(zoneFrostAt(z, s), at).toBeCloseTo(frost, 12);
+        expect(zoneAilmentAt(z, s), at).toBe(ailment);
+        expect(zoneScaleAt(z, s) > 0, at).toBe(hits);
+        expect((zoneTagsAt(z, s) & TAG.cold) !== 0, at).toBe(cold);
+        if (z.record[s] !== s) moved++;
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+    expect(moved).toBeGreaterThan(200);
+  });
+
+  it('pulses on the ticks pulseAge (src/render/zones.ts) counts from, each of them', () => {
+    // An enemy in each spot, standing still, too tough to die of these hits.
+    const spots = Array.from({ length: 6 }, (_, i) => ({ x: 300 + i * 220, y: 300 }));
+    const ctx = placedEnemies(spots, {
+      stats: makeStats(
+        { damage: 1e-6, critChance: 0 },
+        [],
+        centerTriggers([idle(LOOK_ZONES[3] as GroundZoneSpec)]),
+      ),
+    });
+    const made = new Map<number, ZoneEvent & { readonly created: number }>();
+    const pulses = new Map<number, number>();
+    for (let t = 0; t < 600; t++) {
+      if (t % 23 === 0 && t < 400) {
+        const entry = createEffectEntry();
+        entry.effect = (ctx.build.triggers[FIRST] as CompiledTrigger).effectStart;
+        entry.depth = 0;
+        entry.origin = -1;
+        entry.source = 0;
+        const spot = spots[(t / 23) % spots.length] as { x: number; y: number };
+        entry.x = spot.x;
+        entry.y = spot.y;
+        ctx.events.length = 0;
+        runEffect(ctx, entry);
+        for (const event of ctx.events) {
+          if (event.type === 'zone') made.set(event.id, { ...event, created: ctx.now });
+        }
+      }
+      ctx.now = ++ctx.state.tick;
+      ctx.events.length = 0;
+      stepZones(ctx);
+      for (const event of ctx.events) {
+        if (event.type !== 'pulse' || event.kind !== 'zone') continue;
+        const zone = made.get(event.id) as ZoneEvent & { readonly created: number };
+        expect(pulseAge(event.id, zone.created, ctx.now), `zone ${event.id}`).toBe(0);
+        pulses.set(event.id, (pulses.get(event.id) ?? 0) + 1);
+      }
+    }
+    // Each zone pulsed on every tick pulseAge counts from: 12 in its 3 s.
+    expect(made.size).toBeGreaterThan(15);
+    for (const [id, zone] of made) {
+      let due = 0;
+      for (let tick = zone.created + 1; tick <= zone.expiresAt; tick++) {
+        if (pulseAge(id, zone.created, tick) === 0) due++;
+      }
+      expect(due).toBe((zone.expiresAt - zone.created) / PULSE_TICKS);
+      expect(pulses.get(id), `zone ${id}`).toBe(due);
+    }
+  });
+});
+
+describe('a shot’s round and payload (V2), read by shotTagsAt and shotSourceAt', () => {
+  it('are the pool’s own arrays, carried through the compaction; an ended shot’s payload is let go', () => {
+    const ctx = placedEnemies([{ x: 1700, y: 100 }]);
+    const p = (ctx.emitters[0] as { payload: Payload }).payload;
+    const shots: ShotPoolState = ctx.state.shots;
+    expect(shots.round).toBe(ctx.shots.round);
+    expect(shots.payload).toBe(ctx.shots.payload);
+    // Three straight shots, the second ending first; the third of fan round 9.
+    [8, 4, 8].forEach((until, k) => {
+      ctx.now = k + 1;
+      spawnShot(
+        ctx,
+        MOTION_STRAIGHT,
+        600,
+        540,
+        -1,
+        0,
+        until,
+        p,
+        1,
+        1,
+        0,
+        0,
+        -1,
+        false,
+        k === 2 ? 9 : -1,
+        -1,
+        null,
+      );
+    });
+    expect(Array.from(shots.round.subarray(0, 3))).toEqual([-1, -1, 9]);
+    expect([0, 1, 2].map((s) => [shotTagsAt(shots, s), shotSourceAt(shots, s)])).toEqual([
+      [p.tags, p.source],
+      [p.tags, p.source],
+      [p.tags, p.source],
+    ]);
+    ctx.now = 4;
+    for (let s = 0; s < ctx.shots.count; s++) stepShot(ctx, s);
+    // Ended, not yet compacted: no tags, no source.
+    expect([shotTagsAt(shots, 1), shotSourceAt(shots, 1)]).toEqual([0, -1]);
+    compactShots(ctx);
+    expect(Array.from(shots.round.subarray(0, 2))).toEqual([-1, 9]);
+    expect(shotTagsAt(shots, 1)).toBe(p.tags);
+  });
+
+  it('keeps each fan round’s cones together in the pool, as straightShots.ts counts them', () => {
+    const sim = createSimulation(
+      makeConfig({
+        seed: 4,
+        stats: makeStats({ damage: 6, maxLife: 1e6, attackSpeed: 4, projectileCount: 5 }),
+        signature: { id: 'iceFan' },
+        startWave: 8,
+        maxTicks: 900,
+      }),
+      makeTestData(),
+    );
+    const rounds = new Set<number>();
+    let cones = 0;
+    while (!sim.state.finished) {
+      sim.step(NO_INPUT);
+      const shots = sim.state.shots;
+      const done = new Set<number>();
+      let last = 0;
+      for (let s = 0; s < sim.state.shotCount; s++) {
+        const cone = shots.motion[s] === MOTION_STRAIGHT && (shots.round[s] as number) > 0;
+        const round = cone ? (shots.round[s] as number) : 0;
+        // A round's cones lie in one run of slots, nothing between: once left, never met again.
+        if (round !== last) {
+          if (last > 0) done.add(last);
+          expect(done.has(round), `round ${round} at tick ${sim.state.tick}`).toBe(false);
+          last = round;
+        }
+        if (!cone) continue;
+        expect(shotTagsAt(shots, s) & TAG.cold).toBe(TAG.cold);
+        expect(sim.state.sources[shotSourceAt(shots, s)]).toBe('center');
+        rounds.add(round);
+        cones++;
+      }
+    }
+    expect(rounds.size).toBeGreaterThan(30);
+    expect(cones).toBeGreaterThan(500);
   });
 });
