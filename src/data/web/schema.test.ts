@@ -14,6 +14,7 @@ import {
   NodeSlotSchema,
   OuterDefSchema,
   PayloadEffectSchema,
+  WebNodeSchema,
   WebScopeSchema,
 } from './schema';
 import type {
@@ -579,6 +580,34 @@ describe('web content schemas', () => {
   });
 });
 
+describe("a node's priceFactor (E17)", () => {
+  const STAR = node('outer.greed.main.miser', 'keystone', 'outer.greed', {
+    at: 'outerEdge',
+    place: 'keystone',
+  });
+
+  it('accepts a node without one and any finite factor, which validation ranges', () => {
+    expect(issuePaths(WebNodeSchema, STAR)).toEqual([]);
+    for (const factor of [1.5, 0.8, 1, 0, -1, 1e-9]) {
+      const priced = { ...STAR, priceFactor: factor };
+      expect(issuePaths(WebNodeSchema, priced), String(factor)).toEqual([]);
+      expect(WebNodeSchema.parse(priced)).toEqual(priced);
+    }
+  });
+
+  it.each([
+    ['NaN', Number.NaN, 'invalid_type'],
+    ['Infinity', Infinity, 'invalid_type'],
+    ['−Infinity', -Infinity, 'invalid_type'],
+    ['a string', '1.5', 'invalid_type'],
+    ['null', null, 'invalid_type'],
+  ] as const)('refuses %s', (_label, factor, code) => {
+    expect(issueCodes(WebNodeSchema, { ...STAR, priceFactor: factor })).toEqual([
+      ['priceFactor', code],
+    ]);
+  });
+});
+
 describe('PayloadEffectSchema', () => {
   it.each([
     ['a slash, placed by the event', CRIT_SLASH],
@@ -595,6 +624,10 @@ describe('PayloadEffectSchema', () => {
     ['a coin', { kind: 'coinHit', multiplier: 10, ignoreShield: true }],
     ['a burn spread', { kind: 'spreadAilment', ailment: 'burn', radius: 100, effect: 0.5 }],
     ['a thaw (E6)', { kind: 'thaw' }],
+    ['a pull to the aura’s edge (E15)', { kind: 'pull', to: 'auraEdge' }],
+    ['a pull to a distance (E15)', { kind: 'pull', to: 120 }],
+    ['a spend of the run’s shards (E17)', { kind: 'spendShards', fraction: 0.001 }],
+    ['an interest payout (E17), which validation keeps to waveCleared', { kind: 'interest' }],
   ] as const)('accepts %s', (_label, effect) => {
     expect(PayloadEffectSchema.parse(effect)).toEqual(effect);
   });

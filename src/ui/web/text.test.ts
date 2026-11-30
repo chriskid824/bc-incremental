@@ -198,6 +198,12 @@ describe('STAT_FORMAT (R3, F52)', () => {
       'droneSpeed',
       'summonDuration',
       'barrageSplit',
+      'orbitSpeed',
+      'thornsArea',
+      'walletWeight',
+      'interestRate',
+      'bonusWaveInterest',
+      'shardExponent',
     ]);
   });
 
@@ -455,6 +461,28 @@ function kitchenSink(): NodeEffects {
       when: [{ ailment: 'burn' }, { targetHas: 'frozen' }],
       do: [{ kind: 'thaw' }],
     },
+    // E15: ◆引力's pull to the aura's edge, and one to a distance.
+    {
+      on: 'periodic',
+      every: 4,
+      target: { pick: 'outermost', excludeBoss: true },
+      do: [{ kind: 'pull', to: 'auraEdge' }],
+    },
+    { on: 'hit', do: [{ kind: 'pull', to: 120 }] },
+    // E17: ◆撒幣's spend before its coin, paid only while the target lives (G5), and a spend
+    // paid on every firing.
+    {
+      on: 'nthAttack',
+      every: 10,
+      do: [
+        { kind: 'spendShards', fraction: 0.001, liveTarget: true },
+        { kind: 'coinHit', multiplier: 10, ignoreShield: true, ignoreArmour: true },
+      ],
+    },
+    { on: 'waveStart', do: [{ kind: 'spendShards', fraction: 0.05 }] },
+    // E17: 利息's payout at the clear, at its defaults and with both fields set.
+    { on: 'waveCleared', do: [{ kind: 'interest' }] },
+    { on: 'waveCleared', do: [{ kind: 'interest', rateStep: 0.0025, rateMax: 0.15 }] },
     // Each center event's fan-outs (status, self, placement) and a selector's.
     ...CENTER_EVENTS.flatMap((on): TriggerSpec[] => [
       { on, do: [{ kind: 'applyAilment', ailment: 'poison', stacks: 2 }] },
@@ -486,6 +514,11 @@ function kitchenSink(): NodeEffects {
     })),
     { on: 'hit', when: [{ targetFrostAtLeast: 0.3 }], do: [heal] },
     { on: 'hit', when: [{ targetIs: 'highestHp' }], do: [heal] },
+    // E14's combo condition: a count, and 滿層 (◆爆發's).
+    { on: 'periodic', every: 1, when: [{ comboAtLeast: 15 }], do: [heal] },
+    { on: 'nthAttack', every: 5, when: [{ comboAtLeast: 'full' }], do: [heal] },
+    // E15's aura condition.
+    { on: 'hit', when: [{ inAura: true }], do: [heal] },
     ...TARGET_PICKS.map((pick): TriggerSpec => ({ on: 'hit', target: { pick }, do: [heal] })),
     ...(['outward', 'nearest', 'eventTarget', 'along', 'flight'] as const).map(
       (toward): TriggerSpec => ({
@@ -556,12 +589,24 @@ function kitchenSink(): NodeEffects {
       damagePct: 1,
       chainJumps: 1,
     },
+    // E16: 刺蝟's six at once, tagged thorns.
+    {
+      kind: 'strike',
+      name: 'hedgehog',
+      periodSec: 1,
+      target: { pick: 'nearest', range: 200 },
+      targets: 6,
+      damagePct: 0.75,
+      tags: ['thorns'],
+    },
     { kind: 'drone', drones: 2, turrets: 1 },
     { kind: 'drone', drones: 1, turrets: 2 },
     { kind: 'aura', everyNth: { n: 4, mult: 4 }, corona: { periodSec: 2, damagePct: 1 } },
     { kind: 'orbit', ring: 1, count: 2 },
     { kind: 'orbit' },
     { kind: 'barrage' },
+    // E17: 金山's gold ring.
+    { kind: 'goldRing', radius: 200, dropPct: 0.5 },
   ];
   return effects({
     modifiers,
@@ -889,6 +934,482 @@ describe('every template, through one node (§4.7)', () => {
         modifiers: [
           { stat: 'barrageSplit', kind: 'flat', value: 0.15 },
           { stat: 'barragePierce', kind: 'flat', value: 1 },
+        ],
+      });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        '+2 Combo stack cap',
+        'Every 5 attacks (at full combo): repeat the signature attack 1 time at 100% damage',
+        'Every 1 s (at 15+ combo stacks, 50% chance): heal 1% of max life',
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        '連擊層數上限 +2',
+        '每 5 次攻擊（連擊滿層時）：重複招牌攻擊 1 次，每次 100% 傷害',
+        '每 1 秒（連擊 15 層以上時，50% 機率）：回復 1% 生命',
+      ],
+    ],
+  ] as const)(
+    'writes a comboCap modifier, ◆爆發’s full combo and a count of stacks on a notable, in %s (E14)',
+    (locale, expected) => {
+      // Plants the condition's text missing (the registry's key unfilled), or 'full' as a count.
+      const web = withEffects(fire, NOTABLE, {
+        modifiers: [{ stat: 'comboCap', kind: 'flat', value: 2 }],
+        triggers: [
+          {
+            on: 'nthAttack',
+            every: 5,
+            when: [{ comboAtLeast: 'full' }],
+            do: [{ kind: 'repeatAttack', count: 1, damagePct: 1 }],
+          },
+          {
+            on: 'periodic',
+            every: 1,
+            when: [{ comboAtLeast: 15 }, { chance: 0.5 }],
+            do: [{ kind: 'heal', lifePct: 0.01 }],
+          },
+        ],
+      });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        '20% increased Damage (against enemies inside the aura)',
+        'On hitting elites inside the aura (50% chance): heal 1% of max life',
+        'Every 4 attacks (against enemies inside the aura): heal 1% of max life',
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        '傷害提高 20%（對光環內的敵人）',
+        '擊中光環內的菁英時（50% 機率）：回復 1% 生命',
+        '每 4 次攻擊（對光環內的敵人）：回復 1% 生命',
+      ],
+    ],
+  ] as const)(
+    'writes ◆弱化’s inAura modifier and a hit trigger’s inAura as enemies inside the aura, in %s (E15)',
+    (locale, expected) => {
+      // Plants the condition's text missing, left off the enemies (ENEMY_CONDITIONS), or written
+      // through another condition's branch, which asks for a key that does not ship.
+      const web = withEffects(fire, NOTABLE, {
+        modifiers: [{ stat: 'damage', kind: 'increased', value: 0.2, when: [{ inAura: true }] }],
+        triggers: [
+          {
+            on: 'hit',
+            when: [{ inAura: true }, { targetKind: 'elite' }, { chance: 0.5 }],
+            do: [{ kind: 'heal', lifePct: 0.01 }],
+          },
+          {
+            on: 'nthAttack',
+            every: 4,
+            when: [{ inAura: true }],
+            do: [{ kind: 'heal', lifePct: 0.01 }],
+          },
+        ],
+      });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+      const asked = new Set<string>();
+      describeNode(web, NOTABLE, 1, recording(lookups[locale], asked));
+      expect([...asked].filter((key) => !lookups[locale].has(key))).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        [
+          '+1 Ignore shields (tagged aura only)',
+          'Aura: each pulse, enemies around you take 25% damage, one pulse in 4 hits, at ×4',
+        ],
+        [
+          'Aura: each pulse, enemies around you take 25% damage, and a corona every 8 s: ' +
+            "every enemy takes ×1 a pulse's damage",
+        ],
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        [
+          '無視護盾 +1（限光環標籤）',
+          '光環：每次脈衝，你周圍的敵人受到 25% 傷害，每 4 次脈衝只打一次，傷害 ×4',
+        ],
+        ['光環：每次脈衝，你周圍的敵人受到 25% 傷害，每 8 秒放一次日冕：所有敵人受到 ×1 脈衝傷害'],
+      ],
+    ],
+  ] as const)(
+    'writes 聚能脈衝’s and 日冕’s aura grants as their nodes hold them, not as the aura they combine into, in %s (E15)',
+    (locale, expected) => {
+      // A node's text reads its own grant (grantText), its unset damagePct at the default; the
+      // run combines the source's grants (lead ruling W1), which no node's text sees.
+      const focus = withEffects(fire, NOTABLE, {
+        modifiers: [{ stat: 'ignoreShield', kind: 'flat', value: 1, tags: ['aura'] }],
+        emitters: [{ kind: 'aura', everyNth: { n: 4, mult: 4 } }],
+      });
+      const corona = withEffects(fire, NOTABLE, {
+        emitters: [{ kind: 'aura', corona: { periodSec: 8, damagePct: 1 } }],
+      });
+      expect([linesOf(focus, NOTABLE, locale), linesOf(corona, NOTABLE, locale)]).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ['en', '+2 Combo stack cap per rank (2/3: +4)'],
+    ['zh-TW', '每級連擊層數上限 +2（2/3：+4）'],
+  ] as const)(
+    'writes 動能’s 層數上限 on a ranked node, a flat count a rank with its total, in %s (E14)',
+    (locale, line) => {
+      // ranked('comboCap', 2, 3, 'flat') at rank 2: stacks, never a percentage.
+      const web = withEffects(fire, 'fire.center.alpha.r1', {
+        modifiers: [{ stat: 'comboCap', kind: 'flat', value: 2 }],
+      });
+      expect(linesOf(web, 'fire.center.alpha.r1', locale, 2)).toEqual([line]);
+    },
+  );
+
+  it.each([
+    ['en', '15% increased Orbit speed per rank (2/3: +30%)'],
+    ['zh-TW', '每級環繞球轉速提高 15%（2/3：+30%）'],
+  ] as const)(
+    'writes 環繞’s 轉速 on a ranked node, an increased percentage a rank with its total, in %s (E15)',
+    (locale, line) => {
+      // ranked('orbitSpeed', 0.15, 3) at rank 2: a percentage, as the increased stats beside it.
+      const web = withEffects(fire, 'fire.center.alpha.r1', {
+        modifiers: [{ stat: 'orbitSpeed', kind: 'increased', value: 0.15 }],
+      });
+      expect(linesOf(web, 'fire.center.alpha.r1', locale, 2)).toEqual([line]);
+    },
+  );
+
+  it.each([
+    ['en', '15% increased Thorns area per rank (2/3: +30%)'],
+    ['zh-TW', '每級荊棘範圍提高 15%（2/3：+30%）'],
+  ] as const)(
+    'writes 尖刺’s 荊棘範圍 on a ranked node, an increased percentage a rank with its total, in %s (E16)',
+    (locale, line) => {
+      // ranked('thornsArea', 0.15, 3) at rank 2: a percentage, as bombRadius's and orbitSpeed's.
+      const web = withEffects(fire, 'fire.center.alpha.r1', {
+        modifiers: [{ stat: 'thornsArea', kind: 'increased', value: 0.15 }],
+      });
+      expect(linesOf(web, 'fire.center.alpha.r1', locale, 2)).toEqual([line]);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        'Every 1 s, a strike on the nearest enemy within 200: 75% damage, up to 6 enemies at ' +
+          'once, tagged thorns',
+        'Every 2 s, a strike on the farthest enemy: 100% damage, radius 40, tagged thorns and ' +
+          'projectile',
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        '每 1 秒一道打擊，打半徑 200 內最近的敵人，75% 傷害，一次最多打 6 隻，帶荊棘標籤',
+        '每 2 秒一道打擊，打最遠的敵人，100% 傷害，範圍半徑 40，帶荊棘、投射物標籤',
+      ],
+    ],
+  ] as const)(
+    'writes 刺蝟’s strike of targets 6 tagged thorns on a notable, its targets and tags quoted, in %s (E16)',
+    (locale, expected) => {
+      // Plants the targets or the tags left out of the line.
+      const web = withEffects(fire, NOTABLE, {
+        emitters: [
+          {
+            kind: 'strike',
+            name: 'hedgehog',
+            periodSec: 1,
+            target: { pick: 'nearest', range: 200 },
+            targets: 6,
+            damagePct: 0.75,
+            tags: ['thorns'],
+          },
+          {
+            kind: 'strike',
+            name: 'one',
+            periodSec: 2,
+            target: { pick: 'farthest' },
+            targets: 1,
+            damagePct: 1,
+            radius: 40,
+            tags: ['thorns', 'projectile'],
+          },
+        ],
+      });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        "Every 4 s, at the enemy farthest from you (never a boss): pull it to the aura's edge",
+        'On hitting enemies: pull it to within 120 of you',
+      ],
+    ],
+    [
+      'zh-TW',
+      ['每 4 秒，對離你最遠的敵人（不含 Boss）：拉到光環邊緣', '擊中敵人時：拉到離你 120 以內'],
+    ],
+  ] as const)(
+    'writes ◆引力’s pull to the aura’s edge and a pull to a distance on a notable, in %s (E15)',
+    (locale, expected) => {
+      // Plants the pull's text missing, or its distance unquoted.
+      const web = withEffects(fire, NOTABLE, {
+        triggers: [
+          {
+            on: 'periodic',
+            every: 4,
+            target: { pick: 'outermost', excludeBoss: true },
+            do: [{ kind: 'pull', to: 'auraEdge' }],
+          },
+          { on: 'hit', do: [{ kind: 'pull', to: 120 }] },
+        ],
+      });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ['en', ['+50% Wallet weight']],
+    ['zh-TW', ['錢包碎片權重 +50%']],
+  ] as const)(
+    'writes ◆金庫’s flat walletWeight 0.5 as a percentage on the weight, in %s (E17)',
+    (locale, expected) => {
+      // Plants walletWeight read as a number (+0.5), or its name missing.
+      const web = withEffects(fire, NOTABLE, { modifiers: [flat('walletWeight', 0.5)] });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        '+1% Interest rate',
+        '+200% Bonus wave interest',
+        "At the end of each wave: earn interest on this run's shards, the rate rising 0.5 percentage points each time, at most 10%",
+        "At the end of each wave (50% chance): earn interest on this run's shards, the rate rising 0.25 percentage points each time, at most 15%",
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        '利率 +1%',
+        '獎勵波利息倍率 +200%',
+        '每波結束時：拿本局碎片的一部分當利息，每次利率提高 0.5 個百分點，最多 10%',
+        '每波結束時（50% 機率）：拿本局碎片的一部分當利息，每次利率提高 0.25 個百分點，最多 15%',
+      ],
+    ],
+  ] as const)(
+    'writes 利息’s waveCleared interest at its defaults and set, and the two stats as percentages, in %s (E17)',
+    (locale, expected) => {
+      // Plants the defaults left out of the line, the step written as a fraction (0.005) or a
+      // percent (0.5%), the stats read as numbers (+0.01, +2), or a name missing.
+      const web = withEffects(fire, NOTABLE, {
+        triggers: [
+          { on: 'waveCleared', do: [{ kind: 'interest' }] },
+          {
+            on: 'waveCleared',
+            when: [{ chance: 0.5 }],
+            do: [{ kind: 'interest', rateStep: 0.0025, rateMax: 0.15 }],
+          },
+        ],
+        modifiers: [flat('interestRate', 0.01), flat('bonusWaveInterest', 2)],
+      });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      ['1% increased Interest rate per rank (2/3: +2%)'],
+      ['+1% Interest rate per rank (2/3: +2%)'],
+    ],
+    ['zh-TW', ['每級利率提高 1%（2/3：+2%）'], ['每級利率 +1%（2/3：+2%）']],
+  ] as const)(
+    'writes ranked interestRate 0.01 at rank 2, increased (as ranked() writes it) and flat, in %s (E17)',
+    (locale, increased, flatLines) => {
+      const id = 'fire.center.alpha.r1';
+      const inced = withEffects(fire, id, { modifiers: [inc('interestRate', 0.01)] });
+      expect(linesOf(inced, id, locale, 2)).toEqual(increased);
+      const flatted = withEffects(fire, id, { modifiers: [flat('interestRate', 0.01)] });
+      expect(linesOf(flatted, id, locale, 2)).toEqual(flatLines);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        '+0.5% Interest rate per rank (3/4: +1.5%)',
+        "At the end of each wave: earn interest on this run's shards, the rate rising 0.5 percentage points each time, at most 10%",
+        'When enemies are killed: heal 1% of max life (once per rank)',
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        '每級利率 +0.5%（3/4：+1.5%）',
+        '每波結束時：拿本局碎片的一部分當利息，每次利率提高 0.5 個百分點，最多 10%',
+        '敵人死亡時：回復 1% 生命（每級各一次）',
+      ],
+    ],
+  ] as const)(
+    'writes 利息’s 4-rank node at rank 3: its rate per rank, its interest trigger once and not once per rank, and an ordinary trigger once per rank, in %s (lead ruling 23a)',
+    (locale, expected) => {
+      // Plants the interest trigger's line still saying once per rank, or every trigger's line
+      // without it (B4's lead ruling 23a: webBuild puts the interest trigger in once).
+      const id = 'outer.greed.alpha.r1';
+      const nodes = fire.nodes.map((node): WebNode =>
+        node.id === id
+          ? {
+              ...node,
+              ranks: 4,
+              effects: effects({
+                modifiers: [flat('interestRate', 0.005)],
+                triggers: [
+                  { on: 'waveCleared', do: [{ kind: 'interest' }] },
+                  { on: 'kill', do: [{ kind: 'heal', lifePct: 0.01 }] },
+                ],
+              }),
+            }
+          : node,
+      );
+      const web = { ...fire, nodes, byId: new Map(nodes.map((node) => [node.id, node])) };
+      expect(linesOf(web, id, locale, 3)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ['en', ['50% more Held-shards exponent', '+50% Held-shards exponent']],
+    ['zh-TW', ['持有碎片指數總增 50%', '持有碎片指數 +50%']],
+  ] as const)(
+    'writes ★守財奴’s more shardExponent 0.5, and a flat 0.5 as a percentage on the factor, in %s (E17)',
+    (locale, expected) => {
+      // Plants shardExponent's name missing, or its flat read as a number (+0.5).
+      const mods = [more('shardExponent', 0.5), flat('shardExponent', 0.5)];
+      const lines = mods.map(
+        (mod) => linesOf(withEffects(fire, NOTABLE, { modifiers: [mod] }), NOTABLE, locale)[0],
+      );
+      expect(lines).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        "Every 10 attacks: spend 0.1% of this run's shards if the target still lives; a coin hit for 10× hit damage, ignoring shields, ignoring armour",
+        "On hitting normal enemies below 15% life: spend 0.2% of this run's shards if the target still lives; an execute: an enemy that is no boss dies at once",
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        '每 10 次攻擊：目標還活著才花本局碎片 0.1%；金幣擊中，10 倍擊中，無視護盾，無視堅甲',
+        '擊中生命低於 15% 的一般敵人時：目標還活著才花本局碎片 0.2%；處決：非 Boss 的敵人立刻死亡',
+      ],
+    ],
+  ] as const)(
+    'writes ◆撒幣’s and ◆買斷’s spends before their coin and execute on a notable, paid while the target lives, in %s (E17, G5)',
+    (locale, expected) => {
+      // Plants the spend's text missing, its share rounded to a whole percent, or liveTarget
+      // left out of it.
+      const web = withEffects(fire, NOTABLE, {
+        triggers: [
+          {
+            on: 'nthAttack',
+            every: 10,
+            do: [
+              { kind: 'spendShards', fraction: 0.001, liveTarget: true },
+              { kind: 'coinHit', multiplier: 10, ignoreShield: true, ignoreArmour: true },
+            ],
+          },
+          {
+            on: 'hit',
+            when: [{ targetHpBelow: 0.15 }, { targetKind: 'normal' }],
+            do: [{ kind: 'spendShards', fraction: 0.002, liveTarget: true }, { kind: 'execute' }],
+          },
+        ],
+      });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        'Gold ring: enemies killed within 200 of you drop 50% more shards',
+        'Gold ring: enemies killed within 87.5 of you drop 12.5% more shards',
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        '金色光圈：你周圍半徑 200 內擊殺的敵人多掉 50% 碎片',
+        '金色光圈：你周圍半徑 87.5 內擊殺的敵人多掉 12.5% 碎片',
+      ],
+    ],
+  ] as const)(
+    'writes 金山’s gold ring on a notable, its radius as written and its share more, in %s (E17)',
+    (locale, expected) => {
+      // Plants the ring's line missing, its radius rounded, or its share quoted as the ring's
+      // mult (150%) or rounded to a whole percent.
+      const web = withEffects(fire, NOTABLE, {
+        emitters: [
+          { kind: 'goldRing', radius: 200, dropPct: 0.5 },
+          { kind: 'goldRing', radius: 87.5, dropPct: 0.125 },
+        ],
+      });
+      expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        "On each freeze: spend 1% of this run's shards",
+        "Each explosion: spend 0.5% of this run's shards; heal 2% of max life",
+      ],
+    ],
+    ['zh-TW', ['凍結時：花本局碎片 1%', '每次爆炸：花本局碎片 0.5%；回復 2% 生命']],
+  ] as const)(
+    'reads a center event’s spend as one on the player, not at the target, in %s (E17)',
+    (locale, expected) => {
+      // Plants spendShards missing from onPlayer: a lone spend on a freeze would read 「在目標」,
+      // and one beside a heal on an explosion 「在落點」, though the run's shards are the player's.
+      const web = withEffects(fire, NOTABLE, {
+        triggers: [
+          { on: 'freeze', do: [{ kind: 'spendShards', fraction: 0.01 }] },
+          {
+            on: 'explode',
+            do: [
+              { kind: 'spendShards', fraction: 0.005 },
+              { kind: 'heal', lifePct: 0.02 },
+            ],
+          },
         ],
       });
       expect(linesOf(web, NOTABLE, locale)).toEqual(expected);
@@ -1309,6 +1830,55 @@ describe('describeNode (§4.7)', () => {
     ]);
   });
 
+  it("adds the price factor's line after the node's other lines, in en and zh-TW (E17)", () => {
+    const priced = (web: AssembledWeb, id: string, factor: number): AssembledWeb => {
+      const nodes = web.nodes.map((n): WebNode =>
+        n.id === id ? { ...n, priceFactor: factor } : n,
+      );
+      return { ...web, nodes, byId: new Map(nodes.map((n) => [n.id, n])) };
+    };
+    const star = 'outer.greed.main.star';
+    const en = (pct: string): string =>
+      `While owned: talent shard prices ${pct} (a refund returns the base price; the rest comes back with Refund all)`;
+    const zh = (pct: string): string =>
+      `擁有時：天賦節點的碎片價格 ${pct}（退點只退原價，多付的在全部洗點時退回）`;
+    // A ★'s hand description, then the line, generated beside it (the lead's ruling 25d).
+    expect(linesOf(priced(fire, star, 1.5), star, 'en')).toEqual([
+      'A fixture keystone with no effect.',
+      'While owned: talent shard prices +50% (a refund returns the base price; the rest comes back with Refund all)',
+    ]);
+    expect(linesOf(priced(fire, star, 1.5), star, 'zh-TW')).toEqual([
+      '測試用的關鍵天賦，沒有效果。',
+      '擁有時：天賦節點的碎片價格 +50%（退點只退原價，多付的在全部洗點時退回）',
+    ]);
+    expect(linesOf(priced(fire, star, 1.25), star, 'en')).toEqual([
+      'A fixture keystone with no effect.',
+      en('+25%'),
+    ]);
+    expect(linesOf(priced(fire, star, 1.25), star, 'zh-TW')).toEqual([
+      '測試用的關鍵天賦，沒有效果。',
+      zh('+25%'),
+    ]);
+    // It names the 「全部洗點」 button as the panel does, in each locale.
+    expect(en('+50%')).toContain(MESSAGES.en['panel.refundAll']);
+    expect(zh('+50%')).toContain(MESSAGES['zh-TW']['panel.refundAll']);
+    // After a ◆'s generated lines and its 「答案：…」.
+    const counter = 'outer.poison.main.counter';
+    const mod = withEffects(fire, counter, { modifiers: [inc('damage', 0.1)] });
+    expect(linesOf(priced(mod, counter, 1.5), counter, 'zh-TW')).toEqual([
+      '傷害提高 10%',
+      '答案：三角、五角、盾兵、衝刺者',
+      zh('+50%'),
+    ]);
+    // The factor less 1 as a signed percent, trimmed as every percent here is (1.005: +0.5%).
+    const pct = (factor: number): string | undefined =>
+      linesOf(priced(fire, star, factor), star, 'en')[1];
+    expect([1.15, 2.5, 1.005].map(pct)).toEqual([en('+15%'), en('+150%'), en('+0.5%')]);
+    // A node without the field has no such line.
+    expect(linesOf(fire, star, 'en')).toEqual(['A fixture keystone with no effect.']);
+    expect(APP_LOOKUP.get('web.priceFactor', { pct: '+50%' })).toBe(en('+50%'));
+  });
+
   it('throws on an id the web does not hold', () => {
     expect(() => describeNode(fire, 'fire.center.main.nope', 1, lookups.en)).toThrow(
       "node 'fire.center.main.nope' is not on character 'fire''s web",
@@ -1711,6 +2281,20 @@ describe('E6: thaw', () => {
   });
 });
 
+describe('E15: pull on a center event', () => {
+  it("writes a freeze's pull on its list as a thaw's, in both locales", () => {
+    // Plants text.ts's fansOut without pull, while compileEffect fans it out.
+    const onFreeze: TriggerSpec = { on: 'freeze', do: [{ kind: 'pull', to: 'auraEdge' }] };
+    const web = withEffects(fire, NOTABLE, { triggers: [onFreeze] });
+    expect(LOCALES.map((locale) => linesOf(web, NOTABLE, locale))).toEqual([
+      [
+        "On each freeze: pull it to the aura's edge on the target and the enemies within 90, at most 5",
+      ],
+      ['凍結時，對目標與半徑 90 內最多 5 隻敵人：拉到光環邊緣'],
+    ]);
+  });
+});
+
 describe('E9: 血河’s bleed spread (lead ruling S7)', () => {
   const lines = (trigger: TriggerSpec, locale: Locale): readonly string[] =>
     linesOf(withEffects(fire, NOTABLE, { triggers: [trigger] }), NOTABLE, locale);
@@ -1770,4 +2354,48 @@ describe('E9: 血河’s bleed spread (lead ruling S7)', () => {
     ]);
     expect(triggerNumbers(withSpread({ behind: false, maxTargets: 3 }))).toEqual([['0.5']]);
   });
+});
+
+describe('a ranked node’s waveCleared trigger that is not interest alone', () => {
+  it.each([
+    [
+      'en',
+      [
+        '+0.5% Interest rate per rank (3/4: +1.5%)',
+        "At the end of each wave: earn interest on this run's shards, the rate rising 0.5 percentage points each time, at most 10%",
+        'At the end of each wave: heal 1% of max life (once per rank)',
+      ],
+    ],
+    [
+      'zh-TW',
+      [
+        '每級利率 +0.5%（3/4：+1.5%）',
+        '每波結束時：拿本局碎片的一部分當利息，每次利率提高 0.5 個百分點，最多 10%',
+        '每波結束時：回復 1% 生命（每級各一次）',
+      ],
+    ],
+  ] as const)(
+    'keeps “once per rank” on it, as webBuild repeats it, in %s (lead ruling 23a is runsAtClear)',
+    (locale, expected) => {
+      // Planted bug: the per-rank suffix dropped for every waveCleared trigger.
+      const id = 'outer.greed.alpha.r1';
+      const nodes = fire.nodes.map((node): WebNode =>
+        node.id === id
+          ? {
+              ...node,
+              ranks: 4,
+              effects: effects({
+                modifiers: [flat('interestRate', 0.005)],
+                triggers: [
+                  { on: 'waveCleared', do: [{ kind: 'interest' }] },
+                  { on: 'waveCleared', do: [{ kind: 'heal', lifePct: 0.01 }] },
+                ],
+              }),
+            }
+          : node,
+      );
+      const web = { ...fire, nodes, byId: new Map(nodes.map((node) => [node.id, node])) };
+      expect(linesOf(web, id, locale, 3)).toEqual(expected);
+    },
+  );
 });

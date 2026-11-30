@@ -5,9 +5,25 @@ import { loadGameData, parseGameData } from './index';
 import { TALENTS } from './talents';
 import { isBehaviourModifier } from './stats';
 import type { Modifier } from './stats';
-import type { ConversionSpec, ScalingSpec, SlashLineSpec, TriggerSpec } from './triggers';
+import { CONDITION_CONTEXTS, TRIGGER_EVENTS } from './triggers';
+import type {
+  Condition,
+  ConditionKey,
+  ConversionSpec,
+  EffectSpec,
+  ScalingSpec,
+  SlashLineSpec,
+  TriggerSpec,
+} from './triggers';
 import type { GameData, TalentNode, V3WaveRules } from './types';
-import { MAX_KEYSTONES, needsDescKey, starArchetypeIssues, validateGameData } from './validate';
+import {
+  grantConflicts,
+  MAX_KEYSTONES,
+  needsDescKey,
+  starArchetypeIssues,
+  validateGameData,
+} from './validate';
+import type { GrantingNode } from './validate';
 import { WAVES } from './waves';
 import { V3_WAVES } from './wavesV3';
 
@@ -1026,6 +1042,200 @@ describe('trigger validation', () => {
     ).toEqual([`${at} when[0] targetKind does not apply to 'periodic' events`]);
   });
 
+  it('takes comboAtLeast, a whole number of at least 1 or full, on every trigger event and never on a modifier (E14, lead ruling Z3)', () => {
+    // Plants 'modifier' among its contexts, or the targeted events alone (a periodic or
+    // waveStart ◆ could not ask for the stacks).
+    expect(CONDITION_CONTEXTS.comboAtLeast).toEqual(TRIGGER_EVENTS);
+    const named: Partial<Record<TriggerSpec['on'], Condition[]>> = {
+      ailmentApplied: [{ ailment: 'burn' }],
+      ailmentTick: [{ ailment: 'burn' }],
+    };
+    for (const stacks of [1, 15, 'full'] as const) {
+      const triggers = TRIGGER_EVENTS.map((on): TriggerSpec => ({
+        on,
+        ...(on === 'periodic' ? { every: 1 } : {}),
+        when: [...(named[on] ?? []), { comboAtLeast: stacks }],
+        do: [heal],
+      }));
+      expect(triggerIssues(...triggers), `${stacks}`).toEqual([]);
+    }
+  });
+
+  it('refuses a comboAtLeast of 0, 1.5, −1, NaN or max, and one on a modifier (E14)', () => {
+    // Plants a count of 0 accepted, and the condition taken on a modifier.
+    const counts = [0, 1.5, -1, Number.NaN, 'max'];
+    expect(
+      triggerIssues({
+        on: 'nthAttack',
+        every: 5,
+        when: counts.map((n) => ({ comboAtLeast: n }) as unknown as Condition),
+        do: [heal],
+      }),
+    ).toEqual(
+      ['0', '1.5', '-1', 'NaN', "'max'"].map(
+        (got, i) =>
+          `${at} when[${i}] comboAtLeast must be a whole number >= 1 or 'full' (got ${got})`,
+      ),
+    );
+    let index = -1;
+    const onModifier = issuesAfter((d) => {
+      const node = talent(d, 'vitality');
+      index = node.modifiers.length;
+      node.modifiers.push({
+        stat: 'damage',
+        kind: 'more',
+        value: 1,
+        when: [{ comboAtLeast: 'full' }],
+      } as unknown as Mutable<Modifier>);
+      node.descKey = 'talent.vitality.desc';
+    });
+    expect(onModifier).toEqual([
+      `talent 'vitality': modifiers[${index}] when[0] comboAtLeast does not apply to modifiers`,
+    ]);
+  });
+
+  it('takes inAura on a modifier and on the events with a target, as inZone, and on no other event (E15, lead ruling W2)', () => {
+    /** The events with an enemy target (triggers.ts TARGETED), in CONDITION_CONTEXTS' order. */
+    const TARGETED_EVENTS: readonly TriggerSpec['on'][] = [
+      'explode',
+      'chainJump',
+      'droneImpact',
+      'hit',
+      'crit',
+      'nthAttack',
+      'contact',
+      'ailmentApplied',
+      'ailmentTick',
+      'freeze',
+    ];
+    // Plants the condition accepted on an event its contexts leave out (kill, periodic).
+    expect(CONDITION_CONTEXTS.inAura).toEqual(CONDITION_CONTEXTS.inZone);
+    expect(CONDITION_CONTEXTS.inAura).toEqual(['modifier', ...TARGETED_EVENTS]);
+    const named: Partial<Record<TriggerSpec['on'], Condition[]>> = {
+      ailmentApplied: [{ ailment: 'burn' }],
+      ailmentTick: [{ ailment: 'burn' }],
+    };
+    const on = (event: TriggerSpec['on']): TriggerSpec => ({
+      on: event,
+      ...(event === 'periodic' ? { every: 1 } : {}),
+      ...(event === 'nthAttack' ? { every: 4 } : {}),
+      when: [...(named[event] ?? []), { inAura: true }],
+      do: [heal],
+    });
+    expect(triggerIssues(...TARGETED_EVENTS.map(on))).toEqual([]);
+    const targetless = TRIGGER_EVENTS.filter((event) => !TARGETED_EVENTS.includes(event));
+    expect(targetless).toEqual([
+      'kill',
+      'diedWithAilment',
+      'shatter',
+      'heroHit',
+      'waveStart',
+      'periodic',
+      'droneExpire',
+      'waveCleared',
+    ]);
+    for (const event of targetless) {
+      expect(triggerIssues(on(event)), event).toEqual([
+        `${at} when[0] inAura does not apply to '${event}' events`,
+      ]);
+    }
+    // 弱化's modifier.
+    expect(
+      issuesAfter((d) => {
+        const node = talent(d, 'vitality');
+        node.modifiers.push({
+          stat: 'damage',
+          kind: 'increased',
+          value: 0.2,
+          when: [{ inAura: true }],
+        });
+        node.descKey = 'talent.vitality.desc';
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses an inAura that is not true, or that has another key beside it (E15)', () => {
+    // Plants false read as true, and a second key read in its place (compileCondition reads
+    // targetHas first).
+    expect(
+      triggerIssues({
+        on: 'hit',
+        when: [
+          { inAura: false },
+          { inAura: 'true' },
+          { inAura: true, targetHas: 'burn' },
+          { inAura: 1, radius: 50 },
+        ] as unknown as Condition[],
+        do: [heal],
+      }),
+    ).toEqual([
+      `${at} when[0] inAura must be true (got false)`,
+      `${at} when[1] inAura must be true (got true)`,
+      `${at} when[2] inAura takes no other key (got inAura, targetHas)`,
+      `${at} when[3] inAura must be true (got 1)`,
+      `${at} when[3] inAura takes no other key (got inAura, radius)`,
+    ]);
+    let index = -1;
+    const onModifier = issuesAfter((d) => {
+      const node = talent(d, 'vitality');
+      index = node.modifiers.length;
+      node.modifiers.push({
+        stat: 'damage',
+        kind: 'increased',
+        value: 0.2,
+        when: [{ inAura: false }],
+      } as unknown as Mutable<Modifier>);
+      node.descKey = 'talent.vitality.desc';
+    });
+    expect(onModifier).toEqual([
+      `talent 'vitality': modifiers[${index}] when[0] inAura must be true (got false)`,
+    ]);
+  });
+
+  it('refuses on a modifier every condition CONDITION_CONTEXTS keeps off modifiers, not comboAtLeast alone (E14)', () => {
+    // Plants the modifier check made for comboAtLeast alone: data checked without the schema
+    // could carry any trigger condition on a modifier, where it would never hold.
+    const off = (Object.keys(CONDITION_CONTEXTS) as ConditionKey[]).filter(
+      (key) => !CONDITION_CONTEXTS[key].includes('modifier'),
+    );
+    expect(off).toEqual([
+      'chance',
+      'cooldownSec',
+      'hitIs',
+      'victimHas',
+      'killedBy',
+      'ailment',
+      'comboAtLeast',
+    ]);
+    const when: Condition[] = [
+      { chance: 0.5 },
+      { cooldownSec: 1 },
+      { hitIs: 'crit' },
+      { victimHas: 'burn' },
+      { killedBy: 'burn' },
+      { ailment: 'burn' },
+      { comboAtLeast: 3 },
+    ];
+    let index = -1;
+    const issues = issuesAfter((d) => {
+      const node = talent(d, 'vitality');
+      index = node.modifiers.length;
+      node.modifiers.push({
+        stat: 'damage',
+        kind: 'more',
+        value: 1,
+        when,
+      } as unknown as Mutable<Modifier>);
+      node.descKey = 'talent.vitality.desc';
+    });
+    expect(issues).toEqual(
+      off.map(
+        (key, i) =>
+          `talent 'vitality': modifiers[${index}] when[${i}] ${key} does not apply to modifiers`,
+      ),
+    );
+  });
+
   it('rejects condition values out of range and repeated chance or cooldown', () => {
     expect(
       triggerIssues({
@@ -1161,6 +1371,19 @@ describe('trigger validation', () => {
     ]);
     expect(triggerIssues(tick(0))).toEqual([
       `${at} every must be a positive multiple of 0.25 seconds on ailmentTick (got 0)`,
+    ]);
+  });
+
+  it("reports an effect's repeated tag that is no delivery tag: the list first, then each tag", () => {
+    expect(
+      triggerIssues({
+        on: 'hit',
+        do: [{ kind: 'nova', radius: 50, damagePct: 1, tags: ['hit', 'hit'] }],
+      }),
+    ).toEqual([
+      `${at} do[0] tags must be unique and not empty; omit the field instead`,
+      `${at} do[0] tag 'hit' is not an owner or geometry tag`,
+      `${at} do[0] tag 'hit' is not an owner or geometry tag`,
     ]);
   });
 
@@ -2563,6 +2786,307 @@ describe('trigger validation', () => {
       triggerIssues({ on: 'periodic', every: 1, target: { pick: 'player' }, do: [thaw] }),
     ).toEqual([`${at} do[0] thaw needs an enemy, which target.pick 'player' does not give`]);
   });
+
+  it('accepts pull to the aura’s edge or a distance >= 0 on events with a live enemy, and with a selector on the others (E15)', () => {
+    const edge = { kind: 'pull', to: 'auraEdge' } as const;
+    expect(
+      triggerIssues(
+        { on: 'hit', do: [edge] },
+        { on: 'freeze', do: [{ kind: 'pull', to: 0 }] },
+        { on: 'nthAttack', every: 3, do: [{ kind: 'pull', to: 160 }] },
+        { on: 'ailmentApplied', when: [{ ailment: 'shock' }], do: [{ kind: 'pull', to: 0.5 }] },
+        // ◆引力 (gd:455): every 4 s, the farthest enemy but a boss.
+        {
+          on: 'periodic',
+          every: 4,
+          target: { pick: 'outermost', excludeBoss: true },
+          do: [edge],
+        },
+        { on: 'kill', target: { pick: 'nearest' }, do: [edge] },
+        { on: 'shatter', target: { pick: 'highestHp' }, do: [edge] },
+      ),
+    ).toEqual([]);
+  });
+
+  it("rejects a pull distance below 0, NaN, Infinity or not a number, on events without a live enemy, and with a 'player' pick (E15)", () => {
+    // Planted bugs: a negative distance accepted; pull accepted on a context without a target.
+    const bad: unknown[] = [-1, -0.001, -Infinity, Number.NaN, Infinity, 'edge', null, '160'];
+    expect(
+      bad.map((to) => triggerIssues({ on: 'hit', do: [{ kind: 'pull', to } as EffectSpec] })),
+    ).toEqual([
+      [`${at} do[0] to must be 'auraEdge' or a finite number >= 0 (got -1)`],
+      [`${at} do[0] to must be 'auraEdge' or a finite number >= 0 (got -0.001)`],
+      [`${at} do[0] to must be 'auraEdge' or a finite number >= 0 (got -Infinity)`],
+      [`${at} do[0] to must be 'auraEdge' or a finite number >= 0 (got NaN)`],
+      [`${at} do[0] to must be 'auraEdge' or a finite number >= 0 (got Infinity)`],
+      [`${at} do[0] to must be 'auraEdge' or a finite number >= 0 (got edge)`],
+      [`${at} do[0] to must be 'auraEdge' or a finite number >= 0 (got null)`],
+      [`${at} do[0] to must be 'auraEdge' or a finite number >= 0 (got 160)`],
+    ]);
+    const pull = { kind: 'pull', to: 'auraEdge' } as const;
+    const problem = (on: string): string =>
+      `${at} do[0] pull needs a live enemy, which '${on}' events do not give; add target {pick}`;
+    const events: TriggerSpec[] = [
+      { on: 'periodic', every: 4, do: [pull] },
+      { on: 'waveStart', do: [pull] },
+      { on: 'heroHit', do: [pull] },
+      { on: 'kill', do: [pull] },
+      { on: 'diedWithAilment', do: [pull] },
+      { on: 'shatter', do: [pull] },
+      { on: 'contact', do: [pull] },
+      { on: 'droneExpire', do: [pull] },
+    ];
+    for (const trigger of events) {
+      expect(triggerIssues(trigger), trigger.on).toEqual([problem(trigger.on)]);
+    }
+    expect(
+      triggerIssues({ on: 'periodic', every: 4, target: { pick: 'player' }, do: [pull] }),
+    ).toEqual([`${at} do[0] pull needs an enemy, which target.pick 'player' does not give`]);
+  });
+
+  it('accepts spendShards with a fraction in (0, 1] on every trigger event, with or without a selector (E17)', () => {
+    // Plants spendShards refused on a context it takes: it needs no enemy, as comboStack.
+    const named: Partial<Record<TriggerSpec['on'], Condition[]>> = {
+      ailmentApplied: [{ ailment: 'burn' }],
+      ailmentTick: [{ ailment: 'burn' }],
+    };
+    for (const fraction of [0.001, 0.002, 1e-9, 1]) {
+      const spend = { kind: 'spendShards', fraction } as const;
+      const triggers = TRIGGER_EVENTS.flatMap((on): TriggerSpec[] => {
+        const base = {
+          on,
+          ...(on === 'periodic' ? { every: 1 } : {}),
+          ...(named[on] === undefined ? {} : { when: named[on] }),
+        };
+        // A waveStart or waveCleared trigger takes no selector at all.
+        if (on === 'waveStart' || on === 'waveCleared') return [{ ...base, do: [spend] }];
+        return [
+          { ...base, do: [spend] },
+          { ...base, target: { pick: 'player' }, do: [spend] },
+          { ...base, target: { pick: 'nearest' }, do: [spend] },
+        ];
+      });
+      expect(triggerIssues(...triggers), `${fraction}`).toEqual([]);
+    }
+    // ◆撒幣 (gd:500) and ◆買斷 (gd:502) as B4 writes them: nthAttack, hit and periodic.
+    expect(
+      triggerIssues(
+        {
+          on: 'nthAttack',
+          every: 10,
+          do: [
+            { kind: 'spendShards', fraction: 0.001 },
+            { kind: 'coinHit', multiplier: 10, ignoreShield: true, ignoreArmour: true },
+          ],
+        },
+        {
+          on: 'hit',
+          when: [{ targetHpBelow: 0.15 }, { targetKind: 'normal' }],
+          do: [{ kind: 'spendShards', fraction: 0.002 }, { kind: 'execute' }],
+        },
+        { on: 'periodic', every: 5, do: [{ kind: 'spendShards', fraction: 0.5 }] },
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses a spendShards fraction of 0, −0.1, 1.5, NaN or Infinity, and one with an extra key at load (E17)', () => {
+    // Plants a fraction of 0 or above 1 accepted (a spend would take the shards below 0).
+    const bad = [0, -0.1, 1.5, Number.NaN, Infinity, -0];
+    expect(
+      bad.map((fraction) => triggerIssues({ on: 'hit', do: [{ kind: 'spendShards', fraction }] })),
+    ).toEqual(
+      ['0', '-0.1', '1.5', 'NaN', 'Infinity', '0'].map((got) => [
+        `${at} do[0] fraction must be finite and in (0, 1] (got ${got})`,
+      ]),
+    );
+    // The schema refuses an extra key, as every strict effect.
+    const data = content();
+    const node = talent(data, 'vitality');
+    node.descKey = 'talent.vitality.desc';
+    node.triggers.push({
+      on: 'hit',
+      do: [{ kind: 'spendShards', fraction: 0.001, wallet: true } as unknown as EffectSpec],
+    } as Mutable<TriggerSpec>);
+    expect(() => parseGameData(data)).toThrow(/wallet/);
+  });
+
+  it('accepts a liveTarget spend where a coinHit goes, and refuses it on waveStart and on an enemyless event without a selector (G5)', () => {
+    // Plants liveTarget accepted on waveStart, or on an enemyless event without a selector.
+    const plain = { kind: 'spendShards', fraction: 0.002 } as const;
+    const live = { ...plain, liveTarget: true } as const;
+    const coin = { kind: 'coinHit', multiplier: 10 } as const;
+    // ◆撒幣 (gd:500) and ◆買斷 (gd:502) as B4 writes them, and a periodic one with a selector.
+    expect(
+      triggerIssues(
+        {
+          on: 'nthAttack',
+          every: 10,
+          do: [
+            { kind: 'spendShards', fraction: 0.001, liveTarget: true },
+            { kind: 'coinHit', multiplier: 10, ignoreShield: true, ignoreArmour: true },
+          ],
+        },
+        {
+          on: 'hit',
+          when: [{ targetHpBelow: 0.15 }, { targetKind: 'normal' }],
+          do: [live, { kind: 'execute' }],
+        },
+        { on: 'periodic', every: 5, target: { pick: 'nearest' }, do: [live, coin] },
+      ),
+    ).toEqual([]);
+    expect(triggerIssues({ on: 'waveStart', do: [live] })).toEqual([
+      `${at} do[0] spendShards liveTarget needs a target on 'waveStart' events; add target {pick}`,
+    ]);
+    expect(triggerIssues({ on: 'periodic', every: 5, do: [live] })).toEqual([
+      `${at} do[0] spendShards liveTarget needs a target on 'periodic' events; add target {pick}`,
+    ]);
+    // Exactly a coinHit's contexts: on every event, bare and with each selector it takes, the
+    // flagged spend draws the coin's issue, in its own words, and the flagless one none.
+    const named: Partial<Record<TriggerSpec['on'], Condition[]>> = {
+      ailmentApplied: [{ ailment: 'burn' }],
+      ailmentTick: [{ ailment: 'burn' }],
+    };
+    const word = (issue: string): string =>
+      issue.replace('coinHit needs a target', 'spendShards liveTarget needs a target');
+    let refused = 0;
+    for (const on of TRIGGER_EVENTS) {
+      const base = {
+        on,
+        ...(on === 'periodic' ? { every: 1 } : {}),
+        ...(named[on] === undefined ? {} : { when: named[on] }),
+      };
+      const picks: (TriggerSpec['target'] | undefined)[] =
+        on === 'waveStart' || on === 'waveCleared'
+          ? [undefined]
+          : [undefined, { pick: 'player' }, { pick: 'nearest' }];
+      for (const target of picks) {
+        const trigger = (effect: EffectSpec): TriggerSpec =>
+          ({ ...base, ...(target === undefined ? {} : { target }), do: [effect] }) as TriggerSpec;
+        const coinIssues = triggerIssues(trigger(coin)).map(word);
+        expect(triggerIssues(trigger(live)), `${on} ${target?.pick}`).toEqual(coinIssues);
+        expect(triggerIssues(trigger(plain))).toEqual([]);
+        refused += coinIssues.length;
+      }
+    }
+    // waveStart, periodic, heroHit, droneExpire and waveCleared, bare.
+    expect(refused).toBe(5);
+    // True or left out, as seat: false is refused in validation and at load.
+    expect(
+      triggerIssues({ on: 'hit', do: [{ ...live, liveTarget: false } as unknown as EffectSpec] }),
+    ).toEqual([`${at} do[0] liveTarget must be true or left out (got false)`]);
+    const data = content();
+    const node = talent(data, 'vitality');
+    node.descKey = 'talent.vitality.desc';
+    node.triggers.push({
+      on: 'hit',
+      do: [{ ...live, liveTarget: false } as unknown as EffectSpec],
+    } as Mutable<TriggerSpec>);
+    expect(() => parseGameData(data)).toThrow(/liveTarget/);
+  });
+
+  it('accepts interest alone on waveCleared, once or twice, with the conditions waveStart takes, and no selector (E17, lead rulings G1 and G2)', () => {
+    // Plants interest refused where it goes, or a waveCleared trigger taking a selector, whose
+    // pick would query the grid after the death step's compact.
+    const interest = { kind: 'interest' } as const;
+    expect(
+      triggerIssues(
+        { on: 'waveCleared', do: [interest] },
+        {
+          on: 'waveCleared',
+          do: [interest, { kind: 'interest', rateStep: 0, rateMax: 1 }],
+        },
+        { on: 'waveCleared', do: [{ kind: 'interest', rateStep: 0.01, rateMax: 1e-9 }] },
+        {
+          on: 'waveCleared',
+          when: [{ chance: 0.5 }, { cooldownSec: 3 }, { comboAtLeast: 5 }],
+          do: [interest],
+        },
+        // Another effect on waveCleared, in a trigger of its own, as on waveStart.
+        { on: 'waveCleared', do: [heal] },
+      ),
+    ).toEqual([]);
+    expect(
+      triggerIssues(
+        { on: 'waveCleared', target: { pick: 'nearest' }, do: [interest] },
+        { on: 'waveCleared', when: [{ targetKind: 'boss' }], do: [interest] },
+      ),
+    ).toEqual([
+      `${at} target is not allowed on 'waveCleared' events; use a periodic trigger with a selector`,
+      "talent 'vitality': triggers[1] when[0] targetKind does not apply to 'waveCleared' events",
+    ]);
+  });
+
+  it('refuses interest on every other event and beside any other effect (E17, lead ruling G2)', () => {
+    // Plants interest accepted on a non-waveCleared event, or beside another effect.
+    const interest = { kind: 'interest' } as const;
+    const named: Partial<Record<TriggerSpec['on'], Condition[]>> = {
+      ailmentApplied: [{ ailment: 'burn' }],
+      ailmentTick: [{ ailment: 'burn' }],
+    };
+    const others = TRIGGER_EVENTS.filter((on) => on !== 'waveCleared');
+    expect(others).toHaveLength(TRIGGER_EVENTS.length - 1);
+    for (const on of others) {
+      const trigger = {
+        on,
+        ...(on === 'periodic' || on === 'nthAttack' ? { every: 4 } : {}),
+        ...(named[on] === undefined ? {} : { when: named[on] }),
+        do: [interest],
+      } as TriggerSpec;
+      expect(triggerIssues(trigger), on).toEqual([
+        `${at} do[0] interest runs only on 'waveCleared' events (got '${on}')`,
+      ]);
+    }
+    for (const other of [heal, { kind: 'spendShards', fraction: 0.01 } as const]) {
+      expect(triggerIssues({ on: 'waveCleared', do: [interest, other] })).toEqual([
+        `${at} mixes interest and other effects; an interest trigger holds interest alone`,
+      ]);
+      expect(triggerIssues({ on: 'waveCleared', do: [other, interest, interest] })).toEqual([
+        `${at} mixes interest and other effects; an interest trigger holds interest alone`,
+      ]);
+    }
+  });
+
+  it('refuses a rateStep of −0.1 or NaN, a rateMax of 0, 1.5 or NaN, and an extra key at load (E17, lead ruling G2)', () => {
+    // Plants a negative step (a rate that falls below interestRate), a cap of 0 or above 1, or a
+    // NaN, accepted.
+    const steps = [-0.1, Number.NaN, -Infinity, Infinity];
+    expect(
+      steps.map((rateStep) =>
+        triggerIssues({ on: 'waveCleared', do: [{ kind: 'interest', rateStep }] }),
+      ),
+    ).toEqual(
+      ['-0.1', 'NaN', '-Infinity', 'Infinity'].map((got) => [
+        `${at} do[0] rateStep must be finite and >= 0 (got ${got})`,
+      ]),
+    );
+    const maxes = [0, 1.5, Number.NaN, -0.1, Infinity];
+    expect(
+      maxes.map((rateMax) =>
+        triggerIssues({ on: 'waveCleared', do: [{ kind: 'interest', rateMax }] }),
+      ),
+    ).toEqual(
+      ['0', '1.5', 'NaN', '-0.1', 'Infinity'].map((got) => [
+        `${at} do[0] rateMax must be finite and in (0, 1] (got ${got})`,
+      ]),
+    );
+    // The schema refuses a NaN and an extra key, as every strict effect.
+    for (const effect of [
+      { kind: 'interest', rateStep: Number.NaN },
+      { kind: 'interest', rateMax: Number.NaN },
+      { kind: 'interest', pool: true },
+    ]) {
+      const data = content();
+      const node = talent(data, 'vitality');
+      node.descKey = 'talent.vitality.desc';
+      node.triggers.push({
+        on: 'waveCleared',
+        do: [effect as unknown as EffectSpec],
+      } as Mutable<TriggerSpec>);
+      expect(() => parseGameData(data), JSON.stringify(effect)).toThrow(
+        'pool' in effect ? /pool/ : /rate/,
+      );
+    }
+  });
 });
 
 describe('conversion validation', () => {
@@ -2650,7 +3174,7 @@ describe('emitter grant validation', () => {
       start.links.push(leaf.id);
       d.talents.push({
         ...smallNode(leaf.id, [start.id]),
-        emitters: leaf.emitters,
+        emitters: leaf.emitters as Mutable<EmitterGrant>[],
         descKey: `talent.${leaf.id}.desc`,
       });
     }
@@ -2952,6 +3476,90 @@ describe('emitter grant validation', () => {
     ).toEqual([]);
   });
 
+  it("accepts a strike's targets 1 to 8 and its delivery tags, owner or geometry (E16)", () => {
+    for (const fields of [
+      { targets: 1 },
+      { targets: 6, tags: ['thorns'] },
+      { targets: 8 },
+      { tags: ['thorns', 'projectile'] },
+      { tags: ['area', 'orbit', 'minion', 'chain'] },
+    ]) {
+      expect(grantIssues({ id: 'outer.thorns.hedgehog', emitters: [strike(fields)] })).toEqual([]);
+    }
+  });
+
+  it("rejects a strike's targets 0, 9, 1.5 and NaN, and tags outside the delivery tags, repeated or empty (E16)", () => {
+    expect(
+      grantIssues({
+        id: 'outer.thorns.hedgehog',
+        emitters: [
+          strike({ name: 'a', targets: 0 }),
+          strike({ name: 'b', targets: 9 }),
+          strike({ name: 'c', targets: 1.5 }),
+          strike({ name: 'd', targets: NaN }),
+          strike({ name: 'e', targets: -1 }),
+          strike({ name: 'f', tags: ['hit'] }),
+          strike({ name: 'g', tags: ['thorns', 'burn'] }),
+          strike({ name: 'h', tags: ['cold'] }),
+          strike({ name: 'i', tags: ['thorns', 'thorns'] }),
+          strike({ name: 'j', tags: [] }),
+          strike({ name: 'k', tags: ['crit', 'lightning'], targets: 12 }),
+        ],
+      }),
+    ).toEqual([
+      "talent 'outer.thorns.hedgehog': emitters[0] targets must be an integer in [1, 8] (got 0)",
+      "talent 'outer.thorns.hedgehog': emitters[1] targets must be an integer in [1, 8] (got 9)",
+      "talent 'outer.thorns.hedgehog': emitters[2] targets must be an integer in [1, 8] (got 1.5)",
+      "talent 'outer.thorns.hedgehog': emitters[3] targets must be an integer in [1, 8] (got NaN)",
+      "talent 'outer.thorns.hedgehog': emitters[4] targets must be an integer in [1, 8] (got -1)",
+      "talent 'outer.thorns.hedgehog': emitters[5] tag 'hit' is not an owner or geometry tag",
+      "talent 'outer.thorns.hedgehog': emitters[6] tag 'burn' is not an owner or geometry tag",
+      "talent 'outer.thorns.hedgehog': emitters[7] tag 'cold' is not an owner or geometry tag",
+      "talent 'outer.thorns.hedgehog': emitters[8] tags must be unique and not empty; omit the " +
+        'field instead',
+      "talent 'outer.thorns.hedgehog': emitters[9] tags must be unique and not empty; omit the " +
+        'field instead',
+      "talent 'outer.thorns.hedgehog': emitters[10] targets must be an integer in [1, 8] (got 12)",
+      "talent 'outer.thorns.hedgehog': emitters[10] tag 'crit' is not an owner or geometry tag",
+      "talent 'outer.thorns.hedgehog': emitters[10] tag 'lightning' is not an owner or geometry " +
+        'tag',
+    ]);
+  });
+
+  it("reports a strike's repeated tag that is no delivery tag as an effect's are: the list first, then each tag (E16)", () => {
+    const at = "talent 'outer.thorns.hedgehog': emitters[0]";
+    expect(
+      grantIssues({ id: 'outer.thorns.hedgehog', emitters: [strike({ tags: ['hit', 'hit'] })] }),
+    ).toEqual([
+      `${at} tags must be unique and not empty; omit the field instead`,
+      `${at} tag 'hit' is not an owner or geometry tag`,
+      `${at} tag 'hit' is not an owner or geometry tag`,
+    ]);
+  });
+
+  it("keeps a strike's targets and tags among its fields: two of one name that differ in either are refused (E16)", () => {
+    const spikes = (id: string, fields: object): Leaf => ({
+      id,
+      emitters: [strike({ name: 'hedgehog', ...fields })],
+    });
+    const twice =
+      "talents: emitter strike 'hedgehog' is granted twice by source 'outer.thorns' with " +
+      'different fields; keep it on one node';
+    const a = 'outer.thorns.hedgehog';
+    const b = 'outer.thorns.spikes';
+    expect(grantIssues(spikes(a, { tags: ['thorns'] }), spikes(b, {}))).toEqual([twice]);
+    expect(grantIssues(spikes(a, { tags: ['thorns'] }), spikes(b, { tags: ['area'] }))).toEqual([
+      twice,
+    ]);
+    expect(grantIssues(spikes(a, { targets: 6 }), spikes(b, { targets: 5 }))).toEqual([twice]);
+    expect(
+      grantIssues(
+        spikes(a, { targets: 6, tags: ['thorns'] }),
+        spikes(b, { targets: 6, tags: ['thorns'] }),
+      ),
+    ).toEqual([]);
+  });
+
   it('accepts drone grants of 1 to 24 summons, drones, turrets or both, with or without their shares and a name', () => {
     for (const grant of [
       { kind: 'drone', drones: 1 },
@@ -3113,9 +3721,12 @@ describe('emitter grant validation', () => {
       "talent 'outer.aura.pulse': emitters[4] everyNth.mult must be > 0 (got -1)",
       "talent 'outer.aura.pulse': emitters[5] corona.periodSec must be >= 0.25 (got 0.2)",
       "talent 'outer.aura.pulse': emitters[6] corona.damagePct must be > 0 (got -1)",
-      // A source has one aura (grantKey ''), so these also conflict.
-      "talents: emitter aura '' is granted twice by source 'outer.aura' with different fields; " +
-        'keep it on one node',
+      // A source has one aura (grantKey ''), whose grants combine field by field (lead ruling
+      // W1, E15): these set everyNth four times and corona twice, each to different values.
+      "talents: emitter aura '' of source 'outer.aura' sets everyNth twice with different " +
+        'values; keep it on one node',
+      "talents: emitter aura '' of source 'outer.aura' sets corona twice with different " +
+        'values; keep it on one node',
     ]);
   });
 
@@ -3164,7 +3775,8 @@ describe('emitter grant validation', () => {
     expect(
       grantIssues(orbit('outer.aura.orbs', { count: 2 }), orbit('hub.orbs', { count: 3 })),
     ).toEqual([]);
-    // An aura of one source is one emitter however its nodes differ.
+    // An aura of one source is one emitter, whose nodes' grants combine (lead ruling W1, E15):
+    // the entry's and 日冕's corona set different fields.
     expect(
       grantIssues(
         { id: 'outer.aura.pulse', emitters: [{ kind: 'aura' }] },
@@ -3173,10 +3785,135 @@ describe('emitter grant validation', () => {
           emitters: [{ kind: 'aura', corona: { periodSec: 8, damagePct: 1 } }],
         },
       ),
-    ).toEqual([
-      "talents: emitter aura '' is granted twice by source 'outer.aura' with different fields; " +
-        'keep it on one node',
-    ]);
+    ).toEqual([]);
+  });
+
+  describe('aura grants of one source (E15, lead ruling W1)', () => {
+    const node = (id: string, ...emitters: EmitterGrant[]): GrantingNode => ({ id, emitters });
+    /** 微光 (entry), 聚能脈衝 and 日冕 as B4's three nodes of outer.aura grant them. */
+    const ENTRY = node('outer.aura.main.entry', { kind: 'aura' });
+    const FOCUS = node('outer.aura.main.focus', { kind: 'aura', everyNth: { n: 4, mult: 4 } });
+    const CORONA = node('outer.aura.main.threshold', {
+      kind: 'aura',
+      corona: { periodSec: 8, damagePct: 1 },
+    });
+    const twice = (field: string, source = 'outer.aura', subject = 'talents'): string =>
+      `${subject}: emitter aura '' of source '${source}' sets ${field} twice with different ` +
+      'values; keep it on one node';
+
+    it('accepts grants that set different fields, or one field to one value, on one node or on several', () => {
+      // Plants a refusal of disjoint fields (today's field-for-field rule).
+      expect(grantConflicts([ENTRY, FOCUS, CORONA])).toEqual([]);
+      expect(grantConflicts([CORONA, FOCUS, ENTRY])).toEqual([]);
+      // One field to one value: everyNth on two nodes, damagePct written and left to its default.
+      expect(
+        grantConflicts([
+          ENTRY,
+          FOCUS,
+          node('outer.aura.pulse.again', { kind: 'aura', everyNth: { mult: 4, n: 4 } }),
+          node('outer.aura.pulse.share', { kind: 'aura', damagePct: 0.25 }),
+          node('outer.aura.pulse.same', { kind: 'aura', damagePct: 0.25 }, ...CORONA.emitters),
+        ]),
+      ).toEqual([]);
+      // Equal by value: everyNth's and corona's numbers, whatever their objects and key order.
+      expect(
+        grantConflicts([
+          CORONA,
+          node('outer.aura.pulse.corona', { kind: 'aura', corona: { damagePct: 1, periodSec: 8 } }),
+        ]),
+      ).toEqual([]);
+      // On one node.
+      expect(
+        grantConflicts([node('outer.aura.main.entry', { kind: 'aura' }, ...FOCUS.emitters)]),
+      ).toEqual([]);
+      // And through the whole data validation, with their descKeys.
+      expect(
+        grantIssues(
+          { id: ENTRY.id, emitters: [...ENTRY.emitters] },
+          {
+            id: FOCUS.id,
+            emitters: [...FOCUS.emitters, ...CORONA.emitters],
+          },
+        ),
+      ).toEqual([]);
+    });
+
+    it('refuses a field set twice to different values, naming the field, once a field', () => {
+      // Plants a field set twice to different values accepted, and one message for the aura.
+      expect(
+        grantConflicts([
+          FOCUS,
+          node('outer.aura.pulse.two', { kind: 'aura', everyNth: { n: 2, mult: 2 } }),
+          node('outer.aura.pulse.three', { kind: 'aura', everyNth: { n: 3, mult: 3 } }),
+        ]),
+      ).toEqual([twice('everyNth')]);
+      expect(
+        grantConflicts([
+          node('outer.aura.pulse.a', { kind: 'aura', damagePct: 0.25 }),
+          ENTRY,
+          node('outer.aura.pulse.b', { kind: 'aura', damagePct: 0.5 }),
+        ]),
+      ).toEqual([twice('damagePct')]);
+      // Every number counts: one alike and one not is a second value.
+      expect(
+        grantConflicts([
+          CORONA,
+          node('outer.aura.pulse.d', { kind: 'aura', corona: { periodSec: 8, damagePct: 0.5 } }),
+          FOCUS,
+          node('outer.aura.pulse.e', { kind: 'aura', everyNth: { n: 2, mult: 4 } }),
+        ]),
+      ).toEqual([twice('corona'), twice('everyNth')]);
+      // Two fields, in the order their second values come.
+      expect(
+        grantConflicts([
+          ENTRY,
+          CORONA,
+          FOCUS,
+          node('outer.aura.pulse.c', {
+            kind: 'aura',
+            corona: { periodSec: 4, damagePct: 1 },
+            everyNth: { n: 4, mult: 2 },
+          }),
+        ]),
+      ).toEqual([twice('everyNth'), twice('corona')]);
+      // The v3 web's subject, and a fusion's source.
+      expect(
+        grantConflicts(
+          [
+            node('fusion.fire.aura.core', { kind: 'aura', damagePct: 0.3 }),
+            node('fusion.fire.aura.r1', { kind: 'aura', damagePct: 0.4 }),
+          ],
+          "outer 'aura' (src/data/outer/aura.ts)",
+        ),
+      ).toEqual([twice('damagePct', 'fusion.fire.aura', "outer 'aura' (src/data/outer/aura.ts)")]);
+    });
+
+    it('lets two sources set one field to different values: each has an aura of its own', () => {
+      expect(
+        grantConflicts([
+          FOCUS,
+          node('hub.aura.pulse', { kind: 'aura', everyNth: { n: 2, mult: 2 } }),
+          node('fusion.lightning.aura.core', { kind: 'aura', everyNth: { n: 3, mult: 3 } }),
+        ]),
+      ).toEqual([]);
+    });
+
+    it('still refuses a conflicting orbit grant of one ring and thorns of one source, as before', () => {
+      // Plants every grant kind combined as an aura's is.
+      expect(
+        grantConflicts([
+          node('outer.aura.orbs', { kind: 'orbit', count: 2 }),
+          node('outer.aura.more', { kind: 'orbit', damagePct: 1 }),
+          node('outer.thorns.a', { kind: 'thorns' }),
+          node('outer.thorns.b', { kind: 'thorns', damagePct: 2 }),
+        ]),
+      ).toEqual([
+        "talents: emitter orbit '0' is granted twice by source 'outer.aura' with different " +
+          'fields; keep it on one node',
+        "talents: emitter thorns '' is granted twice by source 'outer.thorns' with different " +
+          'fields; keep it on one node',
+      ]);
+    });
   });
 
   it('accepts a keystone whose behaviour is a grant, and needs a descKey for one', () => {

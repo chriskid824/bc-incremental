@@ -7,13 +7,16 @@
  * at their board's source, from specs scaled by its fusion's coefficient (docs/v3 C6 design D9,
  * D10). Both scale and offset stats, add modifiers, set flags and the signature attack's
  * parameters, and add triggers, effects and hooks. The result holds the final stat values, the
- * ModTable of the build's scoped modifiers followed by the module-added ones, the run's damage
+ * ModTable of the build's scoped modifiers followed by the module-added ones (a shardsHeld
+ * scaling's exponent × the shardExponent stat, read before the modules), the run's damage
  * sources and who its ailments and the center's chain jumps are credited to (D8), the hook
  * lists, the emitters: the signature's first, then the emitter grants, the build's
- * (StatBlock.emitters) and the modules', one per kind, source and key; the triggers with their
- * effects: the built-in shatter (SHATTER_TRIGGER) first, then the build's own
- * (StatBlock.triggers), then the modules', in compile order (src/sim/effects/types.ts); and the
- * build's damage conversions, which the ModTable lists per hit row (src/sim/combat/convert.ts).
+ * (StatBlock.emitters) and the modules', one per kind, source and key (an aura's grants of one
+ * source combined), each orbit's ring turning at the speed the orbitSpeed stat gives it
+ * (orbitRevPerSec); the triggers with their effects: the built-in shatter (SHATTER_TRIGGER)
+ * first, then the build's own (StatBlock.triggers), then the modules', in compile order
+ * (src/sim/effects/types.ts); and the build's damage conversions, which the ModTable lists per
+ * hit row (src/sim/combat/convert.ts).
  *
  * The source table, the attribution's outer sources and the ModTable rows grow while a run
  * uses them, so createRunContext compiles a fresh build for every run. The talent screen and
@@ -21,8 +24,19 @@
  * centerDamage) and never pass one into a run.
  */
 
-import { BARRAGE_DAMAGE_PCT, grantKey } from '../../data/emitters';
-import type { SourcedEmitter } from '../../data/emitters';
+import {
+  BARRAGE_DAMAGE_PCT,
+  combineAuras,
+  goldRingIssues,
+  grantKey,
+  ORBIT_DEFAULTS,
+} from '../../data/emitters';
+import type {
+  BarrageGrant,
+  EmitterGrant,
+  GoldRingGrant,
+  SourcedEmitter,
+} from '../../data/emitters';
 import { M1_SIGNATURE, RULE_COEF_FIELDS, scaleRuleSpec } from '../../data/rules';
 import type { RuleId, RuleSpec, SignatureId, SignatureSpec } from '../../data/rules';
 import { attackSpeedIssues, isScopedStat, powFactorIssues, STAT_IDS } from '../../data/stats';
@@ -32,6 +46,7 @@ import type { TagMask } from '../../data/tags';
 import { TRIGGER_EVENTS } from '../../data/triggers';
 import type { EffectSpec, TriggerSpec } from '../../data/triggers';
 import { BLEED_RING_MAX_STACKS } from '../ailments/rings';
+import { ORBIT_MAX_REV_PER_SEC } from '../caps';
 import { spreadSelector } from '../effects/select';
 import {
   compileEffect,
@@ -52,7 +67,7 @@ import { NO_POLICY_SPEC } from '../systems/systemState';
 import type { ChainPolicySpec } from '../systems/systemState';
 import { TICK_RATE } from '../types';
 import type { CharacterRun } from '../types';
-import { readsTargetIs, statAt, staticInput } from './eval';
+import { heldExponent, readsCombo, readsTargetIs, statAt, staticInput } from './eval';
 import { compileConversions, compileMods, ModTable, rowValues } from './modTable';
 import type { CompiledConversion, CompiledMod } from './modTable';
 import { countOf, sizeOf } from './size';
@@ -112,16 +127,18 @@ export interface BuildFlags {
    * The run keeps the combo stacks (RunContext.sys.combo, src/sim/systems/combo.ts;
    * docs/v3/game-design-v3.md §4.5): compileBuild sets it once the modules have run when a
    * modifier scales on comboStacks, an effect is a comboStack, the build has 殘影's comboEcho
-   * (C6b.4) or bulletDodgeCombo is above 0 (節奏閃避, C7b); a module that reads the stacks
-   * otherwise sets it itself. False: the stacks stay 0 and nothing counts them.
+   * (C6b.4), bulletDodgeCombo is above 0 (節奏閃避, C7b) or a trigger's condition is a
+   * comboAtLeast (E14); a module that reads the stacks otherwise sets it itself. False: the
+   * stacks stay 0 and nothing counts them.
    */
   combo: boolean;
   /**
-   * The stacks' cap (Infinity: 「層數沒有上限」, ★無盡連擊); the idle ticks, without a target
-   * for the signature emitter, after which the stacks keep floor(stacks × comboIdleKeep)
-   * (0: all go; ◆慣性's 0.75, which keeps at least 1: 「不會歸零」), again at each further
-   * multiple; and what a hit on the player keeps of them, floor(stacks × comboHitKeep)
-   * (★無盡連擊's 0: 「被擊中時歸零」).
+   * The stacks' cap (Infinity: 「層數沒有上限」, ★無盡連擊), which compileBuild folds from the
+   * comboCap stat before the modules run, max(1, floor(comboCap)), so a module's write wins
+   * (E14); the idle ticks, without a target for the signature emitter, after which the stacks
+   * keep floor(stacks × comboIdleKeep) (0: all go; ◆慣性's 0.75, which keeps at least 1:
+   * 「不會歸零」), again at each further multiple; and what a hit on the player keeps of them,
+   * floor(stacks × comboHitKeep) (★無盡連擊's 0: 「被擊中時歸零」).
    */
   comboCap: number;
   comboIdleTicks: number;
@@ -180,6 +197,13 @@ export interface BuildFlags {
    */
   highestHp: boolean;
   /**
+   * The build has an aura emitter, of any source, a node's grant or a module's addEmitter: the
+   * inAura condition holds only then (src/sim/build/eval.ts; lead ruling W2), whatever the
+   * auraRadius stat. compileBuild sets it from the build's emitters once every module has run,
+   * over any value a module wrote, so a module reads it false while it compiles.
+   */
+  hasAura: boolean;
+  /**
    * 神經毒 (poisonSlow, src/sim/rules/poisonSlow.ts): enemySlow (src/sim/ailments/frost.ts) takes
    * min(poisonSlowMax, poisonSlowPer × floor(live poison stacks / poisonSlowStacks)) as one more
    * source. 0 = off: every other run's enemySlow and movement stay as they were.
@@ -195,6 +219,18 @@ export interface BuildFlags {
    * (src/sim/build/size.ts). 1 for a build without spreadRadius.
    */
   spreadFactor: number;
+  /**
+   * The thorns factor (荊棘範圍, E16; lead ruling 21 of B4): values.thornsArea when it is above
+   * 0, else 0 (NaN included), which compileBuild sets beside areaFactor once the modules have
+   * run. The radius of every effect whose tags hold thorns is × it in the sizedEffect pass, in
+   * one product with areaFactor (and spreadFactor when it spreads); a thorns-tagged strike's
+   * selector range is × it, a reach, never × areaFactor (strikeSelector), and its area radius
+   * sizeOf(radius) × it (src/sim/emitters/strike.ts); a thorns-tagged explode's and nova's burst
+   * event and groundZone's zone take the effect's product at use (sizedRadius,
+   * src/sim/effects/execute.ts). Nothing else reads it. 1 for a build at the stat's base, whose
+   * radii and reaches stay as written bit for bit.
+   */
+  thornsFactor: number;
   /**
    * 鎖定信標 (gd:479 「召喚物優先打菁英與 Boss」): every summon's pick takes the elites and bosses
    * (Enemy.tough) first (src/sim/systems/drones.ts): the drones' and the outer spirits' pickOuter
@@ -275,6 +311,16 @@ export interface BuildFlags {
   frostGainShocked: number;
   frostGainBoss: number;
   /**
+   * ◆複利 (gd:501 「利息也算進持有碎片加成」, E17; Hoshi's item 23 of B4 at its default): the run's
+   * interest pool (SimState.interestShards) counts in shardsHeld, which the globals step then
+   * writes as the weighed wallet + SimState.shards + the pool (src/sim/systems/globals.ts), and
+   * in every interest payout's base, the run's shards + the pool (InterestSpec). Only a rule
+   * module writes it (`b.flags.interestHeld = true`); it does not make the run compute shardsHeld,
+   * which a modifier scaling on it does. False: shardsHeld and the base are the shards without
+   * the pool, bit for bit as before.
+   */
+  interestHeld: boolean;
+  /**
    * The barrage rider's params (BarrageParams; BarrageGrant, E10a and E10b), which the barrage
    * outer's ★ and ◆ modules write in place (`b.flags.barrage.countMult = 2`,
    * `b.flags.barrage.ring = { every: 6, directions: 12 }`) and compileBuild checks after the
@@ -282,6 +328,15 @@ export interface BuildFlags {
    * compile; without a barrage grant they do nothing.
    */
   barrage: BarrageParams;
+  /**
+   * 金山's gold ring (GoldRingGrant, gd:504; E17, lead ruling G1): the squared radius around the
+   * player within which a kill drops × mult shards, mult = 1 + the grant's dropPct (killEnemy,
+   * src/sim/systems/death.ts), the radius as written (no areaSize, 巨大化 or thornsArea, G3);
+   * null without a gold ring grant. compileBuild sets it from the build's grants once every
+   * module has run (compileGoldRing), over any value a module wrote, as hasAura: a module grants
+   * a ring with addEmitter.
+   */
+  goldRing: { readonly radiusSq: number; readonly mult: number } | null;
 }
 
 /**
@@ -354,8 +409,8 @@ export const DEFAULT_BARRAGE_PARAMS: Readonly<BarrageParams> = {
 export const DEFAULT_SPLIT_COUNT = 3;
 
 /**
- * The combo's cap (gd:419's 「上限 20」): BuildFlags.comboCap's default, and comboFull's when a
- * module lifts the cap.
+ * The combo's cap (gd:419's 「上限 20」): the comboCap stat's base (BASE_STATS, src/data/stats.ts),
+ * BuildFlags.comboCap's literal before the fold, and comboFull's when a module lifts the cap.
  */
 export const DEFAULT_COMBO_CAP = 20;
 
@@ -657,6 +712,38 @@ function compileBarrage(
   return null;
 }
 
+/**
+ * BuildFlags.goldRing of `grants` (E17, lead ruling G1): null without a gold ring grant, else
+ * the ring's radius squared and 1 + its dropPct. A run has one ring, whatever grants it, so this
+ * is the build-wide read compileBarrage makes of its rider, but strict: grants equal field for
+ * field are one ring (the first's), and two that differ throw, naming both sources and their
+ * fields, as data validation refuses two of one source (grantConflicts). A rule module's
+ * addEmitter grant passes no validation, so each ring's numbers are checked here as there
+ * (goldRingIssues).
+ */
+function compileGoldRing(grants: readonly SourcedEmitter[]): BuildFlags['goldRing'] {
+  let kept: { readonly source: string; readonly grant: GoldRingGrant } | null = null;
+  for (const { source, grant } of grants) {
+    if (grant.kind !== 'goldRing') continue;
+    const issues = goldRingIssues(grant);
+    if (issues.length > 0) {
+      throw new Error(`goldRing of source '${source}': ${issues.join('; ')}`);
+    }
+    if (kept === null) {
+      kept = { source, grant };
+    } else if (grant.radius !== kept.grant.radius || grant.dropPct !== kept.grant.dropPct) {
+      const ring = (g: GoldRingGrant): string => `radius ${g.radius}, dropPct ${g.dropPct}`;
+      throw new Error(
+        `goldRing: source '${kept.source}' grants ${ring(kept.grant)} and source '${source}' ` +
+          `${ring(grant)}; a build has one gold ring`,
+      );
+    }
+  }
+  if (kept === null) return null;
+  const { radius, dropPct } = kept.grant;
+  return { radiusSq: radius * radius, mult: 1 + dropPct };
+}
+
 /** `v` is a whole number in [min, max]. */
 const wholeIn = (v: number, min: number, max: number): boolean =>
   Number.isInteger(v) && v >= min && v <= max;
@@ -757,22 +844,48 @@ function compileSignature<K extends SignatureId>(
 }
 
 /**
- * The emitters of the grants, in grant order, the first of each kind, source and key
- * (grantKey): a node grants each emitter once, and nodes of one source that grant the same one
- * agree on its fields (data validation), so dropping the others loses nothing. A barrage grant
- * is no emitter: it rides the signature (compileBarrage).
+ * The turns a second of every orbit ring under the orbitSpeed stat at `speed` (環繞球轉速, E15;
+ * lead ruling 17): ORBIT_DEFAULTS.revPerSec × speed, at most ORBIT_MAX_REV_PER_SEC, so an orb's
+ * memory (ORB_MEMORY) holds what it sweeps past in its cooldown, and 0 at a speed that is not
+ * above 0 (NaN included): a ring that stands still. At the stat's base, 1, it is
+ * ORBIT_DEFAULTS.revPerSec exactly.
  */
-function grantEmitters(grants: readonly SourcedEmitter[]): EmitterSpec[] {
-  const seen = new Set<string>();
-  const emitters: EmitterSpec[] = [];
+export function orbitRevPerSec(speed: number): number {
+  const rev = ORBIT_DEFAULTS.revPerSec * speed;
+  return rev > 0 ? Math.min(ORBIT_MAX_REV_PER_SEC, rev) : 0;
+}
+
+/**
+ * The emitters of the grants, in grant order, one per kind, source and key (grantKey), at its
+ * first grant's place: a node grants each emitter once, and nodes of one source that grant the
+ * same one agree on its fields (data validation), so the first grant is the emitter and dropping
+ * the others loses nothing. An aura's grants of one source combine instead (lead ruling W1): its
+ * damagePct, everyNth and corona each the first grant's that sets one (combineAuras), whether a
+ * node or a module's addEmitter granted it; a module's grant passes no validation, so of two
+ * that set one field the first wins. A build with one aura grant a source keeps that grant as it
+ * is. A barrage grant is no emitter: it rides the signature (compileBarrage); nor is a gold ring
+ * grant, which sets BuildFlags.goldRing (compileGoldRing). Every orbit turns `revPerSec` times a
+ * second (orbitRevPerSec).
+ */
+function grantEmitters(grants: readonly SourcedEmitter[], revPerSec: number): EmitterSpec[] {
+  // Each kind, source and key's grant, combined for an aura, at the index of its first in `kept`.
+  const at = new Map<string, number>();
+  const kept: { source: string; grant: Exclude<EmitterGrant, BarrageGrant | GoldRingGrant> }[] = [];
   for (const { source, grant } of grants) {
-    if (grant.kind === 'barrage') continue;
+    if (grant.kind === 'barrage' || grant.kind === 'goldRing') continue;
     const id = `${grant.kind}|${source}|${grantKey(grant)}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    emitters.push(grantEmitter(source, grant));
+    const first = at.get(id);
+    if (first === undefined) {
+      at.set(id, kept.length);
+      kept.push({ source, grant });
+      continue;
+    }
+    const into = kept[first] as (typeof kept)[number];
+    if (grant.kind === 'aura' && into.grant.kind === 'aura') {
+      kept[first] = { source, grant: combineAuras(into.grant, grant) };
+    }
   }
-  return emitters;
+  return kept.map(({ source, grant }) => grantEmitter(source, grant, revPerSec));
 }
 
 /**
@@ -876,10 +989,12 @@ export function compileBuild(
     areaFactor: 1,
     spawnsDrones: false,
     highestHp: false,
+    hasAura: false,
     poisonSlowStacks: 0,
     poisonSlowPer: 0,
     poisonSlowMax: 0,
     spreadFactor: 1,
+    thornsFactor: 1,
     summonEliteFirst: false,
     droneCountMult: 1,
     dronesStay: false,
@@ -892,7 +1007,9 @@ export function compileBuild(
     frozenNoSplit: false,
     frostGainShocked: 0,
     frostGainBoss: 0,
+    interestHeld: false,
     barrage: { ...DEFAULT_BARRAGE_PARAMS },
+    goldRing: null,
   };
   const params: SignatureParams = {
     forceCritEvery: 0,
@@ -910,6 +1027,7 @@ export function compileBuild(
     onHit: [],
     modifyDamage: [],
     onCenterEvent: [],
+    onChainEnd: [],
   };
   const hookOwners: { [K in HookName]: number[] } = {
     tick: [],
@@ -918,6 +1036,7 @@ export function compileBuild(
     onHit: [],
     modifyDamage: [],
     onCenterEvent: [],
+    onChainEnd: [],
   };
   // The talent nodes' emitter grants, then the ones modules add.
   const grants: SourcedEmitter[] = [...stats.emitters];
@@ -994,6 +1113,11 @@ export function compileBuild(
       addTrigger(sources.index(source), spec, coef);
     },
     addEffect(source: string, spec: EffectSpec, coef = 1) {
+      // An interest effect pays at the clear, from its waveCleared trigger (E17): a hook's queue
+      // would run it a tick late, past the run's last clear, with no wave as its value.
+      if (spec.kind === 'interest') {
+        throw new Error('addEffect: an interest effect runs only from a waveCleared trigger');
+      }
       const ix = sources.index(source);
       const at = effects.length;
       effects.push(compileEffect(spec, ix, coef, values.damage, undefined, barrageCount));
@@ -1032,6 +1156,16 @@ export function compileBuild(
   const centerJump =
     character === null || character.id === 'lightning' ? -1 : sources.index('outer.lightning');
   const jumpCreditOfCenter = centerJump >= 0 ? centerJump : CENTER;
+  // 動能's 層數上限 (lead ruling Z2): the comboCap stat, folded once before any module runs, so
+  // a module's own cap (★無盡連擊's Infinity) wins; whole stacks, at least 1. At its base, 20,
+  // the flag is the literal's DEFAULT_COMBO_CAP.
+  flags.comboCap = Math.max(1, Math.floor(values.comboCap));
+  // ★守財奴's 「持有碎片加成的指數 ×1.5」 (E17, lead ruling G2): the shardExponent stat, read once
+  // here, before any module runs, as comboCap is, so a module's offsetStat or scaleStat does not
+  // reach it; every shardsHeld scaling on the pow and powFactor curves, the build's and the
+  // modules' addModifier ones, compiles with its exponent × it (compileMods). At 1, the stat's
+  // base, each compiles with its spec's own exponent.
+  const shardExponent = heldExponent(values.shardExponent);
   // The signature's changes come before the rules', whose scaleStat calls then scale them too.
   compileInstance(CENTER, () => compileSignature(signature.id, signature, compiler, CENTER));
   if (character === null) {
@@ -1078,12 +1212,16 @@ export function compileBuild(
   // sized here once, the shatter's as it is compiled, and the executors read them as they are.
   // An areaSize below 0 is no area at all, never a negative radius whose square is positive.
   // So too the spread factor (E3), which a spread's radius takes beside the area factor in the
-  // same pass, and a marked selector's range alone; a spreadRadius below 0 is no spread.
+  // same pass, and a marked selector's range alone; a spreadRadius below 0 is no spread. And the
+  // thorns factor (E16, lead ruling 21), which a thorns-tagged radius takes beside them, in the
+  // same product: a thornsArea not above 0, NaN included, is no area at all.
   flags.areaFactor = Math.max(0, values.areaSize) * flags.sizeFactor;
   flags.spreadFactor = Math.max(0, values.spreadRadius);
-  if (flags.areaFactor !== 1 || flags.spreadFactor !== 1) {
+  flags.thornsFactor = values.thornsArea > 0 ? values.thornsArea : 0;
+  if (flags.areaFactor !== 1 || flags.spreadFactor !== 1 || flags.thornsFactor !== 1) {
     for (let i = 0; i < effects.length; i++) {
-      effects[i] = sizedEffect(effects[i] as CompiledEffect, flags.areaFactor, flags.spreadFactor);
+      const fx = effects[i] as CompiledEffect;
+      effects[i] = sizedEffect(fx, flags.areaFactor, flags.spreadFactor, flags.thornsFactor);
     }
     if (flags.spreadFactor !== 1) {
       for (let i = 0; i < triggers.length; i++) {
@@ -1099,12 +1237,14 @@ export function compileBuild(
   }
   // The run counts the combo stacks only for a build that reads or adds them (lead ruling K1),
   // 殘影 included, which reads them for 「滿層」, so every other build's run stays the same bit
-  // for bit. 節奏閃避 reads them (C7b).
+  // for bit. 節奏閃避 reads them (C7b), and so does a trigger's comboAtLeast (E14, lead ruling
+  // Z3), a module's addTrigger included.
   flags.combo ||=
     scoped.some((mod) => mod.scaling?.per === 'comboStacks') ||
     effects.some((fx) => fx.spec.kind === 'comboStack') ||
     flags.comboEcho !== null ||
-    values.bulletDodgeCombo > 0;
+    values.bulletDodgeCombo > 0 ||
+    triggers.some((t) => readsCombo(t.conds));
   // So too the per-tick variables (lead ruling G2).
   flags.shardsHeld ||= scoped.some((mod) => mod.scaling?.per === 'shardsHeld');
   flags.enemiesInAura ||= scoped.some((mod) => mod.scaling?.per === 'enemiesInAura');
@@ -1209,13 +1349,21 @@ export function compileBuild(
     Int32Array.from(triggers.filter((t) => t.on === event).map((t) => t.index)),
   );
 
-  const mods = compileMods(scoped, sources);
+  const mods = compileMods(scoped, sources, shardExponent);
   // So too the highest-hp enemy (lead ruling H2): every condition compiles in compileMods (a
   // modifier's `when`, the build's and the modules') or in compileTrigger (a trigger's, through
   // addTrigger), so a targetIs anywhere in the build is in one of these.
   flags.highestHp ||=
     mods.some((mod) => readsTargetIs(mod.cond)) || triggers.some((t) => readsTargetIs(t.conds));
   const conversions = compileConversions(stats.conversions);
+  // 環繞球轉速 (E15): the orbitSpeed stat, read once here, after every module.
+  const emitters = [
+    signatureEmitter(signature.id, signature),
+    ...grantEmitters(grants, orbitRevPerSec(values.orbitSpeed)),
+  ];
+  flags.hasAura = emitters.some((em) => em.kind === 'aura');
+  // 金山's ring (E17), from every grant, the modules' included.
+  flags.goldRing = compileGoldRing(grants);
   const table = new ModTable(
     mods,
     rowValues(stats.base, 1),
@@ -1236,7 +1384,7 @@ export function compileBuild(
     signature: params,
     hooks,
     hookOwners,
-    emitters: [signatureEmitter(signature.id, signature), ...grantEmitters(grants)],
+    emitters,
     triggers,
     triggersOn,
     effects,

@@ -26,7 +26,14 @@ import type { OuterId, SourceClass, SourceSelector } from '../../data/sources';
 import { ALWAYS_STATS } from '../../data/stats';
 import type { Modifier, StatId } from '../../data/stats';
 import type { DamageTag } from '../../data/tags';
-import { CENTER_EVENTS, COEF_FIELDS, conditionKey } from '../../data/triggers';
+import {
+  CENTER_EVENTS,
+  COEF_FIELDS,
+  conditionKey,
+  INTEREST_RATE_MAX,
+  INTEREST_RATE_STEP,
+  runsAtClear,
+} from '../../data/triggers';
 import type {
   CenterEvent,
   Condition,
@@ -74,7 +81,7 @@ export interface NodeText {
   /**
    * The hand description when `web.node.<id>.desc` exists, with chanceLine's line under a
    * fusion's coef below 1 when a trigger is not chainJump and has no chance condition; else the
-   * generated lines; then 「答案：…」.
+   * generated lines; then 「答案：…」; then priceFactorLine's.
    */
   readonly lines: readonly string[];
 }
@@ -132,6 +139,11 @@ export const EFFECT_TEXT: Readonly<Record<EffectKind, MessageKey>> = {
   buff: 'web.effect.buff',
   execute: 'web.effect.execute',
   thaw: 'web.effect.thaw',
+  // E15: a distance's; to 'auraEdge' reads web.effect.pull.auraEdge (effectText).
+  pull: 'web.effect.pull',
+  // E17: with liveTarget (lead ruling G5) it reads web.effect.spendShards.liveTarget (effectText).
+  spendShards: 'web.effect.spendShards',
+  interest: 'web.effect.interest',
 };
 
 /**
@@ -153,12 +165,14 @@ export const CONDITION_TEXT: Readonly<Record<ConditionKey, MessageKey>> = {
   targetState: 'web.cond.targetState',
   targetFrostAtLeast: 'web.cond.targetFrostAtLeast',
   targetIs: 'web.cond.targetIs',
+  inAura: 'web.cond.inAura',
   chance: 'web.cond.chance',
   cooldownSec: 'web.cond.cooldownSec',
   hitIs: 'web.cond.hitIs',
   victimHas: 'web.cond.victimHas',
   killedBy: 'web.cond.killedBy',
   ailment: 'web.cond.ailment',
+  comboAtLeast: 'web.cond.comboAtLeast',
 };
 
 /**
@@ -270,9 +284,10 @@ export const EVENT_TEXT: Readonly<Record<TriggerEventId, MessageKey>> = {
   waveStart: 'web.event.waveStart',
   periodic: 'web.event.periodic',
   droneExpire: 'web.event.droneExpire',
+  waveCleared: 'web.event.waveCleared',
 };
 
-/** Every grant kind, aura, orbit and barrage included (C4.21; N-1; E10a). */
+/** Every grant kind, aura, orbit, barrage and gold ring included (C4.21; N-1; E10a; E17). */
 export const GRANT_TEXT: Readonly<Record<GrantKind, MessageKey>> = {
   thorns: 'web.grant.thorns',
   segment: 'web.grant.segment',
@@ -281,6 +296,7 @@ export const GRANT_TEXT: Readonly<Record<GrantKind, MessageKey>> = {
   aura: 'web.grant.aura',
   orbit: 'web.grant.orbit',
   barrage: 'web.grant.barrage',
+  goldRing: 'web.grant.goldRing',
 };
 
 /** A segment grant's line by its endpoints (C5.8): 雷網's GRANT_TEXT one, and the pool's two. */
@@ -415,6 +431,17 @@ export const STAT_FORMAT: Readonly<Record<StatId, 'percent' | 'number'>> = {
   summonDuration: 'percent',
   barragePierce: 'number',
   barrageSplit: 'percent',
+  comboCap: 'number',
+  orbitSpeed: 'percent',
+  thornsArea: 'percent',
+  // A weight on 1 (◆金庫's flat 0.5 reads +50%), as its multiplier neighbours read.
+  walletWeight: 'percent',
+  // A share of the run's shards (利率's flat 0.01 reads +1%), as its chance neighbours read.
+  interestRate: 'percent',
+  // A multiplier on 1 (◆獎勵波's flat 2 reads +200%: ×3), as walletWeight reads.
+  bonusWaveInterest: 'percent',
+  // A factor on 1, as walletWeight: a flat 0.5 reads +50%, never +0.5 (★守財奴 is a more).
+  shardExponent: 'percent',
 };
 
 /**
@@ -448,6 +475,9 @@ export const COEF_FORMAT: {
   execute: {},
   buff: {},
   thaw: {},
+  pull: {},
+  spendShards: {},
+  interest: {},
 };
 
 // Numbers, as M1 writes them (src/ui/describe.ts).
@@ -459,7 +489,7 @@ const percent = (value: number): string => `${trim(Math.abs(value) * 100)}%`;
 const signed = (text: string, value: number): string => (value >= 0 ? `+${text}` : `−${text}`);
 const signedPercent = (value: number): string => signed(percent(value), value);
 /** A flat value of `stat` through STAT_FORMAT, signed. */
-const flatValue = (stat: StatId, value: number): string =>
+export const flatValue = (stat: StatId, value: number): string =>
   signed(STAT_FORMAT[stat] === 'percent' ? percent(value) : trim(Math.abs(value)), value);
 /** A coef-scaled field in a placeholder (§4.7): pct and chance as 45%, mult as ×2.3. */
 const fieldText = (kind: CoefFieldKind, value: number): string =>
@@ -500,7 +530,10 @@ function sourceName(lookup: TextLookup, selector: SourceSelector): string {
 
 // Conditions and the enemies they describe.
 
-/** Conditions that describe the enemy an event or a modifier acts on, as words around its noun. */
+/**
+ * Conditions that describe the enemy an event or a modifier acts on, as words around its noun:
+ * inAura (E15) among them, where the enemy stands as inZone's is (「光環內的敵人」).
+ */
 const ENEMY_CONDITIONS: ReadonlySet<ConditionKey> = new Set<ConditionKey>([
   'targetHas',
   'victimHas',
@@ -511,6 +544,7 @@ const ENEMY_CONDITIONS: ReadonlySet<ConditionKey> = new Set<ConditionKey>([
   'targetState',
   'targetFrostAtLeast',
   'targetIs',
+  'inAura',
 ]);
 
 /** One condition's text; a chance × `coef`, at most 100% (D10). */
@@ -538,6 +572,7 @@ function conditionText(lookup: TextLookup, condition: Condition, coef: number): 
     return say(lookup, key, { pct: percent(condition.targetFrostAtLeast) });
   if ('targetIs' in condition)
     return say(lookup, key, { pick: say(lookup, `web.targetIs.${condition.targetIs}`) });
+  if ('inAura' in condition) return say(lookup, key);
   if ('chance' in condition)
     return say(lookup, key, { pct: percent(Math.min(1, condition.chance * coef)) });
   if ('cooldownSec' in condition) return say(lookup, key, { s: trim(condition.cooldownSec) });
@@ -545,6 +580,13 @@ function conditionText(lookup: TextLookup, condition: Condition, coef: number): 
     return say(lookup, key, { hit: say(lookup, `web.hit.${condition.hitIs}`) });
   if ('killedBy' in condition)
     return say(lookup, key, { kind: say(lookup, `web.killedBy.${condition.killedBy}`) });
+  // E14: the run's stacks, or 滿層, whatever the cap (BuildFlags.comboFull).
+  if ('comboAtLeast' in condition) {
+    const stacks = condition.comboAtLeast;
+    return stacks === 'full'
+      ? say(lookup, 'web.cond.comboAtLeast.full')
+      : say(lookup, key, { n: stacks });
+  }
   return say(lookup, key, { ailment: say(lookup, `web.ailment.${condition.ailment}`) });
 }
 
@@ -667,6 +709,11 @@ function effectText(lookup: TextLookup, effect: EffectSpec, coef: number): strin
       return text({ radius: trim(spec.radius), damage: percent(spec.damagePct) });
     case 'push':
       return text({ radius: trim(spec.radius), distance: trim(spec.distance) });
+    // E15: to the aura's edge (its reach as the build sizes it, words), or within a distance.
+    case 'pull':
+      return spec.to === 'auraEdge'
+        ? say(lookup, 'web.effect.pull.auraEdge', { extra: extras.join('') })
+        : text({ distance: trim(spec.to) });
     case 'addFrost':
       area(spec.radius, spec.maxTargets, spec.order);
       return text({ amount: percent(spec.amount) });
@@ -678,6 +725,19 @@ function effectText(lookup: TextLookup, effect: EffectSpec, coef: number): strin
       return text({ pct: percent(spec.lifePct) });
     case 'gainShards':
       return text({ pct: percent(spec.fraction) });
+    // E17: ◆撒幣's 0.1%, to two decimals of a percent; with liveTarget, paid only while the
+    // target lives (lead ruling G5).
+    case 'spendShards':
+      return spec.liveTarget === true
+        ? say(lookup, 'web.effect.spendShards.liveTarget', { pct: percent(spec.fraction) })
+        : text({ pct: percent(spec.fraction) });
+    // E17: the rate's rise a payout in percentage points (0.5) and its cap (10%), at their
+    // defaults when left out; the start rate is the interestRate stat's own line.
+    case 'interest':
+      return text({
+        step: trim((spec.rateStep ?? INTEREST_RATE_STEP) * 100),
+        max: percent(spec.rateMax ?? INTEREST_RATE_MAX),
+      });
     case 'groundZone': {
       if (spec.damagePctPerSec !== 0)
         extra('web.extra.zoneDamage', { damage: percent(spec.damagePctPerSec) });
@@ -823,6 +883,7 @@ const isCenterEvent = (on: TriggerEventId): on is CenterEvent =>
 /** An effect the engine runs once per enemy of a center event's list (CompiledEffect.fanout). */
 const fansOut = (effect: EffectSpec): boolean =>
   effect.kind === 'thaw' ||
+  effect.kind === 'pull' ||
   ((effect.kind === 'applyAilment' || effect.kind === 'addFrost' || effect.kind === 'detonate') &&
     effect.radius === undefined);
 const onPlayer = (effect: EffectSpec): boolean =>
@@ -830,7 +891,8 @@ const onPlayer = (effect: EffectSpec): boolean =>
   effect.kind === 'heal' ||
   effect.kind === 'shield' ||
   effect.kind === 'comboStack' ||
-  effect.kind === 'buff';
+  effect.kind === 'buff' ||
+  effect.kind === 'spendShards';
 
 /**
  * How a center event's trigger without a selector places its effects, for FANOUT_TEXT: every
@@ -1104,12 +1166,17 @@ function grantText(lookup: TextLookup, grant: EmitterGrant): string {
     }
     case 'strike': {
       const extras: string[] = [];
+      // E16: several enemies at once (刺蝟's six spikes), and its hits' own tags.
+      const targets = grant.targets ?? STRIKE_DEFAULTS.targets;
+      if (targets > 1) extras.push(say(lookup, 'web.extra.strikeTargets', { n: targets }));
       const radius = grant.radius ?? STRIKE_DEFAULTS.radius;
       if (radius > 0) extras.push(say(lookup, 'web.extra.area', { radius: trim(radius) }));
       if (grant.element !== undefined)
         extras.push(
           say(lookup, 'web.extra.element', { element: say(lookup, `web.tag.${grant.element}`) }),
         );
+      if (grant.tags !== undefined && grant.tags.length > 0)
+        extras.push(say(lookup, 'web.extra.tags', { tags: tagList(lookup, grant.tags) }));
       const jumps = grant.chainJumps ?? STRIKE_DEFAULTS.chainJumps;
       if (jumps > 0)
         extras.push(
@@ -1182,6 +1249,9 @@ function grantText(lookup: TextLookup, grant: EmitterGrant): string {
     case 'barrage':
       // Its count is the barrageCount stat's, which the node's own stat line writes.
       return say(lookup, key, { damage: percent(grant.damagePct ?? BARRAGE_DAMAGE_PCT) });
+    case 'goldRing':
+      // The radius as written, which nothing sizes (E17, lead ruling G3).
+      return say(lookup, key, { radius: trim(grant.radius), pct: percent(grant.dropPct) });
   }
 }
 
@@ -1298,7 +1368,8 @@ function ruleText(lookup: TextLookup, rule: RuleSpec): string {
 /**
  * A node's generated lines (§4.7): a template core's fan-out and bonus first, then its other
  * modifiers, triggers, conversions, grants and rules; a ranked node's modifiers per rank, its
- * triggers and conversions once a rank.
+ * triggers and conversions once a rank, but a trigger that runs at the clear (利息's interest,
+ * runsAtClear), which webBuild puts in once whatever the rank (B4's lead ruling 23a), as it is.
  */
 function generatedLines(
   web: AssembledWeb,
@@ -1328,8 +1399,9 @@ function generatedLines(
   }
   for (const mod of modifiers.slice(skip)) lines.push(modifierText(lookup, mod, rank, node.ranks));
   for (const trigger of triggers) {
-    if (trigger !== own)
-      lines.push(repeated(triggerText(lookup, trigger, coef, fanoutOf(trigger))));
+    if (trigger === own) continue;
+    const line = triggerText(lookup, trigger, coef, fanoutOf(trigger));
+    lines.push(runsAtClear(trigger) ? line : repeated(line));
   }
   for (const conversion of conversions) lines.push(repeated(conversionText(lookup, conversion)));
   for (const grant of emitters) lines.push(grantText(lookup, grant));
@@ -1338,10 +1410,22 @@ function generatedLines(
 }
 
 /**
+ * The line of a node with a price factor (WebNode.priceFactor), after its other lines: 「擁有時：
+ * 天賦節點的碎片價格 +50%（退點只退原價，多付的在全部洗點時退回）」 for 1.5, the factor less 1
+ * as a signed percent (1.25 → +25%), with how a refund works (the lead's ruling 25d); none without
+ * one. Generated even beside a hand description, which need not quote it (V17).
+ */
+function priceFactorLine(lookup: TextLookup, node: WebNode): string[] {
+  if (node.priceFactor === undefined) return [];
+  return [say(lookup, 'web.priceFactor', { pct: signedPercent(node.priceFactor - 1) })];
+}
+
+/**
  * A node's name, kind and lines at `rank` (§4.7): the hand text `web.node.<id>.desc` when the key
  * exists (F25), its placeholders filled (coefValues), then under a fusion's coef below 1 the
  * chance of its triggers that are not chainJump and have no chance condition (chanceLine); else
- * the generated lines; then 「答案：…」 for a node with answers. Numbers on a fusion board are the
+ * the generated lines; then 「答案：…」 for a node with answers, and the price factor's line
+ * (priceFactorLine) for a node with one. Numbers on a fusion board are the
  * run's: a trigger's chance and COEF fields × the fusion's coef, a rule's fields through
  * scaleRuleSpec (D10), a template core's bonus as generate wrote it. Throws on an id the web does
  * not hold.
@@ -1367,6 +1451,7 @@ export function describeNode(
       .join(say(lookup, 'web.join.list'));
     lines.push(say(lookup, 'web.answers', { enemies }));
   }
+  lines.push(...priceFactorLine(lookup, node));
   return { name: nodeName(web, id, lookup), kind: say(lookup, KIND_TEXT[node.kind]), lines };
 }
 

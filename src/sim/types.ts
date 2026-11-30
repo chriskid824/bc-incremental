@@ -68,7 +68,9 @@ export interface RunConfig {
   /**
    * The shards the player's wallet held when the run started (webRunConfig, src/meta/web/
    * build.ts), finite and at least 0; 0 when omitted, as on every M1 run. Only shardsHeld reads
-   * it (src/sim/systems/globals.ts): the run's own shards stay in SimState.shards.
+   * it (src/sim/systems/globals.ts), × the walletWeight stat (E17, weighWallet), which leaves
+   * this field as it is: the run's own shards stay in SimState.shards, and no spend takes from
+   * it (spendShards).
    */
   readonly walletShards?: Num;
 }
@@ -330,8 +332,25 @@ export interface SimState {
   /** The enemy bullets; the first bulletCount slots are in flight. None in an M1 run. */
   readonly bullets: BulletViewState;
   bulletCount: number;
-  /** Currencies collected so far this run (before skip compensation, which meta adds). */
+  /**
+   * Currencies collected so far this run (before skip compensation, which meta adds); shards less
+   * what spendShards spent (E17), and never the interest, which has its own pool.
+   */
   shards: Num;
+  /**
+   * The run's shards that spendShards effects spent (E17, lead ruling 27), 0 at the start: the
+   * sum of every spend's SimState.shards × fraction, in Num and unrounded.
+   */
+  shardsSpent: Num;
+  /**
+   * The run's interest pool (利息, gd:501; E17), 0 at the start: the sum of every interest
+   * payout (InterestSpec), in Num and unrounded. It never goes into `shards`; shardsHeld counts it
+   * only under ◆複利 (BuildFlags.interestHeld), and the settlement credits it to the wallet beside
+   * them (RunResult.interestShards).
+   */
+  interestShards: Num;
+  /** The interest payouts so far this run (E17): n, which each payout's rate rises with. */
+  interestPayouts: number;
   cores: number;
   finished: boolean;
   /**
@@ -818,6 +837,11 @@ export interface RunResult {
   readonly endReason: EndReason;
   readonly ticks: number;
   readonly shards: Num;
+  /**
+   * The run's interest pool at its end (SimState.interestShards, E17), 0 without an interest
+   * effect: the settlement credits it to the wallet beside `shards` (src/meta/settle.ts).
+   */
+  readonly interestShards: Num;
   readonly cores: number;
   readonly kills: number;
   /** Damage dealt, split by kind of instance. `hit` counts non-crit primary hits only. */

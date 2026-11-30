@@ -65,7 +65,14 @@
       "droneSpeed": 1,
       "summonDuration": 1,
       "barragePierce": 0,
-      "barrageSplit": 0
+      "barrageSplit": 0,
+      "comboCap": 20,
+      "orbitSpeed": 1,
+      "thornsArea": 1,
+      "walletWeight": 1,
+      "interestRate": 0,
+      "bonusWaveInterest": 1,
+      "shardExponent": 1
     },
     "values": {
       "damage": 450.22067097931824,
@@ -131,7 +138,14 @@
       "droneSpeed": 1,
       "summonDuration": 1,
       "barragePierce": 0,
-      "barrageSplit": 0
+      "barrageSplit": 0,
+      "comboCap": 20,
+      "orbitSpeed": 1,
+      "thornsArea": 1,
+      "walletWeight": 1,
+      "interestRate": 0,
+      "bonusWaveInterest": 1,
+      "shardExponent": 1
     },
     "scoped": [
       {

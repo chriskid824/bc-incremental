@@ -3,11 +3,14 @@
  * run beside the signature attack. A node grants each of its emitters once, whatever its rank
  * (src/meta/stats.ts collectExtras), credited to the node's source; compileBuild
  * (src/sim/build/compile.ts) puts them after the signature, in data order, and keeps the first
- * grant of each kind, source and key (grantKey). A barrage grant is no emitter of its own: it
- * rides the signature's attacks (BarrageGrant). Their schemas are in src/data/schema.ts
+ * grant of each kind, source and key (grantKey), but for an aura, whose grants of one source
+ * combine field by field at the first one's place (combineAuras). A barrage grant is no emitter
+ * of its own: it rides the signature's attacks (BarrageGrant); nor is a gold ring grant, which
+ * sets a build-wide value (GoldRingGrant). Their schemas are in src/data/schema.ts
  * (GRANT_SCHEMAS), their checks in src/data/validate.ts.
  */
 
+import type { DamageTag } from './tags';
 import type { TargetSelector } from './triggers';
 
 /**
@@ -56,12 +59,14 @@ export interface SegmentGrant {
 }
 
 /**
- * A strike (落雷, 雷鳴): every periodSec, whatever the attack speed, it picks an enemy by its
+ * A strike (落雷, 雷鳴, 刺蝟): every periodSec, whatever the attack speed, it picks an enemy by its
  * target selector, measured from the player as a periodic trigger's is, and hits it; enemies
  * within `radius` of it take the same hit, and with chainJumps the strike chains on from it that
- * many jumps (src/sim/emitters/strike.ts). The target and each jump take shockStacks shock
- * stacks after their hit. The hits are tagged hit, strike and area plus the element, can crit
- * and roll ailments.
+ * many jumps (src/sim/emitters/strike.ts). With `targets` n it picks up to n distinct enemies,
+ * all before any is hit, in the pick's order, and strikes each in turn as one strike, then
+ * chains from them all. The target and each jump take shockStacks shock stacks after their hit.
+ * The hits are tagged hit, strike and area plus the element and its `tags`, can crit and roll
+ * ailments. A thorns-tagged strike's range and radius take the thornsArea stat (E16).
  */
 export interface StrikeGrant {
   readonly kind: 'strike';
@@ -71,8 +76,19 @@ export interface StrikeGrant {
   readonly periodSec: number;
   /** The enemy it strikes; never 'player', which has no enemy to strike. */
   readonly target: TargetSelector;
+  /**
+   * Enemies it strikes at once, an integer in [1, 8]: the selector's best distinct ones, the
+   * first the one it alone would pick; STRIKE_DEFAULTS.targets (1) when omitted.
+   */
+  readonly targets?: number;
   /** Base damage of its hits as a fraction of the damage stat. */
   readonly damagePct: number;
+  /**
+   * More delivery tags of its hits, as an effect's tags are: owner or geometry tags
+   * (src/data/tags.ts). 刺蝟's ['thorns'] gives its hits every thorns modifier, and its range and
+   * radius the thornsArea stat.
+   */
+  readonly tags?: readonly DamageTag[];
   /** Radius of its area around the target; STRIKE_DEFAULTS.radius (0, the target only). */
   readonly radius?: number;
   /** The element its hits carry. */
@@ -125,7 +141,10 @@ export interface DroneGrant {
  * player takes a hit (src/sim/emitters/aura.ts), and the pulse's hits add up to one pulse event.
  * With everyNth (聚能脈衝) only every n-th pulse hits, at × mult, and the pulses between do
  * nothing; with corona (日冕) every alive enemy also takes a hit of corona.damagePct × a pulse's
- * every corona.periodSec. The hits are tagged hit and aura, can crit and roll ailments.
+ * every corona.periodSec. The hits are tagged hit and aura, can crit and roll ailments. A source
+ * has one aura, so its grants are one emitter (lead ruling W1): 微光's, 聚能脈衝's everyNth and
+ * 日冕's corona on three nodes combine into one, each field the first grant's that sets it
+ * (combineAuras), and data validation refuses two that set one field to different values.
  */
 export interface AuraGrant {
   readonly kind: 'aura';
@@ -178,8 +197,35 @@ export interface BarrageGrant {
   readonly damagePct?: number;
 }
 
+/**
+ * 金山's gold ring (docs/v3/game-design-v3.md §4.12, E17; gd:504
+ * 「光圈內擊殺的敵人多掉 50% 碎片」): no emitter, no hit and no damage. compileBuild reads it once
+ * into BuildFlags.goldRing, and an enemy killed with its centre within `radius` of the player
+ * (at its position at its death, the edge included) drops × (1 + dropPct) shards, after its
+ * record's dropScale and a trigger's killShards, whatever killed it (src/sim/systems/death.ts
+ * killEnemy); its cores stay as they are. A build has one ring: grants that agree are one, and
+ * compileBuild refuses two that differ, naming both sources. The radius is fixed, in arena units,
+ * as written: no areaSize, 巨大化, thornsArea or held shards size it (Hoshi's item 26 of B4's gap
+ * map, at its default). Should that item make the ring grow with the shards held (「堆成」), the
+ * growth is a new field beside `radius`, not a change of it.
+ */
+export interface GoldRingGrant {
+  readonly kind: 'goldRing';
+  /** The ring's radius around the player, in arena units: finite and above 0. */
+  readonly radius: number;
+  /** The share more that a kill inside drops: finite and above 0 (金山's 0.5, 「多掉 50%」). */
+  readonly dropPct: number;
+}
+
 export type EmitterGrant =
-  ThornsGrant | SegmentGrant | StrikeGrant | DroneGrant | AuraGrant | OrbitGrant | BarrageGrant;
+  | ThornsGrant
+  | SegmentGrant
+  | StrikeGrant
+  | DroneGrant
+  | AuraGrant
+  | OrbitGrant
+  | BarrageGrant
+  | GoldRingGrant;
 export type GrantKind = EmitterGrant['kind'];
 
 /** A thorns hit's base damage when its grant names none: 300% of the damage stat. */
@@ -195,8 +241,9 @@ export const SEGMENT_DEFAULTS = {
   pairPeriodSec: 0,
 } as const;
 
-/** A strike grant's fields when it omits them: no area, no chain, no shock. */
+/** A strike grant's fields when it omits them: one target, no area, no chain, no shock. */
 export const STRIKE_DEFAULTS = {
+  targets: 1,
   radius: 0,
   chainJumps: 0,
   shockStacks: 0,
@@ -227,6 +274,33 @@ export const AURA_DEFAULTS = {
   damagePct: 0.25,
 } as const;
 
+/** A field of an aura grant: its source's grants combine each (combineAuras). */
+export type AuraField = Exclude<keyof AuraGrant, 'kind'>;
+/** Every AuraField, in AuraGrant's order. */
+export const AURA_FIELDS = [
+  'damagePct',
+  'everyNth',
+  'corona',
+] as const satisfies readonly AuraField[];
+
+/**
+ * Aura grants `first` and `later` of one source as one grant (lead ruling W1): each field
+ * `first`'s when it sets it, else `later`'s; a field neither sets stays unset, so the emitter
+ * takes its default (AURA_DEFAULTS.damagePct; no everyNth, no corona). compileBuild folds a
+ * source's aura grants with it in grant order, so each field is the first grant's that sets it.
+ */
+export function combineAuras(first: AuraGrant, later: AuraGrant): AuraGrant {
+  const damagePct = first.damagePct ?? later.damagePct;
+  const everyNth = first.everyNth ?? later.everyNth;
+  const corona = first.corona ?? later.corona;
+  return {
+    kind: 'aura',
+    ...(damagePct === undefined ? {} : { damagePct }),
+    ...(everyNth === undefined ? {} : { everyNth }),
+    ...(corona === undefined ? {} : { corona }),
+  };
+}
+
 /**
  * An orbit grant's numbers (初始值): its ring when it names none, each ring's radius around the
  * player (ring 0, ring 1), the orbs' turns a second, and its hits' share of the damage stat, an
@@ -244,6 +318,23 @@ export const ORBIT_DEFAULTS = {
 /** A small shot's base damage when its barrage grant names none: 25% of the damage stat (副彈). */
 export const BARRAGE_DAMAGE_PCT = 0.25;
 
+/**
+ * What is wrong with a gold ring grant's numbers (GoldRingGrant): a radius or a dropPct that is
+ * not finite and above 0. Data validation asks it of every gold ring grant (src/data/validate.ts
+ * grantIssues), and compileBuild of every ring the build holds (compileGoldRing), which a rule
+ * module's addEmitter may have granted unvalidated.
+ */
+export function goldRingIssues(grant: GoldRingGrant): string[] {
+  const issues: string[] = [];
+  if (!(Number.isFinite(grant.radius) && grant.radius > 0)) {
+    issues.push(`radius must be finite and > 0 (got ${grant.radius})`);
+  }
+  if (!(Number.isFinite(grant.dropPct) && grant.dropPct > 0)) {
+    issues.push(`dropPct must be finite and > 0 (got ${grant.dropPct})`);
+  }
+  return issues;
+}
+
 /** An emitter grant of an allocated node, with the source of its node (sourceOfNode). */
 export interface SourcedEmitter {
   /** Source id (src/data/sources.ts) its damage is credited to. */
@@ -253,10 +344,11 @@ export interface SourcedEmitter {
 
 /**
  * What tells two grants of one kind and source apart: grants that share it are one emitter, and
- * the build keeps the first. A source has one thorns emitter and one aura, so neither has a key;
- * it has one segment emitter per kind of endpoint, one strike per name, one drone emitter per
- * name ('' for a grant without one), and one orbit emitter per ring ('0' for a grant without
- * one). A barrage grant has no key: the build keeps one rider in all (compileBuild).
+ * the build keeps the first, or for an aura combines them (combineAuras). A source has one
+ * thorns emitter and one aura, so neither has a key; it has one segment emitter per kind of
+ * endpoint, one strike per name, one drone emitter per name ('' for a grant without one), and
+ * one orbit emitter per ring ('0' for a grant without one). A barrage grant has no key: the
+ * build keeps one rider in all (compileBuild); nor has a gold ring grant: a build has one ring.
  */
 export function grantKey(grant: EmitterGrant): string {
   switch (grant.kind) {
@@ -273,6 +365,8 @@ export function grantKey(grant: EmitterGrant): string {
     case 'orbit':
       return String(grant.ring ?? ORBIT_DEFAULTS.ring);
     case 'barrage':
+      return '';
+    case 'goldRing':
       return '';
   }
 }

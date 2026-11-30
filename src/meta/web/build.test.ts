@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { mul, num, ZERO } from '../../core/num';
+import { add, mul, num, ZERO } from '../../core/num';
 import type { Num } from '../../core/num';
 import { loadGameData } from '../../data';
 import type { RuleSpec } from '../../data/rules';
@@ -16,7 +16,8 @@ import { FULL_SCOPE } from '../../data/web/scope';
 import { fixtureContent } from '../../data/web/testing';
 import type { AssembledWeb, NodeEffects, WebNode } from '../../data/web/types';
 import { applyPoison } from '../../sim/ailments/apply';
-import { statAt } from '../../sim/build/eval';
+import { compileBuild, signatureRows } from '../../sim/build/compile';
+import { statAt, staticInput } from '../../sim/build/eval';
 import type { EvalInput } from '../../sim/build/eval';
 import { modTableFor, SCOPED_INDEX } from '../../sim/build/modTable';
 import { CENTER, rowKey } from '../../sim/build/sources';
@@ -223,6 +224,55 @@ describe('webBuild (§5.1)', () => {
     );
     expect(extra).toEqual([{ stat: 'damage', kind: 'more', value: 0.05 * 11 }]);
   });
+
+  it('raises the greed payload’s held-shard bonus under ★守財奴’s shardExponent as it does 錢包’s: 0.06 to 0.09 each (E17, lead ruling 25a)', () => {
+    // Planted bugs: the factor on unscoped modifiers alone (the payload's bonus is scoped to the
+    // center), or on scoped ones alone; the payload's bonus left out of the build.
+    const held = (exponent: number): Modifier => ({
+      stat: 'damage',
+      kind: 'more',
+      value: 1,
+      scaling: { per: 'shardsHeld', curve: 'powFactor', exponent },
+    });
+    const core = fire.byId.get('fusion.fire.greed.core') as WebNode;
+    // The fixture's greed payload (C6b.3): a center damage more × shardsHeld^0.06.
+    expect(core.effects.modifiers).toEqual([{ ...held(0.06), scope: 'center' }]);
+    const ENTRY = 'outer.greed.main.entry';
+    const STAR = 'outer.greed.main.star';
+    let web = withEffects(fire, ENTRY, { modifiers: [held(0.06)] });
+    web = withEffects(web, STAR, {
+      modifiers: [{ stat: 'shardExponent', kind: 'more', value: 0.5 }],
+    });
+    const compiled = (ranks: Readonly<Record<string, number>>) => {
+      const run = webBuild(web, owning(ranks));
+      const build = compileBuild(run.stats, [], run.signature, [], run.character);
+      const exponents = run.stats.scoped.flatMap((mod, i) =>
+        mod.scaling?.per === 'shardsHeld'
+          ? [[mod.scope ?? null, build.mods[i]?.scale?.exponent]]
+          : [],
+      );
+      const hit = build.table.row(signatureRows(build).hit);
+      const at = { ...staticInput(), shardsHeld: 1e4 };
+      return { exponents, factor: statAt(build.table, hit, SCOPED_INDEX.damage, at) };
+    };
+    const owned = { [ENTRY]: 1, 'fusion.fire.greed.core': 1 };
+    const plain = compiled(owned);
+    const miser = compiled({ ...owned, [STAR]: 1 });
+    expect(plain.exponents).toEqual([
+      [null, 0.06],
+      ['center', 0.06],
+    ]);
+    expect(miser.exponents).toEqual([
+      [null, 0.09],
+      ['center', 0.09],
+    ]);
+    expect(compiled({ 'fusion.fire.greed.core': 1, [STAR]: 1 }).exponents).toEqual([
+      ['center', 0.09],
+    ]);
+    // A center hit at 1e4 held: × (1e4^0.06)^2 = 3.02 before, × (1e4^0.09)^2 = 5.25 under the
+    // ★, so × 1e4^0.06 = 1.74 more: both bonuses reach the hit.
+    expect(miser.factor / plain.factor).toBeCloseTo(1e4 ** 0.06, 10);
+  });
 });
 
 describe('webRunConfig', () => {
@@ -389,6 +439,7 @@ function runResult(overrides: Partial<RunResult> = {}): RunResult {
     endReason: 'death',
     ticks: 3600,
     shards: num(50),
+    interestShards: ZERO,
     cores: 2,
     kills: 30,
     damage: { hit: ZERO, crit: ZERO, burn: ZERO, chain: ZERO, poison: ZERO, bleed: ZERO },
@@ -448,6 +499,43 @@ describe('settleWebRun (§5.1, D21)', () => {
     });
     expect(settlement.skipShards).not.toBe(ZERO);
     expect(frozen).toEqual(progress);
+  });
+
+  it('starts and settles a run at walletWeight 1.5 on the unweighted wallet (E17, lead ruling G1)', () => {
+    // Planted bugs: ◆金庫's weight reaching WebRun.walletShards, the run's config or the
+    // settlement, which add the run's shards to the wallet as it is.
+    const vault = withEffects(fire, R1, {
+      modifiers: [{ stat: 'walletWeight', kind: 'flat', value: 0.5 }],
+    });
+    const run = webBuild(vault, progress);
+    expect(run.stats.values.walletWeight).toBe(1.5);
+    expect(run.walletShards).toBe(num(100));
+    expect(webRunConfig(run, 7, 3).walletShards).toBe(num(100));
+    const plain = webBuild(fire, progress);
+    expect(plain.stats.values.walletWeight).toBe(1);
+    const result = runResult({ highestWaveReached: 18 });
+    const weighed = settleWebRun(progress, result, data, run.stats);
+    expect(weighed).toEqual(settleWebRun(progress, result, data, plain.stats));
+    // The wallet settleRun credits from 100, unweighted.
+    const meta = { shards: num(100), cores: 3, maxWave: 12, runs: 5 };
+    settleRun(meta, result, data, plain.stats, DEFAULT_WEB_ECONOMY);
+    expect(weighed.progress.wallet.shards).toBe(meta.shards);
+  });
+
+  it('credits the wallet shards + interestShards (E17, lead ruling G5)', () => {
+    // Planted bug: the pool left out of a web run's wallet.
+    const result = runResult({ highestWaveReached: 18, interestShards: num(6.5) });
+    const settled = settleWebRun(progress, result, data, stats);
+    const meta = { shards: num(100), cores: 3, maxWave: 12, runs: 5 };
+    const settlement = settleRun(meta, result, data, stats, DEFAULT_WEB_ECONOMY);
+    expect(settled.settlement).toEqual(settlement);
+    expect(settled.settlement.interestFromRun).toBe(num(6.5));
+    expect(settled.progress.wallet.shards).toBe(meta.shards);
+    const dry = settleWebRun(progress, runResult({ highestWaveReached: 18 }), data, stats);
+    expect(settled.progress.wallet.shards).toBe(
+      add(num(100), add(num(56.5), settlement.skipShards)),
+    );
+    expect(dry.progress.wallet.shards).toBe(add(num(100), add(num(50), settlement.skipShards)));
   });
 });
 

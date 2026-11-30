@@ -13,6 +13,7 @@ import {
   GRANT_SCHEMAS,
   ModifierSchema,
   RuleSpecSchema,
+  TargetConditionSchema,
   TriggerSpecSchema,
 } from './schema';
 import { TALENTS } from './talents';
@@ -439,6 +440,69 @@ describe('ConditionSchema', () => {
   ])('rejects the enemy state condition %o', (condition) => {
     expect(ConditionSchema.safeParse(condition).success).toBe(false);
   });
+
+  it.each([{ comboAtLeast: 1 }, { comboAtLeast: 15 }, { comboAtLeast: 'full' }])(
+    'accepts the combo condition %o (E14; validation keeps a count whole and at least 1)',
+    (condition) => {
+      expect(ConditionSchema.parse(condition)).toEqual(condition);
+    },
+  );
+
+  it.each([
+    { comboAtLeast: 'max' },
+    { comboAtLeast: Number.NaN },
+    { comboAtLeast: Infinity },
+    { comboAtLeast: '5' },
+    { comboAtLeast: 5, stacks: 5 },
+    { comboAtLeast: { stacks: 5 } },
+  ])('rejects the combo condition %o', (condition) => {
+    expect(ConditionSchema.safeParse(condition).success).toBe(false);
+  });
+
+  it('accepts the aura condition { inAura: true } (E15), as a condition and in a modifier’s when', () => {
+    expect(ConditionSchema.parse({ inAura: true })).toEqual({ inAura: true });
+    expect(TargetConditionSchema.parse({ inAura: true })).toEqual({ inAura: true });
+    // 弱化's modifier.
+    const weaken = { stat: 'damage', kind: 'increased', value: 0.2, when: [{ inAura: true }] };
+    expect(ModifierSchema.parse(weaken)).toEqual(weaken);
+  });
+
+  it.each([
+    { inAura: false },
+    { inAura: 'true' },
+    { inAura: 1 },
+    { inAura: null },
+    { inAura: true, radius: 160 },
+    { inAura: true, targetHas: 'burn' },
+    { inAura: { source: 'outer.aura' } },
+  ])('rejects the aura condition %o (E15: always true, alone)', (condition) => {
+    // Plants z.boolean() for z.literal(true), and a loose object.
+    expect(ConditionSchema.safeParse(condition).success).toBe(false);
+    expect(
+      ModifierSchema.safeParse({ stat: 'damage', kind: 'increased', value: 0.2, when: [condition] })
+        .success,
+    ).toBe(false);
+  });
+
+  it('keeps comboAtLeast off a modifier: Modifier.when takes target conditions only (E14)', () => {
+    // Plants the condition among the target conditions, which a modifier's when takes.
+    const result = ModifierSchema.safeParse({
+      stat: 'damage',
+      kind: 'more',
+      value: 1,
+      when: [{ comboAtLeast: 'full' }],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([['when', 0]]);
+    expect(
+      ModifierSchema.safeParse({
+        stat: 'damage',
+        kind: 'more',
+        value: 1,
+        when: [{ targetHas: 'burn' }],
+      }).success,
+    ).toBe(true);
+  });
 });
 
 describe('EffectSpecSchema', () => {
@@ -555,6 +619,20 @@ describe('EffectSpecSchema', () => {
     { kind: 'buff', stat: 'attackSpeed', more: -0.3, durationSec: 0.5, tags: ['minion', 'hit'] },
     // E6: 熱震's 解凍.
     { kind: 'thaw' },
+    // E15: ◆引力's pull to the aura's edge, and to a distance.
+    { kind: 'pull', to: 'auraEdge' },
+    { kind: 'pull', to: 0 },
+    { kind: 'pull', to: 160 },
+    // E17: ◆撒幣's and ◆買斷's spends, and one paid only while its target lives (G5);
+    // validate.ts holds the fraction to (0, 1].
+    { kind: 'spendShards', fraction: 0.001 },
+    { kind: 'spendShards', fraction: 1 },
+    { kind: 'spendShards', fraction: 0.002, liveTarget: true },
+    // E17: 利息's payout at its defaults and with both fields; validate.ts holds rateStep to
+    // >= 0, rateMax to (0, 1] and the effect to a waveCleared trigger of interest alone.
+    { kind: 'interest' },
+    { kind: 'interest', rateStep: 0.005, rateMax: 0.1 },
+    { kind: 'interest', rateStep: 0 },
     // E9: 血河's bleed spread, behind the event enemy, with poison's cap and order.
     { kind: 'spreadAilment', ailment: 'bleed', radius: 60 },
     { kind: 'spreadAilment', ailment: 'bleed', radius: 60, behind: true },
@@ -796,6 +874,27 @@ describe('EffectSpecSchema', () => {
     ],
     ['thaw with a number (E6)', { kind: 'thaw', amount: 1 }],
     ['thaw with a radius (E6)', { kind: 'thaw', radius: 90 }],
+    ['pull without to (E15)', { kind: 'pull' }],
+    ['pull with an extra key (E15)', { kind: 'pull', to: 'auraEdge', radius: 90 }],
+    ['pull to another string (E15)', { kind: 'pull', to: 'edge' }],
+    ['pull to a number as a string (E15)', { kind: 'pull', to: '160' }],
+    ['pull to NaN (E15)', { kind: 'pull', to: Number.NaN }],
+    ['pull to Infinity (E15)', { kind: 'pull', to: Infinity }],
+    ['spendShards without a fraction (E17)', { kind: 'spendShards' }],
+    ['spendShards with an extra key (E17)', { kind: 'spendShards', fraction: 0.001, wallet: true }],
+    ['spendShards with a fraction as a string (E17)', { kind: 'spendShards', fraction: '0.1%' }],
+    ['spendShards with a NaN fraction (E17)', { kind: 'spendShards', fraction: Number.NaN }],
+    ['spendShards with an infinite fraction (E17)', { kind: 'spendShards', fraction: Infinity }],
+    [
+      'spendShards with liveTarget false (G5)',
+      { kind: 'spendShards', fraction: 0.001, liveTarget: false },
+    ],
+    ['interest with an extra key (E17)', { kind: 'interest', pool: true }],
+    ['interest with a rate (E17)', { kind: 'interest', rate: 0.01 }],
+    ['interest with a rateStep as a string (E17)', { kind: 'interest', rateStep: '0.5%' }],
+    ['interest with a NaN rateStep (E17)', { kind: 'interest', rateStep: Number.NaN }],
+    ['interest with an infinite rateMax (E17)', { kind: 'interest', rateMax: Infinity }],
+    ['interest with a NaN rateMax (E17)', { kind: 'interest', rateMax: Number.NaN }],
   ])('rejects %s', (_label, effect) => {
     expect(EffectSpecSchema.safeParse(effect).success).toBe(false);
   });
@@ -987,6 +1086,7 @@ const SAMPLE_GRANTS: { readonly [K in GrantKind]: Extract<EmitterGrant, { kind: 
   },
   orbit: { kind: 'orbit', ring: 1, count: 2, damagePct: 0.5, cooldownSec: 0.25, orbRadius: 16 },
   barrage: { kind: 'barrage', damagePct: 0.25 },
+  goldRing: { kind: 'goldRing', radius: 200, dropPct: 0.5 },
 };
 
 describe('EmitterGrantSchema', () => {
@@ -1050,6 +1150,36 @@ describe('EmitterGrantSchema', () => {
     ['a strike with an unknown key', { ...SAMPLE_GRANTS.strike, links: 2 }],
   ])('rejects %s', (_label, grant) => {
     expect(EmitterGrantSchema.safeParse(grant).success).toBe(false);
+  });
+
+  it("takes a strike's targets as a number and its tags as damage tags (E16)", () => {
+    const hedgehog = {
+      kind: 'strike',
+      name: 'hedgehog',
+      periodSec: 1,
+      target: { pick: 'nearest', range: 200 },
+      targets: 6,
+      damagePct: 0.75,
+      tags: ['thorns'],
+    };
+    expect(EmitterGrantSchema.parse(hedgehog)).toEqual(hedgehog);
+    expect(GRANT_SCHEMAS.strike.parse(hedgehog)).toEqual(hedgehog);
+    // validate.ts holds the targets to [1, 8] and the tags to delivery tags, not the schema.
+    const unchecked = { ...hedgehog, targets: 9.5, tags: ['hit', 'burn', 'hit'] };
+    expect(EmitterGrantSchema.parse(unchecked)).toEqual(unchecked);
+  });
+
+  it.each([
+    ['targets that are NaN', { targets: NaN }],
+    ['targets that are not finite', { targets: Infinity }],
+    ['targets that are not a number', { targets: '6' }],
+    ['a tag that is not a damage tag', { tags: ['spikes'] }],
+    ['tags that are not a list', { tags: 'thorns' }],
+    ['an extra key', { thorns: true }],
+  ])("rejects a strike's %s (E16)", (_label, fields) => {
+    const grant = { ...SAMPLE_GRANTS.strike, ...fields };
+    expect(EmitterGrantSchema.safeParse(grant).success).toBe(false);
+    expect(GRANT_SCHEMAS.strike.safeParse(grant).success).toBe(false);
   });
 
   it('accepts a drone grant with any of its fields left out', () => {

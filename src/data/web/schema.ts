@@ -140,6 +140,9 @@ export const WebNodeSchema = exact<WebNode>()(
       ranks: RanksSchema,
       effects: NodeEffectsSchema,
       answers: z.array(RowEnemySchema).readonly(),
+      // Any finite number (NaN and Infinity refused here); validation checks the range, the
+      // ranks and the signature (V1).
+      priceFactor: finite.exactOptional(),
     })
     .readonly(),
 );
@@ -235,6 +238,9 @@ const [
   buff,
   execute,
   thaw,
+  pull,
+  spendShards,
+  interest,
 ] = EffectSpecSchema.options;
 
 /**
@@ -265,6 +271,9 @@ export const PayloadEffectSchema = exact<PayloadEffect>()(
     buff,
     execute,
     thaw,
+    pull,
+    spendShards,
+    interest,
   ]),
 );
 

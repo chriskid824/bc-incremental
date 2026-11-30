@@ -13,12 +13,14 @@
 
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { mul, num, toNumber } from '../core/num';
+import { add, mul, num, toNumber } from '../core/num';
 import type { Num } from '../core/num';
 import { AFFIX_IDS, AFFIX_MULTIPLY } from '../data/affixes';
+import { THORNS_DAMAGE_PCT } from '../data/emitters';
 import type { RuleSpec } from '../data/rules';
-import type { Modifier } from '../data/stats';
+import type { Modifier, StatBlock } from '../data/stats';
 import { TAG } from '../data/tags';
+import { inc } from '../data/templates';
 import type { TriggerSpec } from '../data/triggers';
 import { ENEMY_IDS } from '../data/types';
 import type { EnemyId, GameData } from '../data/types';
@@ -26,11 +28,12 @@ import { enemySlow, frostMeter } from './ailments/frost';
 import { holdsBurn } from './ailments/records';
 import { liveBleedStacks, livePoisonStacks } from './ailments/rings';
 import { holdsShock } from './ailments/shock';
+import { compileBuild } from './build/compile';
 import type { BarrageParams } from './build/compile';
 import { compileScaling, scaledValue } from './build/eval';
-import { spreadOf } from './build/size';
+import { sizeOf, spreadOf } from './build/size';
 import { SMALL_PROJECTILE_TICKS } from './caps';
-import { KILLED, REPEAT } from './effects/flags';
+import { KILLED, REPEAT, SIGNATURE } from './effects/flags';
 import { MAX_DEPTH } from './effects/types';
 import { enemiesInAura } from './emitters/aura';
 import { createPayload, ROWS } from './emitters/types';
@@ -59,6 +62,7 @@ import {
 } from './systems/shots';
 import {
   afterimageModule,
+  eventsOf,
   GOLDEN_BUILDS,
   makeConfig,
   makeStats,
@@ -3061,6 +3065,306 @@ const BARRAGE_RAIN_MODULES = (): TestModule[] => [
   barrageShape({ rain: { periodSec: 10, activeSec: 2, countMult: 3 } }),
 ];
 
+/** 雷火's board, which 引信 (CHAIN_END_MODULES) is credited to. */
+const FUSE_SOURCE = 'fusion.lightning.fire';
+
+/**
+ * E13's onChainEnd (gd:529 雷火「引信」 「每跳讓目標燃燒 +1 層；最後一跳引爆目標剩餘燃燒的 50%」, lead
+ * ruling 8 of B4, rulings Y1–Y7): the arc's own chain of 3 jumps (chainCount 1 and 三相雷's 2,
+ * no roll), with a 30% extra jump (跳電) and one bounce (回彈) written as test modules may write
+ * them, crits, ignites and C4.9's repeat triggers; and 引信 as a test module credited to
+ * fusion.lightning.fire: each signature jump hit burns its enemy 1 stack ({ hitIs: 'signature' }
+ * beside { hitIs: 'chainJump' }), and an onChainEnd hook queues a detonate of 50% of the burn
+ * left on the last jump hit's enemy once a discharge, from wave 12. It pins the hook's target,
+ * the repeats it passes over and the detonations.
+ */
+const CHAIN_END_STATS = makeStats(
+  {
+    damage: 6,
+    maxLife: 1e6,
+    critChance: 0.2,
+    critMultiplier: 2,
+    igniteChance: 0.2,
+    chainCount: 1,
+    attackSpeed: 4,
+  },
+  maskProbeMods(),
+  {
+    triggers: REPEAT_TRIGGERS.map(([source, spec]) => ({ source, spec })),
+    conversions: [],
+    emitters: [],
+  },
+);
+const CHAIN_END_MODULES = (): TestModule[] => [
+  (b) => void Object.assign(b.chainPolicy(), { extraJumpChance: 0.3, bounces: 1 }),
+  Object.assign(
+    (b: BuildCompiler) => {
+      const { name } = b.credit();
+      b.addTrigger(name, {
+        on: 'hit',
+        when: [{ hitIs: 'signature' }, { hitIs: 'chainJump' }],
+        do: [{ kind: 'applyAilment', ailment: 'burn', stacks: 1 }],
+      });
+      const detonate = b.addEffect(name, { kind: 'detonate', ailment: 'burn', fraction: 0.5 });
+      const trigger = b.hook('onChainEnd', (ctx, ev) => {
+        enqueueModuleEffect(ctx, trigger, detonate, ev);
+      });
+    },
+    { source: FUSE_SOURCE },
+  ),
+];
+
+/**
+ * E14's ◆爆發 (gd:421 「滿層時每第 5 次攻擊多打一次」, lead rulings Z1–Z4) as inline data on M1's
+ * volley and combo's waves, from wave 12: the comboCap stat at 10 (動能's 層數上限 below gd's 20,
+ * so the stacks fill within the run's first waves) and an nthAttack trigger every 5 with
+ * comboAtLeast 'full' that repeats the attack once at its full damage. The condition alone keeps
+ * the stacks (BuildFlags.combo): no modifier reads them and nothing else adds them. It pins the
+ * fold, 滿層 at the stat, and the condition at the attack's own stack.
+ */
+const COMBO_BURST_TRIGGER: TriggerSpec = {
+  on: 'nthAttack',
+  every: 5,
+  when: [{ comboAtLeast: 'full' }],
+  do: [{ kind: 'repeatAttack', count: 1, damagePct: 1 }],
+};
+const COMBO_BURST_STATS = makeStats({ damage: 10, maxLife: 1e6, comboCap: 10 }, [], {
+  triggers: [{ source: 'center', spec: COMBO_BURST_TRIGGER }],
+  conversions: [],
+  emitters: [],
+});
+
+/**
+ * E15's 光環 nodes (gd:455-459, lead rulings W1, W2 and 19) as data on M1's volley and
+ * enemyDefences' v3 waves of squares and shielders, from wave 12: 微光's aura grant, 聚能脈衝's (a
+ * second grant of outer.aura with everyNth { n: 4, mult: 4 }, beside flat ignoreShield 1 on
+ * aura-tagged hits, gd:457's 「能破盾」) and 日冕's (a third with corona { periodSec: 8,
+ * damagePct: 1 }), which combine into one aura, and ◆弱化's 20% increased damage on enemies
+ * inside the aura; the auraRadius stat at 200 (光域's 光環範圍), so that the coronas find enemies
+ * inside it and outside it at both seeds. No crits, ignites or other rolls, so every hit's
+ * amount tells what raised it. It pins the combination, the condition's reach, and the shield
+ * the aura's hits pass and the volley's do not.
+ */
+const AURA_FOCUS_STATS = makeStats(
+  { damage: 10, maxLife: 1e6, critChance: 0, igniteChance: 0, auraRadius: 200 },
+  [
+    { stat: 'ignoreShield', kind: 'flat', value: 1, tags: ['aura'] },
+    { stat: 'damage', kind: 'increased', value: 0.2, when: [{ inAura: true }] },
+  ],
+  {
+    triggers: [],
+    conversions: [],
+    emitters: [
+      { source: 'outer.aura', grant: { kind: 'aura' } },
+      { source: 'outer.aura', grant: { kind: 'aura', everyNth: { n: 4, mult: 4 } } },
+      { source: 'outer.aura', grant: { kind: 'aura', corona: { periodSec: 8, damagePct: 1 } } },
+    ],
+  },
+);
+
+/**
+ * E15's ◆引力 (gd:455 「每 4 秒把場上最遠的 1 隻敵人拉到光環邊緣，Boss 除外」) and 環繞's 轉速 (gd:456)
+ * as inline data on M1's volley: an aura on outer.aura at the base auraRadius 160, two orbit rings
+ * of 2 orbs on outer.aura (雙軌, ring 1 with ring 0's count, lead ruling 16) turning 1.5 times a
+ * second (the orbitSpeed stat at 1.5, lead ruling 17), and the periodic trigger every 4 s that
+ * pulls the outermost enemy but a boss to the aura's edge (lead ruling V1). The waves from wave 9
+ * hold triangles, shooters and summoners, with the onion from wave 10, so the pulls take
+ * shooters and summoners off their walk-in to stand and act at the edge (lead ruling 18), and
+ * pass over the boss when it is the farthest.
+ */
+const PULL_ORBIT_TRIGGER: TriggerSpec = {
+  on: 'periodic',
+  every: 4,
+  target: { pick: 'outermost', excludeBoss: true },
+  do: [{ kind: 'pull', to: 'auraEdge' }],
+};
+const PULL_ORBIT_STATS = makeStats({ damage: 5, maxLife: 1e6, orbitSpeed: 1.5 }, [], {
+  triggers: [{ source: 'outer.aura', spec: PULL_ORBIT_TRIGGER }],
+  conversions: [],
+  emitters: [
+    { source: 'outer.aura', grant: { kind: 'aura' } },
+    { source: 'outer.aura', grant: { kind: 'orbit', count: 2 } },
+    { source: 'outer.aura', grant: { kind: 'orbit', ring: 1, count: 2 } },
+  ],
+});
+const pullOrbitData = (): GameData =>
+  v3TestData({
+    waves: {
+      rules: [
+        { enemy: 'triangle', fromWave: 1, base: 6, perWave: 0, maxCount: 6 },
+        { enemy: 'shooter', fromWave: 1, base: 4, perWave: 0, maxCount: 4 },
+        { enemy: 'summoner', fromWave: 1, base: 6, perWave: 0, maxCount: 6 },
+      ],
+      eliteEvery: 1000,
+      bossEvery: 10,
+      v3: {
+        ...TEST_V3_WAVES.v3,
+        enemyCap: 120,
+        affixes: [],
+        treasure: { ...TEST_V3_WAVES.v3.treasure, fromWave: 999 },
+      },
+    },
+  });
+
+/**
+ * E16's 荊棘 nodes (gd:466-470, lead rulings T1-T3 and 21) as data on M1's volley over M1's
+ * waves from wave 12, the thorns entry's: the threshold's thorns grant on outer.thorns and 刺蝟's
+ * strike (gd:470 「6 根尖刺，每根每秒刺 1 次 200 內最近的敵人，造成荊棘傷害的 25%」, Hoshi's item 22
+ * at its default: six distinct nearest at once, 25% of THORNS_DAMAGE_PCT, tagged thorns); 尖刺's
+ * 荊棘範圍 ranks at 130% (inc('thornsArea', 0.3) on its base 1, as pullOrbit's orbitSpeed is
+ * written), which take the strike's reach to 260 and ◆尖刺新星's nova (gd:467, on contact, 1 s
+ * cooldown, 150 around the player) to 195; and 荊棘傷害's 50% increased damage on thorns-tagged
+ * hits, which the strike's and the nova's hits take. No crits, ignites or other rolls, so every
+ * hit's amount tells what raised it.
+ */
+const HEDGEHOG_NOVA: TriggerSpec = {
+  on: 'contact',
+  when: [{ cooldownSec: 1 }],
+  do: [{ kind: 'nova', at: 'player', radius: 150, damagePct: 3, tags: ['thorns'] }],
+};
+const HEDGEHOG_STATS = makeStats(
+  { damage: 5, maxLife: 1e6, critChance: 0, igniteChance: 0, thornsArea: 1.3 },
+  [inc('damage', 0.5, { tags: ['thorns'] })],
+  {
+    triggers: [{ source: 'outer.thorns', spec: HEDGEHOG_NOVA }],
+    conversions: [],
+    emitters: [
+      { source: 'outer.thorns', grant: { kind: 'thorns' } },
+      {
+        source: 'outer.thorns',
+        grant: {
+          kind: 'strike',
+          name: 'hedgehog',
+          periodSec: 1,
+          target: { pick: 'nearest', range: 200 },
+          targets: 6,
+          damagePct: 0.25 * THORNS_DAMAGE_PCT,
+          tags: ['thorns'],
+        },
+      },
+    ],
+  },
+);
+
+/**
+ * E17's greed economy (gd:495-504, lead ruling 27) as inline data on M1's volley, on C7.3's
+ * squares and shielders from wave 12 with an elite every wave (enemyDefenceData's rules): a wallet
+ * of 1e4 shards weighed by ◆金庫's walletWeight, BASE_STATS's 1 plus its flat 0.5 (「錢包碎片算 1.5
+ * 倍」, gd:500), under 錢包's damage more of × (held shards)^0.06, which starts at 1.5e4^0.06 =
+ * 1.78; every 10 attacks a ◆撒幣-like spend of 0.1 % of the run's shards and a coin of ×10 that
+ * passes the shield and the armour (gd:500), and on a hit on a normal enemy below 15 % life a
+ * ◆買斷-like spend of 0.2 % and an execute (gd:502), both credited to outer.greed. Both spends carry
+ * liveTarget, as B4 writes them (lead ruling G5): paid only while the target lives, so once per
+ * coin and per execute (「每枚」, 「每次」). The spends take the run's shards alone, never the
+ * wallet, and reach shardsHeld from the next tick.
+ */
+const SPEND_SCATTER: TriggerSpec = {
+  on: 'nthAttack',
+  every: 10,
+  do: [
+    { kind: 'spendShards', fraction: 0.001, liveTarget: true },
+    { kind: 'coinHit', multiplier: 10, ignoreShield: true, ignoreArmour: true },
+  ],
+};
+const SPEND_BUYOUT: TriggerSpec = {
+  on: 'hit',
+  when: [{ targetHpBelow: 0.15 }, { targetKind: 'normal' }],
+  do: [{ kind: 'spendShards', fraction: 0.002, liveTarget: true }, { kind: 'execute' }],
+};
+const SPEND_STATS = makeStats(
+  { damage: 20, maxLife: 1e6, walletWeight: 1 + 0.5 },
+  [
+    {
+      stat: 'damage',
+      kind: 'more',
+      value: 1,
+      scaling: { per: 'shardsHeld', curve: 'powFactor', exponent: 0.06 },
+    },
+  ],
+  {
+    triggers: [
+      { source: 'outer.greed', spec: SPEND_SCATTER },
+      { source: 'outer.greed', spec: SPEND_BUYOUT },
+    ],
+    conversions: [],
+    emitters: [],
+  },
+);
+const spendData = (): GameData => {
+  const data = enemyDefenceData();
+  return { ...data, waves: { ...data.waves, eliteEvery: 1 } };
+};
+
+/**
+ * E17's 利息 (gd:501, lead rulings G1, G2 and G4) as inline data on M1's volley: from wave 1, waves
+ * of two to four triangles released over 0.25 s, the next due after 0.5 s or once the field is
+ * clear, so the run clears 32 waves within its 1200 ticks; a wallet of 1e4 at walletWeight 1 under
+ * 錢包's damage more of × (held shards)^0.06; on each cleared wave an interest payout at its
+ * defaults, from interestRate 1% up 0.5 percentage points a payout to 10%, × bonusWaveInterest 3
+ * on waves 10, 20 and 30 (◆獎勵波), on the run's shards plus the pool, which a test module's
+ * interestHeld (◆複利) also adds to shardsHeld. Credited to outer.greed.
+ */
+const INTEREST_STATS = makeStats(
+  { damage: 20, maxLife: 1e6, interestRate: 0.01, bonusWaveInterest: 3 },
+  [
+    {
+      stat: 'damage',
+      kind: 'more',
+      value: 1,
+      scaling: { per: 'shardsHeld', curve: 'powFactor', exponent: 0.06 },
+    },
+  ],
+  {
+    triggers: [{ source: 'outer.greed', spec: { on: 'waveCleared', do: [{ kind: 'interest' }] } }],
+    conversions: [],
+    emitters: [],
+  },
+);
+const interestData = (): GameData =>
+  makeTestData({
+    waves: {
+      rules: [{ enemy: 'triangle', fromWave: 1, base: 2, perWave: 0.1, maxCount: 4 }],
+      eliteEvery: 1000,
+      bossEvery: 1000,
+      spawnDurationSec: 0.25,
+      waveTimerSec: 0.5,
+    },
+  });
+/** ◆複利 as a test module: the pool counts in shardsHeld and in the interest's base. */
+const compoundModule = (): TestModule => (b) => {
+  b.flags.interestHeld = true;
+};
+
+/**
+ * E17's goldRing: M1's volley with 金山's gold ring as B4 is to grant it (gd:504, lead rulings
+ * G1-G3): radius 200 round the player, kills inside it dropping 50 % more shards, whatever kills
+ * them; from wave 5, so that enemies die both inside the ring and outside it.
+ */
+const GOLD_RING_STATS = makeStats({}, [], {
+  triggers: [],
+  conversions: [],
+  emitters: [{ source: 'outer.greed', grant: { kind: 'goldRing', radius: 200, dropPct: 0.5 } }],
+});
+
+/**
+ * E17's ★守財奴 (gd:503 「持有碎片加成的指數 ×1.5」, lead ruling G2) as inline data on M1's volley
+ * and waves from wave 12: a wallet of 1e4 shards under 錢包's damage more of × (held shards)^0.06
+ * (gd:498) and a second copy at 0.06, 存款 at full (gd:499 「點滿約到 0.12」), with the
+ * shardExponent stat at 1.5, BASE_STATS's 1 under ★守財奴's more 0.5. Each copy compiles to
+ * 0.06 × 1.5 = 0.09, so the bonus starts at (1e4^0.09)^2 = 5.25 where the same build without the
+ * ★ starts at (1e4^0.06)^2 = 3.02, and rises with the shards the run collects.
+ */
+const MISER_HELD: Modifier = {
+  stat: 'damage',
+  kind: 'more',
+  value: 1,
+  scaling: { per: 'shardsHeld', curve: 'powFactor', exponent: 0.06 },
+};
+const MISER_STATS = makeStats({ maxLife: 1e6, shardExponent: 1 * (1 + 0.5) }, [
+  MISER_HELD,
+  MISER_HELD,
+]);
+
 /** The entries, in the order their commits appended them. */
 const ENTRIES: readonly GoldenC4Entry[] = [
   {
@@ -3635,6 +3939,58 @@ const ENTRIES: readonly GoldenC4Entry[] = [
     modules: BARRAGE_RAIN_MODULES,
     expected: ['5b35c22ad68ec91a', 'ca3f3a78b933092d'],
   },
+  {
+    name: 'chainEnd',
+    config: { stats: CHAIN_END_STATS, rules: [], signature: { id: 'triphaseArc' }, startWave: 12 },
+    modules: CHAIN_END_MODULES,
+    expected: ['7b2d8981479590a6', 'd1af12f58df76bea'],
+  },
+  {
+    name: 'comboBurst',
+    config: { stats: COMBO_BURST_STATS, rules: [], startWave: 12 },
+    data: comboData,
+    expected: ['0053be478e9621e8', 'd5c7e24912cc450f'],
+  },
+  {
+    name: 'auraFocus',
+    config: { stats: AURA_FOCUS_STATS, rules: [], startWave: 12 },
+    data: enemyDefenceData,
+    expected: ['44713b8c35e30537', '486ff943039be4c0'],
+  },
+  {
+    name: 'pullOrbit',
+    config: { stats: PULL_ORBIT_STATS, rules: [], startWave: 9 },
+    data: pullOrbitData,
+    expected: ['c20d78eeb08601bd', '9d981c139a561833'],
+  },
+  {
+    name: 'hedgehog',
+    config: { stats: HEDGEHOG_STATS, rules: [], startWave: 12 },
+    expected: ['c93a95f8ce8ae8e1', 'c9a306313514f0f4'],
+  },
+  {
+    name: 'spend',
+    config: { stats: SPEND_STATS, rules: [], startWave: 12, walletShards: num(1e4) },
+    data: spendData,
+    expected: ['703c450e0260ea46', '22354e9abed9c380'],
+  },
+  {
+    name: 'interest',
+    config: { stats: INTEREST_STATS, rules: [], walletShards: num(1e4) },
+    data: interestData,
+    modules: () => [compoundModule()],
+    expected: ['2b995a8b5374b7a3', '176297e4aed1f6e4'],
+  },
+  {
+    name: 'goldRing',
+    config: { stats: GOLD_RING_STATS, rules: [], startWave: 5 },
+    expected: ['35908d0be9184213', 'aaa613a22e334a00'],
+  },
+  {
+    name: 'miser',
+    config: { stats: MISER_STATS, rules: [], startWave: 12, walletShards: num(1e4) },
+    expected: ['d9134dd710b2adaa', '8c0b5754f125811a'],
+  },
 ];
 
 /** iceSentry's shatter row: the build's first spawnDrone effect. */
@@ -3746,8 +4102,8 @@ describe('golden C4 runs', () => {
   it('names every entry once and records a hash per seed', () => {
     const names = ENTRIES.map((entry) => entry.name);
     expect(new Set(names).size).toBe(names.length);
-    // The count docs/ARCHITECTURE.md gives: E10b's barrageFocus and barrageRain are the last two.
-    expect([names.length, ...names.slice(-2)]).toEqual([79, 'barrageFocus', 'barrageRain']);
+    // The count docs/ARCHITECTURE.md gives: E17's goldRing and miser are the last two.
+    expect([names.length, ...names.slice(-2)]).toEqual([88, 'goldRing', 'miser']);
     for (const { id, expected } of cases) expect(expected, id).toMatch(/^[0-9a-f]{16}$/);
   });
 
@@ -7804,6 +8160,1099 @@ describe('golden C4 runs', () => {
         miscounted: 0,
         bounced: [33, 109, 342],
         capped: 0,
+      },
+    });
+  });
+
+  it('calls chainEnd’s onChainEnd hook once each discharge of the arc’s own whose chain hit, at its last jump’s enemy, bounces and extra jumps among them, never at a repeat’s, and detonates the burn left (E13)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'chainEnd') as GoldenC4Entry;
+    const bySeed: Record<number, unknown> = {};
+    GOLDEN_C4_SEEDS.forEach((seed, i) => {
+      const c = {
+        attacks: 0,
+        repeats: 0,
+        jumped: 0,
+        calls: 0,
+        miscalled: 0,
+        alive: 0,
+        dead: 0,
+        burning: 0,
+        levels: 0,
+        bounces: 0,
+        extra: 0,
+        mistargeted: 0,
+        detonations: 0,
+        total: 0,
+      };
+      const watched: { ctx: RunContext | null } = { ctx: null };
+      // The tick's events from the arc's own attack being counted (−1: none open), and the calls
+      // since: one when its chain made a jump hit, none otherwise and none for a repeat.
+      let start = -1;
+      let calls = 0;
+      const settle = (ctx: RunContext): void => {
+        if (start < 0) return;
+        // The attack's events: its discharge event and hits, up to a waiting repeat's discharge.
+        let jumped = false;
+        let seen = 0;
+        for (let k = start; k < ctx.events.length; k++) {
+          const e = ctx.events[k] as SimEvent;
+          if (e.type === 'discharge' && ++seen > 1) break;
+          if (e.type === 'hit' && e.chainIndex > 0) jumped = true;
+        }
+        if (jumped) c.jumped++;
+        if (calls !== (jumped ? 1 : 0)) c.miscalled++;
+        start = -1;
+        calls = 0;
+      };
+      // Appended after the entry's own: hooks that change nothing it hashes.
+      const observe: TestModule = (b) => {
+        b.hook('onAttack', (ctx) => {
+          settle(ctx);
+          start = ctx.events.length;
+        });
+        b.hook('tick', settle);
+        b.hook('onChainEnd', (ctx, ev) => {
+          watched.ctx = ctx;
+          c.calls++;
+          // A call outside an attack of the arc's own, or a second one in it, is a repeat's.
+          if (start < 0 || ev.flags !== SIGNATURE) c.miscalled++;
+          calls++;
+          if (ev.target.alive) c.alive++;
+          else c.dead++;
+          if (holdsBurn(ev.target, ctx.now)) c.burning++;
+          // The chain's last hit is the tick's last hit event: a level's jump (index 1–3), a
+          // bounce (from its own point) or an extra jump (index 4 and 5).
+          let at = ctx.events.length - 1;
+          while (at >= 0 && ctx.events[at]?.type !== 'hit') at--;
+          const last = ctx.events[at];
+          if (last?.type !== 'hit' || last.targetId !== ev.target.id || last.chainIndex === 0) {
+            c.mistargeted++;
+          } else if (last.fromX === ev.target.x && last.fromY === ev.target.y) c.bounces++;
+          else if (last.chainIndex > 3) c.extra++;
+          else c.levels++;
+        });
+      };
+      const config = makeConfig({ ...entry.config, seed, maxTicks: GOLDEN_C4_TICKS });
+      const modules = [...(entry.modules?.() ?? []), observe];
+      const sim = createSimulation(config, entry.data?.() ?? makeTestData(), modules);
+      const fuse = sim.state.sources.indexOf(FUSE_SOURCE);
+      const hash = createHash('sha256');
+      let discharges = 0;
+      while (!sim.state.finished) {
+        const events = sim.step(NO_INPUT);
+        hash.update(JSON.stringify(events));
+        for (const e of events) {
+          if (e.type === 'discharge') discharges++;
+          if (e.type === 'hit' && e.source === fuse) {
+            c.detonations++;
+            c.total += toNumber(e.amount);
+          }
+        }
+      }
+      const result = sim.result();
+      hash.update(
+        JSON.stringify([
+          projectResult(result),
+          result.damageBySource,
+          nonzeroCounters(result.counters),
+        ]),
+      );
+      // The observed run is the run the entry hashes.
+      expect(hash.digest('hex').slice(0, 16), `seed ${seed}`).toBe(entry.expected[i]);
+      const em = (watched.ctx as RunContext).emitters[0] as EmitterRuntime;
+      c.attacks = em.attacks;
+      c.repeats = discharges - em.attacks;
+      c.total = Math.round(c.total * 1000) / 1000;
+      bySeed[seed] = c;
+    });
+    // 60 attacks of the arc's own a seed and 88 and 67 repeat discharges; a call for each attack
+    // whose chain hit (all but one at seed 2), at a level's jump, a bounce or an extra jump; the
+    // detonations those whose enemy still burned and lived when it ran.
+    const none = { miscalled: 0, mistargeted: 0 };
+    expect(bySeed).toEqual({
+      1: {
+        ...none,
+        attacks: 60,
+        repeats: 88,
+        jumped: 60,
+        calls: 60,
+        alive: 54,
+        dead: 6,
+        burning: 46,
+        levels: 20,
+        bounces: 30,
+        extra: 10,
+        detonations: 49,
+        total: 1116.661,
+      },
+      2: {
+        ...none,
+        attacks: 60,
+        repeats: 67,
+        jumped: 59,
+        calls: 59,
+        alive: 52,
+        dead: 7,
+        burning: 41,
+        levels: 16,
+        bounces: 29,
+        extra: 14,
+        detonations: 50,
+        total: 926.637,
+      },
+    });
+  });
+
+  it('repeats comboBurst’s attack on every 5th counted attack at full combo, 10 stacks, and on no other, through its leaks’ halvings (E14)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'comboBurst') as GoldenC4Entry;
+    const bySeed: Record<number, unknown> = {};
+    for (const seed of GOLDEN_C4_SEEDS) {
+      const c = {
+        attacks: 0,
+        atFull: 0,
+        fifthsAtFull: 0,
+        fired: 0,
+        offBeat: 0,
+        missed: 0,
+        repeats: 0,
+        repeatHits: 0,
+        highest: 0,
+        firstFull: '',
+        bursts: [] as number[],
+        halved: [] as string[],
+        cleared: [] as string[],
+      };
+      // The attack's stacks as its nthAttack triggers see them: after its own stack (onAttack
+      // runs between the two, src/sim/emitters/volley.ts countAttack).
+      let due = false;
+      let attacks = 0;
+      let prev = 0;
+      const watch: TestModule = (b) => {
+        b.hook('onAttack', (ctx, em) => {
+          const stacks = ctx.sys.combo.stacks;
+          c.highest = Math.max(c.highest, stacks);
+          const full = stacks >= (ctx.build.flags.comboFull as number);
+          if (full) c.atFull++;
+          if (full && c.firstFull === '') {
+            c.firstFull = `attack ${em.attacks}, ${ctx.now} (wave ${ctx.current?.wave ?? 0})`;
+          }
+          due = full && em.attacks % 5 === 0;
+          if (due) c.fifthsAtFull++;
+        });
+        // After the emitter stage, before the effect phase: this tick's queued effects are its
+        // attack's trigger firings, one effect each (the build has no other trigger).
+        b.hook('tick', (ctx) => {
+          const em = ctx.emitters[0] as EmitterRuntime;
+          const stacks = ctx.sys.combo.stacks;
+          // A leak's halving, then this tick's attack, if any, and its stack.
+          if (ctx.events.some((e) => e.type === 'playerHit') && stacks < prev) {
+            c.halved.push(`${ctx.now} (attack ${em.attacks}): ${prev} → ${stacks}`);
+          }
+          // 60 ticks without a target clear them (comboIdleKeep 0).
+          const idle = ctx.sys.combo.idle;
+          if (idle > 0 && idle % 60 === 0 && prev > 0) {
+            c.cleared.push(`${ctx.now} (attack ${em.attacks}): ${prev} → ${stacks}`);
+          }
+          prev = stacks;
+          c.highest = Math.max(c.highest, stacks);
+          if (em.attacks === attacks) return;
+          attacks = em.attacks;
+          const queued = ctx.effectQueue.size;
+          c.fired += queued;
+          if (queued > 0) c.bursts.push(em.attacks);
+          if (queued > 0 && !due) c.offBeat++;
+          if (queued === 0 && due) c.missed++;
+          due = false;
+        });
+        b.hook('onHit', (_ctx, hit) => {
+          if ((hit.flags & REPEAT) !== 0 && hit.chainIndex === 0) c.repeatHits++;
+        });
+      };
+      const config = makeConfig({ ...entry.config, seed, maxTicks: GOLDEN_C4_TICKS });
+      const sim = createSimulation(config, entry.data?.() ?? makeTestData(), [watch]);
+      while (!sim.state.finished) sim.step(NO_INPUT);
+      const result = sim.result();
+      c.attacks = attacks;
+      // Every effect the run ran is a burst's repeat: the build has no other.
+      c.repeats = result.counters.effectsRun;
+      bySeed[seed] = c;
+    }
+    // Both seeds fill the 10 stacks on their 10th attack in wave 12 and burst on it, the attack
+    // that fills them (its trigger reads its own stack); then on every 5th attack that finds
+    // them full, and on no other. A 5th attack while they refill bursts not: after a square
+    // walks in and halves them (seed 1's 60th; seed 2's 25th, in the tick of the halving, and
+    // its 65th) and after a gap between releases clears them (seed 1's 40th, seed 2's 35th and
+    // 40th). The stacks never pass the stat's 10, and each burst is one repeat of the attack,
+    // whose hits carry REPEAT.
+    const beat = { highest: 10, missed: 0, offBeat: 0 };
+    expect(bySeed).toEqual({
+      1: {
+        ...beat,
+        attacks: 65,
+        atFull: 39,
+        fifthsAtFull: 10,
+        fired: 10,
+        repeats: 10,
+        repeatHits: 14,
+        firstFull: 'attack 10, 150 (wave 12)',
+        bursts: [10, 15, 20, 25, 30, 35, 45, 50, 55, 65],
+        halved: ['376 (attack 25): 10 → 5', '964 (attack 57): 10 → 5'],
+        cleared: ['644 (attack 35): 10 → 0'],
+      },
+      2: {
+        ...beat,
+        attacks: 70,
+        atFull: 44,
+        fifthsAtFull: 9,
+        fired: 9,
+        repeats: 9,
+        repeatHits: 14,
+        firstFull: 'attack 10, 181 (wave 12)',
+        bursts: [10, 15, 20, 30, 45, 50, 55, 60, 70],
+        halved: ['406 (attack 25): 10 → 6', '1100 (attack 64): 10 → 5'],
+        cleared: ['647 (attack 34): 10 → 0'],
+      },
+    });
+  });
+
+  it('combines auraFocus’s three grants into one aura: every 4th pulse at × 4, a corona every 480 ticks, its hits through shields, and ◆弱化 inside its reach alone (E15)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'auraFocus') as GoldenC4Entry;
+    const bySeed: Record<number, unknown> = {};
+    for (const seed of GOLDEN_C4_SEEDS) {
+      const c = {
+        auras: 0,
+        pulses: 0,
+        acted: [] as number[],
+        coronas: [] as number[],
+        offBeat: 0,
+        shielderAuraHits: 0,
+        belowShield: 0,
+        shielderVolleyHits: 0,
+        volleyBlocked: 0,
+        amounts: new Set<string>(),
+      };
+      const types = new Map<number, EnemyId>();
+      let run: RunContext | null = null;
+      const watch: TestModule = (b) => {
+        b.hook('tick', (ctx) => {
+          run = ctx;
+        });
+        b.hook('onHit', (ctx, hit) => {
+          const em = ctx.emitters[1] as EmitterRuntime;
+          const dx = hit.target.x - ctx.player.x;
+          const dy = hit.target.y - ctx.player.y;
+          const r = ctx.build.values.auraRadius * ctx.build.flags.areaFactor;
+          const where = dx * dx + dy * dy <= r * r ? 'inside' : 'outside';
+          const amount = toNumber(hit.amount);
+          let kind = 'volley';
+          if ((hit.mask & TAG.aura) !== 0) {
+            // A pulse on the aura's phase, (3 + 4 × 1) % 15; a corona on any other tick.
+            const pulse = ctx.now % 15 === 7;
+            kind = pulse ? 'pulse' : 'corona';
+            if (pulse && !c.acted.includes(em.attacks)) c.acted.push(em.attacks);
+            if (pulse && em.attacks % 4 !== 0) c.offBeat++;
+            if (!pulse && !c.coronas.includes(ctx.now)) c.coronas.push(ctx.now);
+            if (hit.target.type === 'shielder') {
+              c.shielderAuraHits++;
+              // Below the shield's 15% of max life: blocked but for ignoreShield.
+              const v3 = hit.target.v3;
+              if (v3 !== null && amount < toNumber(hit.target.maxHp) * v3.blockPct) c.belowShield++;
+            }
+          } else if (hit.target.type === 'shielder') c.shielderVolleyHits++;
+          c.amounts.add(`${kind} ${where} ${amount}`);
+        });
+      };
+      const config = makeConfig({ ...entry.config, seed, maxTicks: GOLDEN_C4_TICKS });
+      const sim = createSimulation(config, entry.data?.() ?? makeTestData(), [watch]);
+      while (!sim.state.finished) {
+        for (const event of sim.step(NO_INPUT)) {
+          if (event.type === 'enemySpawned') types.set(event.enemyId, event.enemy);
+          else if (event.type === 'hitBlocked' && types.get(event.targetId) === 'shielder') {
+            c.volleyBlocked++;
+          }
+        }
+      }
+      const ctx = run as unknown as RunContext;
+      c.auras = ctx.emitters.filter((em) => em.spec.kind === 'aura').length;
+      c.pulses = (ctx.emitters[1] as EmitterRuntime).attacks;
+      bySeed[seed] = { ...c, amounts: [...c.amounts].sort() };
+    }
+    // One aura, 80 pulses (1,200 / 15); of the 20 merged pulses, those that found an enemy hit it
+    // at 2.5 × 4 × 1.2 (×4, and ◆弱化: inside the reach, every pulse hit is), and no other pulse
+    // hit; the coronas on ticks 480 and 960 hit every enemy, at 2.5 × 1.2 inside the reach and
+    // 2.5 outside it, as the volley hits at 12 and 10. Every aura hit on a shielder lands, though
+    // below its shield; the volley's never do (each a hitBlocked).
+    const beat = { auras: 1, pulses: 80, coronas: [480, 960], offBeat: 0, shielderVolleyHits: 0 };
+    const amounts = [
+      'corona inside 3',
+      'corona outside 2.5',
+      'pulse inside 12',
+      'volley inside 12',
+      'volley outside 10',
+    ];
+    expect(bySeed).toEqual({
+      1: {
+        ...beat,
+        acted: [24, 28, 32, 36, 40, 48, 52, 56, 60, 68, 80],
+        shielderAuraHits: 11,
+        belowShield: 11,
+        volleyBlocked: 85,
+        amounts,
+      },
+      2: {
+        ...beat,
+        acted: [28, 32, 36, 40, 48, 52, 60, 68, 72],
+        shielderAuraHits: 14,
+        belowShield: 14,
+        volleyBlocked: 73,
+        amounts,
+      },
+    });
+  });
+
+  it('pulls pullOrbit’s outermost enemy but the boss to the aura’s edge every 4 s, the pulled shooters and summoners acting from there, its orbs turning 1.5 times a second (E15)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'pullOrbit') as GoldenC4Entry;
+    const bySeed: Record<number, unknown> = {};
+    for (const seed of GOLDEN_C4_SEEDS) {
+      // At the tick hook (the emitter stage, after the enemies moved): each enemy's distance, and
+      // the outermost alive one but a boss, which the trigger's selector picks in this tick's
+      // effect phase; nothing but a pull moves an enemy after it.
+      let ctxOf: RunContext | null = null;
+      let seen = new Map<number, number>();
+      let pick: Enemy | null = null;
+      let farthest: Enemy | null = null;
+      const watch: TestModule = (b) =>
+        b.hook('tick', (ctx) => {
+          ctxOf = ctx;
+          seen = new Map(ctx.enemies.map((e) => [e.id, e.dist]));
+          pick = null;
+          farthest = null;
+          for (const e of ctx.enemies) {
+            if (!e.alive) continue;
+            if (farthest === null || e.dist > farthest.dist) farthest = e;
+            if (!e.boss && (pick === null || e.dist > pick.dist)) pick = e;
+          }
+        });
+      const c = {
+        pulls: [] as string[],
+        // Pulls whose pick was already within R, so nothing moved.
+        inside: 0,
+        // Enemies moved after the emitter stage that were not the tick's pick, or not to R
+        // along their own direction.
+        stray: 0,
+        bossMoved: 0,
+        bossFarthest: [] as number[],
+        acts: [] as string[],
+        revPerSec: [] as number[],
+        orbHits: 0,
+        orbMemoryFull: 0,
+      };
+      const pulled = new Map<number, number>();
+      const config = makeConfig({ ...entry.config, seed, maxTicks: GOLDEN_C4_TICKS });
+      const sim = createSimulation(config, entry.data?.() ?? makeTestData(), [watch]);
+      while (!sim.state.finished) {
+        const events = sim.step(NO_INPUT);
+        const ctx = ctxOf as RunContext | null;
+        if (ctx === null) continue;
+        const r = sizeOf(ctx.build, ctx.build.values.auraRadius);
+        const p = ctx.player;
+        const now = ctx.now;
+        const chosen = pick as Enemy | null;
+        const far = farthest as Enemy | null;
+        const moved = ctx.enemies.filter((e) => {
+          const was = seen.get(e.id);
+          return was !== undefined && was !== e.dist;
+        });
+        c.bossMoved += moved.filter((e) => e.boss).length;
+        const due = now % 240 === 1 && now > 1;
+        if (due && far?.boss === true) c.bossFarthest.push(now);
+        if (due && moved.length === 0 && chosen !== null && chosen.dist <= r) c.inside++;
+        for (const e of moved) {
+          // At the edge: r, or the least below it that the aura's reach test takes.
+          const exact =
+            e.dist <= r &&
+            r - e.dist < 1e-9 &&
+            e.x === p.x + e.ux * e.dist &&
+            e.y === p.y + e.uy * e.dist &&
+            (e.x - p.x) ** 2 + (e.y - p.y) ** 2 <= r * r;
+          if (!due || e !== chosen || !exact) c.stray++;
+          pulled.set(e.id, now);
+          c.pulls.push(`${now}: ${e.type} ${e.id} from ${(seen.get(e.id) as number).toFixed(1)}`);
+        }
+        for (const event of events) {
+          if (event.type === 'hit' && (event.tags & TAG.orbit) !== 0) c.orbHits++;
+          const id = 'enemyId' in event ? event.enemyId : -1;
+          const at = pulled.get(id);
+          if (at === undefined) continue;
+          if (event.type === 'enemyKilled') {
+            const where = Math.hypot(event.x - p.x, event.y - p.y);
+            c.acts.push(
+              `${now}: ${event.enemy} ${event.enemyId} (pulled ${at}) killed at ${where.toFixed(6)}`,
+            );
+            continue;
+          }
+          const self = ctx.enemies.find((e) => e.id === id) as Enemy;
+          if (event.type === 'summoned') {
+            c.acts.push(`${now}: summoner ${self.id} (pulled ${at}) at ${self.dist.toFixed(6)}`);
+          }
+          if (event.type === 'bulletFired') {
+            const from = Math.hypot(event.x - p.x, event.y - p.y);
+            c.acts.push(`${now}: shooter ${self.id} (pulled ${at}) from ${from.toFixed(6)}`);
+          }
+        }
+        c.revPerSec = ctx.emitters.flatMap((em) =>
+          em.spec.kind === 'orbit' ? [em.spec.revPerSec] : [],
+        );
+      }
+      c.orbMemoryFull = sim.result().counters.orbMemoryFull;
+      bySeed[seed] = c;
+    }
+    // Both seeds pull on ticks 241, 481, 721 and 961 (the build's one trigger, index 1): each
+    // time the outermost alive enemy but the boss, from its walk-in 490–1066 out, to the base
+    // aura's 160 along its own direction (or the least below it that the aura's reach test takes),
+    // and nothing else moves; none was already inside.
+    // Seed 2's boss is the farthest at 721 and stays where it is. The pulled summoners summon at
+    // 160 on their timers and the pulled shooters fire from there, or the aura and the orbs at
+    // its edge kill them first. Both rings turn 1.5 times a second, and no orb forgets an enemy.
+    const common = { inside: 0, stray: 0, bossMoved: 0, revPerSec: [1.5, 1.5], orbMemoryFull: 0 };
+    expect(bySeed).toEqual({
+      1: {
+        ...common,
+        pulls: [
+          '241: shooter 15 from 736.1',
+          '481: summoner 31 from 1032.1',
+          '721: summoner 39 from 732.1',
+          '961: shooter 96 from 559.9',
+        ],
+        bossFarthest: [],
+        acts: [
+          '305: shooter 15 (pulled 241) killed at 160.000000',
+          '662: summoner 31 (pulled 481) at 160.000000',
+          '842: summoner 31 (pulled 481) at 160.000000',
+          '902: summoner 39 (pulled 721) at 160.000000',
+          '1022: summoner 31 (pulled 481) at 160.000000',
+          '1037: summoner 31 (pulled 481) killed at 160.000000',
+          '1082: summoner 39 (pulled 721) at 160.000000',
+          '1082: shooter 96 (pulled 961) from 160.000000',
+        ],
+        orbHits: 193,
+      },
+      2: {
+        ...common,
+        pulls: [
+          '241: summoner 15 from 789.0',
+          '481: shooter 33 from 558.0',
+          '721: summoner 42 from 489.6',
+          '961: shooter 88 from 1065.5',
+        ],
+        bossFarthest: [721],
+        acts: [
+          '422: summoner 15 (pulled 241) at 160.000000',
+          '472: summoner 15 (pulled 241) killed at 160.000000',
+          '602: shooter 33 (pulled 481) from 160.000000',
+          '610: shooter 33 (pulled 481) killed at 160.000000',
+          '902: summoner 42 (pulled 721) at 160.000000',
+          '1082: summoner 42 (pulled 721) at 160.000000',
+          '1082: shooter 88 (pulled 961) from 160.000000',
+          '1197: shooter 88 (pulled 961) killed at 160.000000',
+        ],
+        orbHits: 171,
+      },
+    });
+  });
+
+  it('strikes hedgehog’s six nearest within 260 at once on crowded ticks, its hits and its novas’ thorns-tagged, the novas reaching 195 at thornsArea 1.3 (E16)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'hedgehog') as GoldenC4Entry;
+    const bySeed: Record<number, unknown> = {};
+    for (const seed of GOLDEN_C4_SEEDS) {
+      // At the tick hook (after the emitter stage, where the strike alone hits or kills): the
+      // enemies the strike could pick, those alive and those it struck, but none that appeared
+      // after its first hit (a split's children), by (squared distance, id), within 260.
+      let picks: number[] | null = null;
+      const watch: TestModule = (b) =>
+        b.hook('tick', (ctx) => {
+          const struck = new Set<number>();
+          const late = new Set<number>();
+          for (const event of ctx.events) {
+            if (event.type === 'hit' && (event.tags & TAG.strike) !== 0) struck.add(event.targetId);
+            if (event.type === 'enemySpawned' && struck.size > 0) late.add(event.enemyId);
+          }
+          if (struck.size === 0) {
+            picks = null;
+            return;
+          }
+          const p = ctx.player;
+          const d2 = (e: Enemy): number => (e.x - p.x) * (e.x - p.x) + (e.y - p.y) * (e.y - p.y);
+          picks = ctx.enemies
+            .filter((e) => (e.alive || struck.has(e.id)) && !late.has(e.id) && d2(e) <= 260 ** 2)
+            .sort((a, b) => d2(a) - d2(b) || a.id - b.id)
+            .slice(0, 6)
+            .map((e) => e.id);
+        });
+      const c = {
+        strikes: 0,
+        // Strikes of each size, and those whose hits were not the six nearest in order.
+        sizes: {} as Record<number, number>,
+        notNearest: 0,
+        beyond200: 0,
+        beyond260: 0,
+        strikeAmounts: new Set<number>(),
+        novas: 0,
+        burstRadii: new Set<number>(),
+        novaHits: 0,
+        novaBeyond150: 0,
+        novaBeyond195: 0,
+        novaAmounts: new Set<number>(),
+      };
+      const config = makeConfig({ ...entry.config, seed, maxTicks: GOLDEN_C4_TICKS });
+      const sim = createSimulation(config, entry.data?.() ?? makeTestData(), [watch]);
+      const p = { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 };
+      while (!sim.state.finished) {
+        const events = sim.step(NO_INPUT);
+        const ids: number[] = [];
+        for (const event of events) {
+          if (event.type === 'burst' && event.kind === 'nova') {
+            c.novas++;
+            c.burstRadii.add(event.radius);
+          }
+          if (event.type !== 'hit') continue;
+          const d = Math.hypot(event.x - p.x, event.y - p.y);
+          if ((event.tags & TAG.strike) !== 0) {
+            expect(event.tags & (TAG.thorns | TAG.chain)).toBe(TAG.thorns);
+            ids.push(event.targetId);
+            if (d > 200) c.beyond200++;
+            if (d > 260) c.beyond260++;
+            c.strikeAmounts.add(toNumber(event.amount));
+          } else if ((event.tags & TAG.trigger) !== 0) {
+            expect(event.tags & TAG.thorns).toBe(TAG.thorns);
+            c.novaHits++;
+            if (d > 150) c.novaBeyond150++;
+            if (d > 195) c.novaBeyond195++;
+            c.novaAmounts.add(toNumber(event.amount));
+          }
+        }
+        if (ids.length === 0) continue;
+        c.strikes++;
+        c.sizes[ids.length] = (c.sizes[ids.length] ?? 0) + 1;
+        if (JSON.stringify(ids) !== JSON.stringify(picks)) c.notNearest++;
+      }
+      bySeed[seed] = {
+        ...c,
+        strikeAmounts: [...c.strikeAmounts],
+        burstRadii: [...c.burstRadii],
+        novaAmounts: [...c.novaAmounts],
+      };
+    }
+    // 14 strikes a seed (none before an enemy is within reach), 3 or 4 of them of six distinct
+    // enemies and each the nearest within 260 in order, some hits past the written 200; every
+    // hit 5 × 0.75 × 1.5 (荊棘傷害's 50% on the thorns tag). The novas' hits reach past 150 to
+    // 195, at 5 × 3 × 1.5, and their burst event carries the radius they reach (195).
+    const common = {
+      strikes: 14,
+      notNearest: 0,
+      beyond200: 12,
+      beyond260: 0,
+      strikeAmounts: [5.625],
+      burstRadii: [195],
+      novaBeyond195: 0,
+      novaAmounts: [22.5],
+    };
+    expect(bySeed).toEqual({
+      1: {
+        ...common,
+        sizes: { 1: 2, 2: 1, 3: 1, 4: 6, 6: 4 },
+        novas: 10,
+        novaHits: 33,
+        novaBeyond150: 11,
+      },
+      2: {
+        ...common,
+        sizes: { 1: 3, 2: 1, 3: 2, 4: 3, 5: 2, 6: 3 },
+        novas: 11,
+        novaHits: 26,
+        novaBeyond150: 5,
+      },
+    });
+  });
+
+  it('spends the run’s shards, never below 0 nor the wallet, once before each of spend’s coins and executes on a live target, and reads shardsHeld = 1.5 × 1e4 + the shards left at each next tick (E17, G5)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'spend') as GoldenC4Entry;
+    // The triggers' indices, after SHATTER_TRIGGER, and their shares.
+    const SCATTER = 1;
+    const BUYOUT = 2;
+    const share = (origin: number): number => (origin === SCATTER ? 0.001 : 0.002);
+    const wallet = mul(num(1e4), 1.5);
+    const bySeed: Record<number, Record<string, unknown>> = {};
+    for (const seed of GOLDEN_C4_SEEDS) {
+      // Every write of SimState.shards and shardsSpent, by accessors installed at the first
+      // tick hook, credited to the running effect's trigger; each tick's step's shardsHeld.
+      const writes: { field: string; tick: number; origin: number; from: Num; to: Num }[] = [];
+      // The spends (with their target, alive or not, as they are paid), the coins and the
+      // executes, in the order they happen.
+      const acts: { act: string; tick: number; id: number; alive: boolean }[] = [];
+      const held = new Map<number, number>();
+      const hits = { coin: 0, eliteLow: 0 };
+      const coinOn = new Set<string>();
+      const kills: Record<string, number> = {};
+      const watch: TestModule = (b) => {
+        b.hook('tick', (ctx) => {
+          held.set(ctx.now, ctx.evalInput.shardsHeld);
+          if (writes.length > 0 || held.size > 1) return;
+          const state = ctx.state;
+          const values = { shards: state.shards, shardsSpent: state.shardsSpent };
+          for (const field of ['shards', 'shardsSpent'] as const) {
+            Object.defineProperty(state, field, {
+              get: () => values[field],
+              set: (value: Num) => {
+                const { origin, target } = ctx.effectEntry;
+                writes.push({ field, tick: ctx.now, origin, from: values[field], to: value });
+                values[field] = value;
+                if (field === 'shardsSpent') {
+                  const act = origin === SCATTER ? 'scatter' : origin === BUYOUT ? 'buyout' : '?';
+                  const [id, alive] = target === null ? [-1, false] : [target.id, target.alive];
+                  acts.push({ act, tick: ctx.now, id, alive });
+                }
+              },
+            });
+          }
+        });
+        b.hook('onHit', (ctx, hit) => {
+          const e = hit.target;
+          if (hit.origin === SCATTER) {
+            hits.coin++;
+            coinOn.add(`${e.type}${e.tough ? ' elite' : ''}`);
+            acts.push({ act: 'coin', tick: ctx.now, id: e.id, alive: e.alive });
+          }
+          if (e.tough && !e.boss && e.alive && Number(e.hp) < 0.15 * Number(e.maxHp)) {
+            hits.eliteLow++;
+          }
+        });
+        b.hook('onKill', (ctx, victim, kill) => {
+          if (kill.origin === BUYOUT) {
+            acts.push({ act: 'execute', tick: ctx.now, id: victim.id, alive: false });
+          }
+          const by =
+            kill.origin === BUYOUT ? 'execute' : kill.origin === SCATTER ? 'coin' : 'other';
+          const key = `${by}${victim.tough ? ' elite' : ''}`;
+          kills[key] = (kills[key] ?? 0) + 1;
+        });
+      };
+      const config = makeConfig({ ...entry.config, seed, maxTicks: GOLDEN_C4_TICKS });
+      const sim = createSimulation(config, entry.data?.() ?? makeTestData(), [
+        ...(entry.modules?.() ?? []),
+        watch,
+      ]);
+      const ends = [0];
+      while (!sim.state.finished) {
+        sim.step(NO_INPUT);
+        ends.push(toNumber(sim.state.shards));
+      }
+      // Each spend: the counter's write and the shards' beside it, exact in Num.
+      const spends: Record<string, number> = {};
+      let total = num(0);
+      let atZero = 0;
+      writes.forEach((w, i) => {
+        if (w.field !== 'shardsSpent') return;
+        const pair = [writes[i - 1], writes[i + 1]].find((x) => x?.field === 'shards');
+        expect(pair?.tick, `${w.tick}`).toBe(w.tick);
+        const before = pair?.from as Num;
+        const spent = mul(before, share(w.origin));
+        expect([pair?.to, w.from, w.to], `${w.tick}`).toEqual([
+          num(toNumber(before) - toNumber(spent)),
+          total,
+          num(toNumber(total) + toNumber(spent)),
+        ]);
+        total = w.to;
+        if (toNumber(before) === 0) atZero++;
+        const name = w.origin === SCATTER ? 'scatter' : w.origin === BUYOUT ? 'buyout' : 'other';
+        spends[name] = (spends[name] ?? 0) + 1;
+      });
+      expect(sim.state.shardsSpent).toBe(total);
+      expect(writes.every((w) => w.field !== 'shards' || toNumber(w.to) >= 0)).toBe(true);
+      // No spend while its target is dead (or absent); each 撒幣 spend is followed by its coin
+      // on that target, each 買斷 spend by its execute of it, in the same tick, and every coin and
+      // execute comes after its spend: spends = coins + executes.
+      const follows: Record<string, string> = { scatter: 'coin', buyout: 'execute' };
+      acts.forEach((a, i) => {
+        const next = acts[i + 1];
+        if (a.act === 'scatter' || a.act === 'buyout') {
+          expect(a.alive, `${a.tick}`).toBe(true);
+          expect(next && [next.act, next.tick, next.id], `${a.tick}`).toEqual([
+            follows[a.act],
+            a.tick,
+            a.id,
+          ]);
+        } else {
+          const prev = acts[i - 1];
+          expect(prev && follows[prev.act], `${a.tick}`).toBe(a.act);
+        }
+      });
+      const acted = (act: string): number => acts.filter((a) => a.act === act).length;
+      // The step of each tick: the weighed wallet whole, plus the shards at the last tick's end.
+      for (const [tick, value] of held) {
+        expect(value, `${tick}`).toBe(toNumber(wallet) + (ends[tick - 1] as number));
+      }
+      const factor = (x: number): number => Math.max(1, x) ** 0.06;
+      bySeed[seed] = {
+        spends,
+        acts: { coin: acted('coin'), execute: acted('execute') },
+        atZero,
+        spent: toNumber(sim.state.shardsSpent).toFixed(4),
+        left: toNumber(sim.state.shards).toFixed(4),
+        factor: [factor(held.get(1) as number), factor(Math.max(...held.values()))].map((f) =>
+          f.toFixed(4),
+        ),
+        hits,
+        coinOn: [...coinOn].sort(),
+        kills,
+      };
+    }
+    // Both triggers spend, from the first tick on shards above 0, and only on a live target:
+    // 撒幣 once before each of its 8 coins, which land on squares, shielders and elites, 買斷
+    // once before each of its 12 and 11 executes, none on the lethal hits below 15 % that its
+    // execute would find dead (27 and 28 firings paid without liveTarget); no execute on an
+    // elite, though elites are hit below 15 %. The spends total 1.6 % and 1.5 % of what the run
+    // keeps, and the factor rises from 1.5e4^0.06 by the shards the run keeps, not by the wallet.
+    const coinOn = ['hexagon elite', 'shielder', 'square'];
+    expect(bySeed).toEqual({
+      1: {
+        spends: { buyout: 12, scatter: 8 },
+        acts: { coin: 8, execute: 12 },
+        atZero: 0,
+        spent: '5.7150',
+        left: '358.8382',
+        factor: ['1.7806', '1.7830'],
+        hits: { coin: 8, eliteLow: 12 },
+        coinOn,
+        kills: { coin: 6, execute: 12, other: 11, 'other elite': 4 },
+      },
+      2: {
+        spends: { buyout: 11, scatter: 8 },
+        acts: { coin: 8, execute: 11 },
+        atZero: 0,
+        spent: '5.1079',
+        left: '349.1786',
+        factor: ['1.7806', '1.7830'],
+        hits: { coin: 8, eliteLow: 6 },
+        coinOn,
+        kills: { coin: 4, 'coin elite': 4, execute: 11, other: 14 },
+      },
+    });
+  });
+
+  it('pays interest once per cleared wave, at 1% up 0.5 points a payout to 10%, × 3 on waves 10, 20 and 30, on the shards plus the pool, into the pool alone, and reads shardsHeld = 1e4 + shards + pool at each next tick (E17, G1, G2, G4)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'interest') as GoldenC4Entry;
+    expect(INTEREST_STATS.values.walletWeight).toBe(1);
+    const wallet = num(1e4);
+    const bySeed: Record<number, Record<string, unknown>> = {};
+    for (const seed of GOLDEN_C4_SEEDS) {
+      // Every write of the run's shards and of the pool, by accessors installed at the first
+      // tick hook, with the event pushed last before it (a payout's is its waveCleared) and the
+      // run's shards then; each tick's step's shardsHeld.
+      interface Write {
+        readonly field: 'shards' | 'interestShards';
+        readonly last: SimEvent | undefined;
+        readonly from: Num;
+        readonly to: Num;
+        readonly shards: Num;
+      }
+      const writes: Write[] = [];
+      const held = new Map<number, number>();
+      const watch: TestModule = (b) => {
+        b.hook('tick', (ctx) => {
+          held.set(ctx.now, ctx.evalInput.shardsHeld);
+          if (held.size > 1) return;
+          const state = ctx.state;
+          const values = { shards: state.shards, interestShards: state.interestShards };
+          for (const field of ['shards', 'interestShards'] as const) {
+            Object.defineProperty(state, field, {
+              get: () => values[field],
+              set: (value: Num) => {
+                const last = ctx.events.at(-1);
+                writes.push({ field, last, from: values[field], to: value, shards: values.shards });
+                values[field] = value;
+              },
+            });
+          }
+        });
+      };
+      const config = makeConfig({ ...entry.config, seed, maxTicks: GOLDEN_C4_TICKS });
+      const sim = createSimulation(config, entry.data?.() ?? makeTestData(), [
+        ...(entry.modules?.() ?? []),
+        watch,
+      ]);
+      const ends: Num[] = [num(0)];
+      const pools: Num[] = [num(0)];
+      const cleared: number[] = [];
+      while (!sim.state.finished) {
+        for (const event of sim.step(NO_INPUT)) {
+          if (event.type === 'waveCleared') cleared.push(event.wave);
+        }
+        ends.push(sim.state.shards);
+        pools.push(sim.state.interestShards);
+      }
+      // One payout per cleared wave, in the order they clear, right after its waveCleared; the
+      // run's shards never written there.
+      const payouts = writes.filter((w) => w.field === 'interestShards');
+      expect(payouts.map((w) => (w.last?.type === 'waveCleared' ? w.last.wave : -1))).toEqual(
+        cleared,
+      );
+      expect(writes.filter((w) => w.field === 'shards' && w.last?.type === 'waveCleared')).toEqual(
+        [],
+      );
+      // Each: (shards + pool) × min(10%, 1% + n × 0.5 points), × 3 on a 10th wave, exact in Num.
+      let pool = num(0);
+      const rates: string[] = [];
+      const bonus: [number, string][] = [];
+      payouts.forEach((w, n) => {
+        const wave = w.last?.type === 'waveCleared' ? w.last.wave : -1;
+        const rate = Math.min(0.1, 0.01 + n * 0.005);
+        const on = num(toNumber(w.shards) + toNumber(pool));
+        const paid = wave % 10 === 0 ? mul(on, rate * 3) : mul(on, rate);
+        expect([w.from, w.to], `${wave}`).toEqual([pool, num(toNumber(pool) + toNumber(paid))]);
+        pool = w.to;
+        const pct = ((toNumber(paid) / toNumber(on)) * 100).toFixed(2);
+        rates.push(pct);
+        if (wave % 10 === 0) bonus.push([wave, pct]);
+      });
+      // The pool is the sum of the payouts, in the result too, beside the shards.
+      expect(sim.state.interestShards).toBe(pool);
+      expect(sim.result().interestShards).toBe(pool);
+      expect(sim.result().shards).toBe(sim.state.shards);
+      // The step of each tick: the wallet, plus the shards and the pool at the last tick's end.
+      for (const [tick, value] of held) {
+        const shards = toNumber(ends[tick - 1] as Num);
+        expect(value, `${tick}`).toBe(toNumber(wallet) + shards + toNumber(pools[tick - 1] as Num));
+      }
+      const factor = (x: number): number => Math.max(1, x) ** 0.06;
+      bySeed[seed] = {
+        cleared: [cleared.length, new Set(cleared).size, Math.max(...cleared)],
+        bonus,
+        rates: [...rates.slice(0, 3), rates[17], rates[18], rates.at(-1)],
+        pool: toNumber(pool).toFixed(4),
+        shards: toNumber(sim.state.shards).toFixed(4),
+        factor: [factor(held.get(1) as number), factor(Math.max(...held.values()))].map((f) =>
+          f.toFixed(4),
+        ),
+      };
+    }
+    // 32 waves cleared, each once, the bonus waves 10, 20 and 30 among them; the rate rises 0.5
+    // points a payout from 1% to its 10% cap at the 19th, which waves 20 and 30 pay × 3 (30%) and
+    // wave 10 at 5.5% × 3 (16.5%). Paid on the shards plus the pool, the pool ends at 7.5 and 7.3
+    // times the run's shards, and the factor rises from 1e4^0.06 by both.
+    const bonus = [
+      [10, '16.50'],
+      [20, '30.00'],
+      [30, '30.00'],
+    ];
+    const rates = ['1.00', '1.50', '2.00', '9.50', '10.00', '10.00'];
+    expect(bySeed).toEqual({
+      1: {
+        cleared: [32, 32, 32],
+        bonus,
+        rates,
+        pool: '844.8847',
+        shards: '111.9503',
+        factor: ['1.7378', '1.7474'],
+      },
+      2: {
+        cleared: [32, 32, 32],
+        bonus,
+        rates,
+        pool: '913.8227',
+        shards: '125.6601',
+        factor: ['1.7378', '1.7481'],
+      },
+    });
+  });
+
+  it('drops 1.5 × the plain run’s shards on goldRing’s kills within 200 of the player and the plain run’s elsewhere, the run’s shards their sum (E17, G2)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'goldRing') as GoldenC4Entry;
+    const plainStats = makeStats({}, [], { triggers: [], conversions: [], emitters: [] });
+    const runOf = (config: RunConfig) => {
+      const sim = createSimulation(config, entry.data?.() ?? makeTestData());
+      const ticks: SimEvent[][] = [];
+      while (!sim.state.finished) ticks.push([...sim.step(NO_INPUT)]);
+      return { ticks, shards: sim.state.shards, result: sim.result() };
+    };
+    const bySeed: Record<number, Record<string, unknown>> = {};
+    for (const seed of GOLDEN_C4_SEEDS) {
+      const config = makeConfig({ ...entry.config, seed, maxTicks: GOLDEN_C4_TICKS });
+      const ringed = runOf(config);
+      const plain = runOf({ ...config, stats: plainStats });
+      // The ring changes no event but the kills' shards: the twin run, event for event, gives
+      // each kill's drop without the ring.
+      expect(ringed.ticks.length).toBe(plain.ticks.length);
+      const inside: Record<string, number> = {};
+      const outside: Record<string, number> = {};
+      let sum = num(0);
+      let insideShards = num(0);
+      let nearest = Infinity;
+      ringed.ticks.forEach((tick, t) => {
+        const twin = plain.ticks[t] as SimEvent[];
+        expect(tick.length, `tick ${t + 1}`).toBe(twin.length);
+        tick.forEach((event, i) => {
+          const other = twin[i] as SimEvent;
+          if (event.type !== 'enemyKilled' || other.type !== 'enemyKilled') {
+            expect(event, `tick ${t + 1}`).toEqual(other);
+            return;
+          }
+          expect({ ...event, shards: 0 }, `tick ${t + 1}`).toEqual({ ...other, shards: 0 });
+          const dx = event.x - ARENA_WIDTH / 2;
+          const dy = event.y - ARENA_HEIGHT / 2;
+          const dSq = dx * dx + dy * dy;
+          const ring = dSq <= 200 * 200;
+          if (!ring) nearest = Math.min(nearest, Math.sqrt(dSq));
+          const tally = ring ? inside : outside;
+          tally[event.enemy] = (tally[event.enemy] ?? 0) + 1;
+          expect(event.shards, `kill of ${event.enemyId}`).toEqual(
+            ring ? mul(other.shards, 1.5) : other.shards,
+          );
+          sum = add(sum, event.shards);
+          if (ring) insideShards = add(insideShards, event.shards);
+        });
+      });
+      expect(ringed.shards).toEqual(sum);
+      expect(ringed.result.shards).toEqual(sum);
+      expect({ ...ringed.result, shards: 0 }).toEqual({ ...plain.result, shards: 0 });
+      bySeed[seed] = {
+        inside,
+        outside,
+        shards: toNumber(sum).toFixed(4),
+        plain: toNumber(plain.shards).toFixed(4),
+        insideShards: toNumber(insideShards).toFixed(4),
+        nearestOutside: nearest.toFixed(2),
+        end: ringed.result.endReason,
+      };
+    }
+    // Triangles and the pentagons' shards die inside the ring (6 and 8 kills), every type
+    // outside it (62 and 60), the nearest of those 203.33 and 253.23 away; the ring adds half
+    // of what the kills inside would drop without it (10.9279 / 3 and 14.2062 / 3) to the
+    // plain run's 87.8572, and both runs end at their time limit.
+    expect(bySeed).toEqual({
+      1: {
+        inside: { shard: 2, triangle: 4 },
+        outside: { hexagon: 1, pentagon: 2, shard: 4, square: 13, triangle: 42 },
+        shards: '91.4998',
+        plain: '87.8572',
+        insideShards: '10.9279',
+        nearestOutside: '203.33',
+        end: 'timeout',
+      },
+      2: {
+        inside: { shard: 3, triangle: 5 },
+        outside: { hexagon: 1, pentagon: 2, shard: 3, square: 13, triangle: 41 },
+        shards: '92.5926',
+        plain: '87.8572',
+        insideShards: '14.2062',
+        nearestOutside: '253.23',
+        end: 'timeout',
+      },
+    });
+  });
+
+  it('compiles miser’s two copies to 0.09 each, multiplies its every hit by (H^0.09)^2 at its tick’s held shards H, and its first hits by H^0.06 over the same run’s without the ★ (E17, G2)', () => {
+    const entry = ENTRIES.find((e) => e.name === 'miser') as GoldenC4Entry;
+    const stats = entry.config.stats as StatBlock;
+    // The same build without ★守財奴: the stat at its base.
+    const plain: StatBlock = { ...stats, values: { ...stats.values, shardExponent: 1 } };
+    const exponents = (block: StatBlock): (number | undefined)[] =>
+      compileBuild(block, []).mods.map((mod) => mod.scale?.exponent);
+    expect([exponents(stats), exponents(plain)]).toEqual([
+      [0.09, 0.09],
+      [0.06, 0.06],
+    ]);
+    /** The factor of the two copies at H held, as a hit reads it: (1 × p) × p. */
+    const factor = (x: number, e: number): number => {
+      const p = Math.max(1, x) ** e;
+      return p * p;
+    };
+    const bySeed: Record<number, Record<string, unknown>> = {};
+    for (const seed of GOLDEN_C4_SEEDS) {
+      const runOf = (block: StatBlock) => {
+        const held = new Map<number, number>();
+        const watch: TestModule = (b) => {
+          b.hook('tick', (ctx) => {
+            held.set(ctx.now, ctx.evalInput.shardsHeld);
+          });
+        };
+        const config = makeConfig({
+          ...entry.config,
+          stats: block,
+          seed,
+          maxTicks: GOLDEN_C4_TICKS,
+        });
+        return { held, sim: createSimulation(config, makeTestData(), [watch]) };
+      };
+      const miser = runOf(stats);
+      const without = runOf(plain);
+      let tick = 0;
+      let first: Record<string, unknown> | null = null;
+      const counts = { hits: 0, crits: 0, kills: 0 };
+      while (!miser.sim.state.finished) {
+        tick++;
+        const events = miser.sim.step(NO_INPUT);
+        const others = without.sim.step(NO_INPUT);
+        const x = miser.held.get(tick) as number;
+        const hits = eventsOf([events], 'hit');
+        // Every hit of the volley, a crit's × 1.5 included: 10 × the factor at its tick.
+        for (const hit of hits) {
+          const base = hit.crit ? 10 * 1.5 : 10;
+          expect(toNumber(hit.amount), `${tick}`).toBe(base * factor(x, 0.09));
+          counts.hits++;
+          if (hit.crit) counts.crits++;
+        }
+        counts.kills += eventsOf([events], 'enemyKilled').length;
+        if (first !== null) continue;
+        // Until the first hit the two runs are one; at it, the same hits at × H^0.06.
+        expect(without.held.get(tick)).toBe(x);
+        if (hits.length === 0) {
+          expect(events).toEqual(others);
+          continue;
+        }
+        const plainHits = eventsOf([others], 'hit');
+        expect(plainHits.map((h) => [h.targetId, h.crit])).toEqual(
+          hits.map((h) => [h.targetId, h.crit]),
+        );
+        const ratios = hits.map((h, i) => {
+          const before = plainHits[i] as (typeof plainHits)[number];
+          expect(toNumber(before.amount)).toBe((h.crit ? 15 : 10) * factor(x, 0.06));
+          return toNumber(h.amount) / toNumber(before.amount);
+        });
+        for (const ratio of ratios) expect(ratio).toBeCloseTo(x ** 0.06, 12);
+        first = { tick, held: x, hits: hits.length, ratio: (ratios[0] as number).toFixed(6) };
+      }
+      const ticks = [...miser.held.values()];
+      bySeed[seed] = {
+        first,
+        factor: [factor(ticks[0] as number, 0.09), factor(Math.max(...ticks), 0.09)].map((f) =>
+          f.toFixed(4),
+        ),
+        without: factor(ticks[0] as number, 0.06).toFixed(4),
+        ...counts,
+        shards: toNumber(miser.sim.state.shards).toFixed(4),
+      };
+    }
+    // From the wallet's 1e4 alone, (1e4^0.09)^2 = 5.2481 where the build without the ★ reads
+    // (1e4^0.06)^2 = 3.0200, rising with the run's shards; the first hits land at tick 34 and 33,
+    // × 1e4^0.06 = 1.7378 over the same run's without the ★, crits as plain hits.
+    const common = { without: '3.0200', hits: 150 };
+    expect(bySeed).toEqual({
+      1: {
+        first: { tick: 34, held: 10000, hits: 2, ratio: '1.737801' },
+        factor: ['5.2481', '5.2823'],
+        ...common,
+        crits: 12,
+        kills: 80,
+        shards: '367.3228',
+      },
+      2: {
+        first: { tick: 33, held: 10000, hits: 1, ratio: '1.737801' },
+        factor: ['5.2481', '5.2813'],
+        ...common,
+        crits: 10,
+        kills: 79,
+        shards: '357.0561',
       },
     });
   });

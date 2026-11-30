@@ -158,6 +158,8 @@ export const TargetConditionSchema = exact<TargetCondition>()(
     z.strictObject({ targetState: z.enum(TARGET_STATES) }).readonly(),
     z.strictObject({ targetFrostAtLeast: finite }).readonly(),
     z.strictObject({ targetIs: z.enum(TARGET_IS_PICKS) }).readonly(),
+    // E15: always true; there is no false form.
+    z.strictObject({ inAura: z.literal(true) }).readonly(),
   ]),
 );
 
@@ -170,6 +172,8 @@ export const ConditionSchema = exact<Condition>()(
     z.strictObject({ victimHas: z.enum(HELD_AILMENTS) }).readonly(),
     z.strictObject({ killedBy: z.enum(KILL_KINDS) }).readonly(),
     z.strictObject({ ailment: z.enum(APPLIED_AILMENTS) }).readonly(),
+    // Validation keeps a number whole and at least 1.
+    z.strictObject({ comboAtLeast: z.union([finite, z.literal('full')]) }).readonly(),
   ]),
 );
 
@@ -473,6 +477,27 @@ export const EffectSpecSchema = exact<EffectSpec>()(
       .readonly(),
     z.strictObject({ kind: z.literal('execute') }).readonly(),
     z.strictObject({ kind: z.literal('thaw') }).readonly(),
+    z
+      .strictObject({ kind: z.literal('pull'), to: z.union([z.literal('auraEdge'), finite]) })
+      .readonly(),
+    // E17: validate.ts holds the fraction to (0, 1] and liveTarget (lead ruling G5; true or
+    // left out, as a seated row's seat) to a coinHit's contexts.
+    z
+      .strictObject({
+        kind: z.literal('spendShards'),
+        fraction: finite,
+        liveTarget: z.literal(true).exactOptional(),
+      })
+      .readonly(),
+    // E17: validate.ts holds rateStep to >= 0, rateMax to (0, 1] and the effect to a waveCleared
+    // trigger of interest effects alone (runsAtClear).
+    z
+      .strictObject({
+        kind: z.literal('interest'),
+        rateStep: finite.exactOptional(),
+        rateMax: finite.exactOptional(),
+      })
+      .readonly(),
   ]),
 );
 
@@ -758,14 +783,17 @@ export const GRANT_SCHEMAS = {
     })
     .readonly(),
   // Any selector; validate.ts rejects the 'player' pick, which has no enemy to strike, and holds
-  // the target to the rules of a periodic trigger's.
+  // the target to the rules of a periodic trigger's, the targets to an integer in [1, 8] and the
+  // tags to delivery tags, unique and not empty, as an effect's.
   strike: z
     .strictObject({
       kind: z.literal('strike'),
       name: z.string(),
       periodSec: finite,
       target: TargetSelectorSchema,
+      targets: finite.exactOptional(),
       damagePct: finite,
+      tags: z.array(z.enum(DAMAGE_TAGS)).readonly().exactOptional(),
       radius: finite.exactOptional(),
       element: z.enum(['cold', 'lightning']).exactOptional(),
       chainJumps: finite.exactOptional(),
@@ -810,6 +838,10 @@ export const GRANT_SCHEMAS = {
   barrage: z
     .strictObject({ kind: z.literal('barrage'), damagePct: finite.exactOptional() })
     .readonly(),
+  // validate.ts holds both above 0 (goldRingIssues).
+  goldRing: z
+    .strictObject({ kind: z.literal('goldRing'), radius: finite, dropPct: finite })
+    .readonly(),
 } as const satisfies { readonly [K in GrantKind]: z.ZodType<Extract<EmitterGrant, { kind: K }>> };
 
 export const EmitterGrantSchema = exact<EmitterGrant>()(
@@ -821,6 +853,7 @@ export const EmitterGrantSchema = exact<EmitterGrant>()(
     GRANT_SCHEMAS.aura,
     GRANT_SCHEMAS.orbit,
     GRANT_SCHEMAS.barrage,
+    GRANT_SCHEMAS.goldRing,
   ]),
 );
 

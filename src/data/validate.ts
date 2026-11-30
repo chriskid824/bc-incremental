@@ -4,7 +4,7 @@
  * the same messages.
  */
 
-import { grantKey } from './emitters';
+import { AURA_FIELDS, goldRingIssues, grantKey } from './emitters';
 import type { EmitterGrant } from './emitters';
 import type { RuleSpec } from './rules';
 import { ARCHETYPE_TAGS, SOURCE_CLASSES, sourceOfNode } from './sources';
@@ -17,7 +17,9 @@ import {
   CONDITION_CONTEXTS,
   conditionKey,
   DOT_AILMENTS,
+  interestIssues,
   PROJECTILES_COUNT_MAX,
+  spendShardsIssues,
   TARGETLESS_EVENTS,
   TRANSFER_EFFECTS,
   WIRED_EVENTS,
@@ -53,8 +55,9 @@ const isPositiveInt = (n: number): boolean => Number.isInteger(n) && n > 0;
 const isNonNegativeInt = (n: number): boolean => Number.isInteger(n) && n >= 0;
 
 /**
- * Events whose effects never have the event's enemy: the targetless events, and droneExpire,
- * raised at a leaving row's position (its effects start there, not at the player).
+ * Events whose effects never have the event's enemy: the targetless events (waveCleared among
+ * them, E17), and droneExpire, raised at a leaving row's position (its effects start there, not
+ * at the player).
  */
 const ENEMYLESS_EVENTS: ReadonlySet<TriggerEventId> = new Set<TriggerEventId>([
   ...TARGETLESS_EVENTS,
@@ -500,18 +503,41 @@ export interface GrantingNode {
 /**
  * A build has one emitter per grant kind, source and key (grantKey): compileBuild keeps the
  * first grant. Grants of a source that share them must therefore agree field for field, or the
- * emitter a build gets would depend on which of its nodes comes first. Each issue starts with
- * `subject`: M1's 'talents', or the v3 web's board.
+ * emitter a build gets would depend on which of its nodes comes first. An aura's grants of one
+ * source combine field by field instead (combineAuras; lead ruling W1), so they may set
+ * different fields, or one field to one value, and only a field set twice to different values is
+ * refused, once a field. A gold ring is one a build, whatever its source: here two of one source
+ * must agree, and compileBuild refuses two of any sources that differ (compileGoldRing). Each
+ * issue starts with `subject`: M1's 'talents', or the v3 web's board.
  */
 export function grantConflicts(nodes: readonly GrantingNode[], subject = 'talents'): string[] {
   const issues: string[] = [];
   const first = new Map<string, EmitterGrant>();
+  // The value each aura field was first set to, by kind, source, key and field.
+  const auraFields = new Map<string, string>();
   const reported = new Set<string>();
   for (const node of nodes) {
     const source = sourceOfNode(node.id);
     for (const grant of node.emitters) {
       const key = grantKey(grant);
       const id = `${grant.kind}|${source}|${key}`;
+      if (grant.kind === 'aura') {
+        for (const field of AURA_FIELDS) {
+          if (grant[field] === undefined) continue;
+          const at = `${id}|${field}`;
+          const value = canonical(grant[field]);
+          const set = auraFields.get(at);
+          if (set === undefined) auraFields.set(at, value);
+          else if (set !== value && !reported.has(at)) {
+            reported.add(at);
+            issues.push(
+              `${subject}: emitter aura '${key}' of source '${source}' sets ${field} twice ` +
+                'with different values; keep it on one node',
+            );
+          }
+        }
+        continue;
+      }
       const kept = first.get(id);
       if (kept === undefined) first.set(id, grant);
       else if (canonical(kept) !== canonical(grant) && !reported.has(id)) {
@@ -579,6 +605,14 @@ function grantIssues(grant: EmitterGrant): string[] {
           `chainJumps must be an integer in [0, ${STRIKE_CHAIN_JUMPS_MAX}] (got ${jumps})`,
         );
       }
+      const targets = grant.targets;
+      if (
+        targets !== undefined &&
+        !(Number.isInteger(targets) && targets >= 1 && targets <= STRIKE_TARGETS_MAX)
+      ) {
+        issues.push(`targets must be an integer in [1, ${STRIKE_TARGETS_MAX}] (got ${targets})`);
+      }
+      issues.push(...deliveryIssues(grant.tags));
       if (grant.target.pick === 'player') {
         issues.push("target.pick 'player' has no enemy to strike; pick an enemy");
       }
@@ -652,6 +686,9 @@ function grantIssues(grant: EmitterGrant): string[] {
       }
       break;
     }
+    case 'goldRing':
+      issues.push(...goldRingIssues(grant));
+      break;
   }
   return issues;
 }
@@ -661,6 +698,12 @@ const STRIKE_PERIOD_MIN = 1 / 60;
 
 /** The most jumps a strike's chain makes. */
 const STRIKE_CHAIN_JUMPS_MAX = 8;
+
+/**
+ * The most enemies one strike picks (StrikeGrant.targets, E16): 刺蝟's six spikes and room for
+ * B5's 天罰 and 風暴之眼; the picks are a scan of the alive enemies, at most a few a second.
+ */
+const STRIKE_TARGETS_MAX = 8;
 
 /**
  * The most summons one grant places: SUMMON_CAP (src/sim/caps.ts), the summons of a whole run,
@@ -1111,6 +1154,9 @@ function timedDroneIssues(
  * Ranges of a modifier's conditions and scaling (src/data/triggers.ts); the simulation relies on
  * them. An enemyRegen modifier carries no tags, notTags or scope: the simulation reads it on the
  * untagged center row (src/sim/systems/enemyAi.ts), which none of them would select as written.
+ * A condition is refused unless CONDITION_CONTEXTS allows it on a modifier: the schema's
+ * Modifier.when takes target conditions alone, but data checked without the schema can carry a
+ * trigger's chance, cooldownSec, hitIs, victimHas, killedBy, ailment or comboAtLeast.
  */
 function modifierIssues(mod: Modifier): string[] {
   const issues: string[] = [];
@@ -1124,6 +1170,10 @@ function modifierIssues(mod: Modifier): string[] {
   }
   issues.push(...attackSpeedIssues(mod));
   (mod.when ?? []).forEach((condition, i) => {
+    const key = conditionKey(condition);
+    if (!CONDITION_CONTEXTS[key].includes('modifier')) {
+      issues.push(`when[${i}] ${key} does not apply to modifiers`);
+    }
     for (const problem of conditionIssues(condition)) issues.push(`when[${i}] ${problem}`);
   });
   const scaling = mod.scaling;
@@ -1174,6 +1224,23 @@ function conditionIssues(condition: Condition): string[] {
     } else if (!isPositiveInt(stacks)) {
       issues.push(`stacksAtLeast.stacks must be a positive integer (got ${stacks})`);
     }
+  }
+  // A whole number of stacks, at least 1, or 'full' (滿層): the compile reads no other (E14).
+  if ('comboAtLeast' in condition) {
+    const stacks: unknown = condition.comboAtLeast;
+    if (stacks !== 'full' && !(typeof stacks === 'number' && isPositiveInt(stacks))) {
+      const got = typeof stacks === 'string' ? `'${stacks}'` : String(stacks);
+      issues.push(`comboAtLeast must be a whole number >= 1 or 'full' (got ${got})`);
+    }
+  }
+  // Always true, and alone in its object (E15): data checked without the schema could carry
+  // false, which the compile refuses, or another condition's key beside it, which the compile
+  // would read in its place or drop.
+  if ('inAura' in condition) {
+    const value: unknown = condition.inAura;
+    if (value !== true) issues.push(`inAura must be true (got ${String(value)})`);
+    const keys = Object.keys(condition);
+    if (keys.length !== 1) issues.push(`inAura takes no other key (got ${keys.join(', ')})`);
   }
   // Sources are numbered as a run first meets them, so a class has no fixed set to expand to;
   // 'center' is both a class and its one id.
@@ -1300,6 +1367,11 @@ function triggerIssues(trigger: TriggerSpec, zonesRead: boolean): string[] {
   if (kill && transfers > 0 && transfers < trigger.do.length) {
     issues.push('mixes transfer and other effects on a kill event; split it into two triggers');
   }
+  // So too an interest trigger at the clear (E17, runsAtClear): its effects are interest alone.
+  const interests = trigger.do.filter((effect) => effect.kind === 'interest').length;
+  if (interests > 0 && interests < trigger.do.length) {
+    issues.push('mixes interest and other effects; an interest trigger holds interest alone');
+  }
   issues.push(...detonateIssues(trigger));
   const atKill = runsAtKill(trigger);
   trigger.do.forEach((effect, i) => {
@@ -1343,14 +1415,15 @@ function detonateIssues(trigger: TriggerSpec): string[] {
 /**
  * Where a target selector can run, for a trigger on events `on` that runs at the kill when
  * `atKill` (runsAtKill), and what it needs: no waveStart (nothing has spawned to pick when it
- * fires), no kill trigger that runs at the kill (its transfers act on the victim), no pick that
- * scans every enemy on events that come per hit, mostStacks with exactly its ailment, a range
- * above 0, a spread mark only as true and with a range, and the event's enemy to exclude. A
- * strike's target runs as a periodic trigger's.
+ * fires) nor waveCleared (E17: it is raised after the tick's death step compacts the enemies,
+ * past the grid's last query), no kill trigger that runs at the kill (its transfers act on the
+ * victim), no pick that scans every enemy on events that come per hit, mostStacks with exactly
+ * its ailment, a range above 0, a spread mark only as true and with a range, and the event's
+ * enemy to exclude. A strike's target runs as a periodic trigger's.
  */
 function selectorIssues(on: TriggerEventId, atKill: boolean, target: TargetSelector): string[] {
-  if (on === 'waveStart') {
-    return ["target is not allowed on 'waveStart' events; use a periodic trigger with a selector"];
+  if (on === 'waveStart' || on === 'waveCleared') {
+    return [`target is not allowed on '${on}' events; use a periodic trigger with a selector`];
   }
   if (atKill) {
     return [
@@ -1408,6 +1481,25 @@ function conversionIssues(conversion: ConversionSpec): string[] {
 }
 
 /**
+ * The delivery tags of an effect's or a strike's hits (`tags`, more tags its hits carry): unique,
+ * not empty when given, and each an owner or a geometry tag (DELIVERY_MASK), so never a kind, an
+ * element or crit. One rule for both.
+ */
+function deliveryIssues(tags: readonly string[] | undefined): string[] {
+  if (tags === undefined) return [];
+  const issues: string[] = [];
+  if (tags.length === 0 || new Set(tags).size !== tags.length) {
+    issues.push('tags must be unique and not empty; omit the field instead');
+  }
+  for (const tag of tags) {
+    if ((TAG[tag as keyof typeof TAG] & DELIVERY_MASK) === 0) {
+      issues.push(`tag '${tag}' is not an owner or geometry tag`);
+    }
+  }
+  return issues;
+}
+
+/**
  * Parameter ranges of one effect, and whether it can run on events `on` for a trigger with the
  * target selector `target`, if any, which runs at the kill when `atKill` (runsAtKill), on a node
  * that carries an inZone condition when `zonesRead` (readsZones).
@@ -1432,15 +1524,7 @@ function effectIssues(
     }
   };
   const delivery = (tags: readonly string[] | undefined): void => {
-    if (tags === undefined) return;
-    if (tags.length === 0 || new Set(tags).size !== tags.length) {
-      issues.push('tags must be unique and not empty; omit the field instead');
-    }
-    for (const tag of tags) {
-      if ((TAG[tag as keyof typeof TAG] & DELIVERY_MASK) === 0) {
-        issues.push(`tag '${tag}' is not an owner or geometry tag`);
-      }
-    }
+    issues.push(...deliveryIssues(tags));
   };
   // The event's enemy: none on targetless events and droneExpire (ENEMYLESS_EVENTS), gone once
   // a kill or shatter trigger's effects run (a kill's transfers run at the kill, before it is
@@ -1728,6 +1812,46 @@ function effectIssues(
         }
       } else if (ENEMYLESS_EVENTS.has(on) || dead || on === 'contact') {
         issues.push(`thaw needs a live enemy, which '${on}' events do not give; add target {pick}`);
+      }
+      break;
+    case 'pull': {
+      // E15: to the aura's edge, or a distance from the player, finite and >= 0; the schema
+      // takes a number or 'auraEdge', but data checked without it can carry anything.
+      const to: unknown = effect.to;
+      if (to !== 'auraEdge' && !(typeof to === 'number' && Number.isFinite(to) && to >= 0)) {
+        issues.push(`to must be 'auraEdge' or a finite number >= 0 (got ${String(to)})`);
+      }
+      // It pulls the event's enemy, or the selector's, alive when it runs, as thaw needs one.
+      if (target !== undefined) {
+        if (target.pick === 'player') {
+          issues.push("pull needs an enemy, which target.pick 'player' does not give");
+        }
+      } else if (ENEMYLESS_EVENTS.has(on) || dead || on === 'contact') {
+        issues.push(`pull needs a live enemy, which '${on}' events do not give; add target {pick}`);
+      }
+      break;
+    }
+    case 'spendShards': {
+      // E17: a finite share in (0, 1] of the run's shards. It needs no enemy, so, as comboStack,
+      // every event of TRIGGER_EVENTS takes it, bare or with a selector where the event takes
+      // one (waveStart takes none).
+      issues.push(...spendShardsIssues(effect));
+      // With liveTarget (lead ruling G5) it is paid only while the event's enemy, or the
+      // selector's, lives, so it takes exactly a coinHit's contexts; true or left out, as seat.
+      const live: unknown = effect.liveTarget;
+      if (live !== undefined && live !== true) {
+        issues.push(`liveTarget must be true or left out (got ${String(live)})`);
+      } else if (live === true && target === undefined && ENEMYLESS_EVENTS.has(on)) {
+        issues.push(`spendShards liveTarget needs a target on '${on}' events; add target {pick}`);
+      }
+      break;
+    }
+    case 'interest':
+      // E17: rateStep >= 0, rateMax in (0, 1], on a waveCleared trigger of interest effects
+      // alone (triggerIssues), which runs at the clear (runsAtClear).
+      issues.push(...interestIssues(effect));
+      if (on !== 'waveCleared') {
+        issues.push(`interest runs only on 'waveCleared' events (got '${on}')`);
       }
       break;
   }

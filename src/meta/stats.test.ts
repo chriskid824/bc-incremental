@@ -321,9 +321,8 @@ describe('computeStatBlock', () => {
     expect(() => block([scoped])).toThrow(/Tags/);
   });
 
-  it("appends E10b's barrageSplit: last of 64, base 0, an unscoped chance that flat adds to", () => {
-    expect(STAT_IDS).toHaveLength(64);
-    expect(STAT_IDS.slice(-2)).toEqual(['barragePierce', 'barrageSplit']);
+  it("appends E10b's barrageSplit: the 64th, base 0, an unscoped chance that flat adds to", () => {
+    expect(STAT_IDS.slice(62, 64)).toEqual(['barragePierce', 'barrageSplit']);
     expect(SCOPED_STATS).toHaveLength(18);
     expect(BASE_STATS.barrageSplit).toBe(0);
     expect(isScopedStat('barrageSplit')).toBe(false);
@@ -354,6 +353,321 @@ describe('computeStatBlock', () => {
     expect(ModifierSchema.safeParse(scoped).success).toBe(false);
     const flat = { stat: 'barrageSplit', kind: 'flat', value: 0.1 };
     expect(ModifierSchema.safeParse(flat).success).toBe(true);
+  });
+
+  it("appends E14's comboCap: the 65th, base 20, an unscoped count that flat adds to", () => {
+    expect(STAT_IDS.slice(63, 65)).toEqual(['barrageSplit', 'comboCap']);
+    expect(SCOPED_STATS).toHaveLength(18);
+    expect(BASE_STATS.comboCap).toBe(20);
+    expect(isScopedStat('comboCap')).toBe(false);
+    expect(block([]).values.comboCap).toBe(20);
+    // 動能's 層數上限 ranks: flat stacks on the base 20, which compileBuild folds into the cap.
+    const stats = block([
+      { stat: 'comboCap', kind: 'flat', value: 2 },
+      { stat: 'comboCap', kind: 'flat', value: 3 },
+    ]);
+    expect(stats.values.comboCap).toBe(25);
+    expect(stats.scoped).toEqual([]);
+    expect(compileBuild(stats, []).flags.comboCap).toBe(25);
+    // Plants comboCap's tags, notTags or scope taken: refused by computeStatBlock, and at load
+    // by the modifier schema, on their fields, as barrageSplit's are.
+    const bad = [
+      { stat: 'comboCap', kind: 'flat', value: 2, tags: ['hit'] },
+      { stat: 'comboCap', kind: 'flat', value: 2, notTags: ['crit'] },
+      { stat: 'comboCap', kind: 'flat', value: 2, scope: 'outer.combo' },
+    ] as const satisfies readonly Modifier[];
+    for (const mod of bad) {
+      expect(() => block([mod])).toThrow(
+        'Tags, scopes, conditions and scalings are only allowed on scoped stats, not flat ' +
+          `damage: ${JSON.stringify(mod)}`,
+      );
+    }
+    expect(
+      bad.map((mod) => ModifierSchema.safeParse(mod).error?.issues.map((i) => i.message)),
+    ).toEqual([
+      ['tags are only allowed on scoped stats, and not on flat damage'],
+      ['notTags are only allowed on scoped stats, and not on flat damage'],
+      ['scope is only allowed on scoped stats, and not on flat damage'],
+    ]);
+    expect(ModifierSchema.safeParse({ stat: 'comboCap', kind: 'flat', value: 2 }).success).toBe(
+      true,
+    );
+    // And a module's addModifier, which takes scoped stats alone.
+    expect(() =>
+      compileBuild(block([]), [], undefined, [
+        (b) => {
+          b.addModifier({ stat: 'comboCap', kind: 'flat', value: 2, tags: ['hit'] });
+        },
+      ]),
+    ).toThrow('is not a scoped stat; use scaleStat or offsetStat');
+  });
+
+  it("appends E15's orbitSpeed: the 66th, base 1, an unscoped multiplier that increased adds to", () => {
+    expect(STAT_IDS.slice(64, 66)).toEqual(['comboCap', 'orbitSpeed']);
+    expect(SCOPED_STATS).toHaveLength(18);
+    expect(BASE_STATS.orbitSpeed).toBe(1);
+    expect(isScopedStat('orbitSpeed')).toBe(false);
+    expect(block([]).values.orbitSpeed).toBe(1);
+    // 環繞's 轉速 ranks: increased on the base 1, which compileBuild folds into every orbit's
+    // revPerSec (src/sim/emitters/orbit.test.ts pins the fold and its clamp).
+    const stats = block([
+      { stat: 'orbitSpeed', kind: 'increased', value: 0.15 },
+      { stat: 'orbitSpeed', kind: 'increased', value: 0.3 },
+    ]);
+    expect(stats.values.orbitSpeed).toBeCloseTo(1.45, 12);
+    expect(stats.scoped).toEqual([]);
+    // Plants orbitSpeed's tags, notTags or scope taken: refused by computeStatBlock, and at load
+    // by the modifier schema, on their fields, as comboCap's are.
+    const bad = [
+      { stat: 'orbitSpeed', kind: 'increased', value: 0.15, tags: ['orbit'] },
+      { stat: 'orbitSpeed', kind: 'increased', value: 0.15, notTags: ['aura'] },
+      { stat: 'orbitSpeed', kind: 'increased', value: 0.15, scope: 'outer.aura' },
+    ] as const satisfies readonly Modifier[];
+    for (const mod of bad) {
+      expect(() => block([mod])).toThrow(
+        'Tags, scopes, conditions and scalings are only allowed on scoped stats, not flat ' +
+          `damage: ${JSON.stringify(mod)}`,
+      );
+    }
+    expect(
+      bad.map((mod) => ModifierSchema.safeParse(mod).error?.issues.map((i) => i.message)),
+    ).toEqual([
+      ['tags are only allowed on scoped stats, and not on flat damage'],
+      ['notTags are only allowed on scoped stats, and not on flat damage'],
+      ['scope is only allowed on scoped stats, and not on flat damage'],
+    ]);
+    expect(
+      ModifierSchema.safeParse({ stat: 'orbitSpeed', kind: 'increased', value: 0.15 }).success,
+    ).toBe(true);
+    // And a module's addModifier, which takes scoped stats alone.
+    expect(() =>
+      compileBuild(block([]), [], undefined, [
+        (b) => {
+          b.addModifier({ stat: 'orbitSpeed', kind: 'increased', value: 0.15, tags: ['orbit'] });
+        },
+      ]),
+    ).toThrow('is not a scoped stat; use scaleStat or offsetStat');
+  });
+
+  it("appends E16's thornsArea: the 67th, base 1, an unscoped multiplier that increased adds to", () => {
+    expect(STAT_IDS.slice(65, 67)).toEqual(['orbitSpeed', 'thornsArea']);
+    expect(SCOPED_STATS).toHaveLength(18);
+    expect(BASE_STATS.thornsArea).toBe(1);
+    expect(isScopedStat('thornsArea')).toBe(false);
+    expect(block([]).values.thornsArea).toBe(1);
+    // 尖刺's 荊棘範圍 ranks: increased on the base 1, which compileBuild reads into
+    // BuildFlags.thornsFactor (src/sim/build/thornsArea.test.ts pins what it reaches).
+    const stats = block([
+      { stat: 'thornsArea', kind: 'increased', value: 0.15 },
+      { stat: 'thornsArea', kind: 'increased', value: 0.15 },
+    ]);
+    expect(stats.values.thornsArea).toBeCloseTo(1.3, 12);
+    expect(stats.scoped).toEqual([]);
+    // Plants thornsArea's tags, notTags or scope taken: refused by computeStatBlock, and at load
+    // by the modifier schema, on their fields, as orbitSpeed's are.
+    const bad = [
+      { stat: 'thornsArea', kind: 'increased', value: 0.15, tags: ['thorns'] },
+      { stat: 'thornsArea', kind: 'increased', value: 0.15, notTags: ['strike'] },
+      { stat: 'thornsArea', kind: 'increased', value: 0.15, scope: 'outer.thorns' },
+    ] as const satisfies readonly Modifier[];
+    for (const mod of bad) {
+      expect(() => block([mod])).toThrow(
+        'Tags, scopes, conditions and scalings are only allowed on scoped stats, not flat ' +
+          `damage: ${JSON.stringify(mod)}`,
+      );
+    }
+    expect(
+      bad.map((mod) => ModifierSchema.safeParse(mod).error?.issues.map((i) => i.message)),
+    ).toEqual([
+      ['tags are only allowed on scoped stats, and not on flat damage'],
+      ['notTags are only allowed on scoped stats, and not on flat damage'],
+      ['scope is only allowed on scoped stats, and not on flat damage'],
+    ]);
+    expect(
+      ModifierSchema.safeParse({ stat: 'thornsArea', kind: 'increased', value: 0.15 }).success,
+    ).toBe(true);
+    // And a module's addModifier, which takes scoped stats alone.
+    expect(() =>
+      compileBuild(block([]), [], undefined, [
+        (b) => {
+          b.addModifier({ stat: 'thornsArea', kind: 'increased', value: 0.3, tags: ['thorns'] });
+        },
+      ]),
+    ).toThrow('is not a scoped stat; use scaleStat or offsetStat');
+  });
+
+  it("appends E17's walletWeight: the 68th, base 1, an unscoped weight that flat adds to", () => {
+    expect(STAT_IDS.slice(66, 68)).toEqual(['thornsArea', 'walletWeight']);
+    expect(SCOPED_STATS).toHaveLength(18);
+    expect(BASE_STATS.walletWeight).toBe(1);
+    expect(isScopedStat('walletWeight')).toBe(false);
+    expect(block([]).values.walletWeight).toBe(1);
+    // ◆金庫's 「錢包碎片算 1.5 倍」: flat 0.5 on the base 1, which the run reads once
+    // (weighWallet, src/sim/systems/walletWeight.test.ts pins the read).
+    const stats = block([{ stat: 'walletWeight', kind: 'flat', value: 0.5 }]);
+    expect(stats.values.walletWeight).toBe(1.5);
+    expect(stats.scoped).toEqual([]);
+    expect(compileBuild(stats, []).values.walletWeight).toBe(1.5);
+    // Plants walletWeight's tags, notTags or scope taken: refused by computeStatBlock, and at
+    // load by the modifier schema, on their fields, as orbitSpeed's are.
+    const bad = [
+      { stat: 'walletWeight', kind: 'flat', value: 0.5, tags: ['hit'] },
+      { stat: 'walletWeight', kind: 'flat', value: 0.5, notTags: ['crit'] },
+      { stat: 'walletWeight', kind: 'flat', value: 0.5, scope: 'outer.greed' },
+    ] as const satisfies readonly Modifier[];
+    for (const mod of bad) {
+      expect(() => block([mod])).toThrow(
+        'Tags, scopes, conditions and scalings are only allowed on scoped stats, not flat ' +
+          `damage: ${JSON.stringify(mod)}`,
+      );
+    }
+    expect(
+      bad.map((mod) => ModifierSchema.safeParse(mod).error?.issues.map((i) => i.message)),
+    ).toEqual([
+      ['tags are only allowed on scoped stats, and not on flat damage'],
+      ['notTags are only allowed on scoped stats, and not on flat damage'],
+      ['scope is only allowed on scoped stats, and not on flat damage'],
+    ]);
+    expect(
+      ModifierSchema.safeParse({ stat: 'walletWeight', kind: 'flat', value: 0.5 }).success,
+    ).toBe(true);
+    // And a module's addModifier, which takes scoped stats alone.
+    expect(() =>
+      compileBuild(block([]), [], undefined, [
+        (b) => {
+          b.addModifier({ stat: 'walletWeight', kind: 'flat', value: 0.5, scope: 'outer.greed' });
+        },
+      ]),
+    ).toThrow('is not a scoped stat; use scaleStat or offsetStat');
+  });
+
+  it("appends E17's interestRate and bonusWaveInterest: the 69th and 70th, bases 0 and 1, unscoped, flat adds to them", () => {
+    expect(STAT_IDS.slice(68, 70)).toEqual(['interestRate', 'bonusWaveInterest']);
+    expect(SCOPED_STATS).toHaveLength(18);
+    expect(BASE_STATS.interestRate).toBe(0);
+    expect(BASE_STATS.bonusWaveInterest).toBe(1);
+    expect(isScopedStat('interestRate')).toBe(false);
+    expect(isScopedStat('bonusWaveInterest')).toBe(false);
+    expect(block([]).values.interestRate).toBe(0);
+    expect(block([]).values.bonusWaveInterest).toBe(1);
+    // 利率 1% and ◆獎勵波's 「×3」: flat 0.01 on 0 and flat 2 on 1, which the payout reads from the
+    // compile's values (src/sim/effects/interest.test.ts pins the read).
+    const stats = block([
+      { stat: 'interestRate', kind: 'flat', value: 0.01 },
+      { stat: 'bonusWaveInterest', kind: 'flat', value: 2 },
+    ]);
+    expect(stats.values.interestRate).toBe(0.01);
+    expect(stats.values.bonusWaveInterest).toBe(3);
+    expect(stats.scoped).toEqual([]);
+    expect(compileBuild(stats, []).values.interestRate).toBe(0.01);
+    expect(compileBuild(stats, []).values.bonusWaveInterest).toBe(3);
+    // Plants either stat's tags, notTags, scope, conditions or scaling taken: refused by
+    // computeStatBlock (and so at compile, which takes its block), and at load by the modifier
+    // schema, on their fields, as walletWeight's are.
+    for (const stat of ['interestRate', 'bonusWaveInterest'] as const) {
+      const bad = [
+        { stat, kind: 'flat', value: 0.5, tags: ['hit'] },
+        { stat, kind: 'flat', value: 0.5, notTags: ['crit'] },
+        { stat, kind: 'flat', value: 0.5, scope: 'outer.greed' },
+        { stat, kind: 'flat', value: 0.5, when: [{ targetKind: 'boss' }] },
+        { stat, kind: 'flat', value: 0.5, scaling: { per: 'shardsHeld', curve: 'log10' } },
+      ] as const satisfies readonly Modifier[];
+      for (const mod of bad) {
+        expect(() => block([mod])).toThrow(
+          'Tags, scopes, conditions and scalings are only allowed on scoped stats, not flat ' +
+            `damage: ${JSON.stringify(mod)}`,
+        );
+      }
+      expect(
+        bad.map((mod) => ModifierSchema.safeParse(mod).error?.issues.map((i) => i.message)),
+      ).toEqual([
+        ['tags are only allowed on scoped stats, and not on flat damage'],
+        ['notTags are only allowed on scoped stats, and not on flat damage'],
+        ['scope is only allowed on scoped stats, and not on flat damage'],
+        ['conditions are only allowed on scoped stats, and not on flat damage'],
+        ['scaling is only allowed on scoped stats, and not on flat damage'],
+      ]);
+      expect(ModifierSchema.safeParse({ stat, kind: 'flat', value: 0.5 }).success).toBe(true);
+      // And a module's addModifier, which takes scoped stats alone.
+      const added = { stat, kind: 'flat', value: 0.5, scope: 'outer.greed' } as const;
+      expect(() =>
+        compileBuild(block([]), [], undefined, [
+          (b) => {
+            b.addModifier(added);
+          },
+        ]),
+      ).toThrow(
+        `addModifier: ${JSON.stringify(added)} is not a scoped stat; use scaleStat or offsetStat`,
+      );
+    }
+  });
+
+  it("appends E17's shardExponent: last of 71, base 1, an unscoped factor that more multiplies", () => {
+    expect(STAT_IDS).toHaveLength(71);
+    expect(STAT_IDS.slice(-2)).toEqual(['bonusWaveInterest', 'shardExponent']);
+    expect(SCOPED_STATS).toHaveLength(18);
+    expect(BASE_STATS.shardExponent).toBe(1);
+    expect(isScopedStat('shardExponent')).toBe(false);
+    expect(block([]).values.shardExponent).toBe(1);
+    // ★守財奴's 「持有碎片加成的指數 ×1.5」: more 0.5 on the base 1, which compileBuild reads once
+    // (src/sim/build/shardExponent.test.ts pins what it reaches).
+    const stats = block([{ stat: 'shardExponent', kind: 'more', value: 0.5 }]);
+    expect(stats.values.shardExponent).toBe(1.5);
+    expect(stats.scoped).toEqual([]);
+    expect(compileBuild(stats, []).values.shardExponent).toBe(1.5);
+    // Plants the factor read from StatBlock.base, BASE_STATS's 1 in a block meta builds: 錢包's
+    // 0.06 compiles to 0.09 beside ★守財奴's more.
+    const held: Modifier = {
+      stat: 'damage',
+      kind: 'more',
+      value: 1,
+      scaling: { per: 'shardsHeld', curve: 'powFactor', exponent: 0.06 },
+    };
+    const miser = block([held, { stat: 'shardExponent', kind: 'more', value: 0.5 }]);
+    expect(miser.base.shardExponent).toBe(1);
+    expect(compileBuild(miser, []).mods.map((mod) => mod.scale?.exponent)).toEqual([0.09]);
+    expect(compileBuild(block([held]), []).mods.map((mod) => mod.scale?.exponent)).toEqual([0.06]);
+    // Plants shardExponent's tags, notTags, scope, conditions or scaling taken: refused by
+    // computeStatBlock, at load by the modifier schema on their fields, and by compileBuild,
+    // whose rows take scoped stats alone.
+    const bad = [
+      { stat: 'shardExponent', kind: 'more', value: 0.5, tags: ['hit'] },
+      { stat: 'shardExponent', kind: 'more', value: 0.5, notTags: ['crit'] },
+      { stat: 'shardExponent', kind: 'more', value: 0.5, scope: 'outer.greed' },
+      { stat: 'shardExponent', kind: 'more', value: 0.5, when: [{ targetKind: 'boss' }] },
+      { stat: 'shardExponent', kind: 'more', value: 0.5, scaling: { per: 'shardsHeld' } },
+    ] as const satisfies readonly Modifier[];
+    for (const mod of bad) {
+      expect(() => block([mod])).toThrow(
+        'Tags, scopes, conditions and scalings are only allowed on scoped stats, not flat ' +
+          `damage: ${JSON.stringify(mod)}`,
+      );
+      expect(() => compileBuild({ ...block([]), scoped: [mod] }, [])).toThrow(
+        `Not a scoped stat: ${JSON.stringify(mod)}`,
+      );
+    }
+    expect(
+      bad.map((mod) => ModifierSchema.safeParse(mod).error?.issues.map((i) => i.message)),
+    ).toEqual([
+      ['tags are only allowed on scoped stats, and not on flat damage'],
+      ['notTags are only allowed on scoped stats, and not on flat damage'],
+      ['scope is only allowed on scoped stats, and not on flat damage'],
+      ['conditions are only allowed on scoped stats, and not on flat damage'],
+      ['scaling is only allowed on scoped stats, and not on flat damage'],
+    ]);
+    expect(
+      ModifierSchema.safeParse({ stat: 'shardExponent', kind: 'more', value: 0.5 }).success,
+    ).toBe(true);
+    // And a module's addModifier, which takes scoped stats alone, with a scaling as without.
+    for (const mod of [bad[0], bad[4]]) {
+      expect(() =>
+        compileBuild(block([]), [], undefined, [
+          (b) => {
+            b.addModifier(mod);
+          },
+        ]),
+      ).toThrow('is not a scoped stat; use scaleStat or offsetStat');
+    }
   });
 
   it('passes the triggers and conversions through', () => {

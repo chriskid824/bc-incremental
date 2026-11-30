@@ -26,7 +26,10 @@ import {
   chainBoltBoltsIssues,
   COEF_FIELDS,
   DETONATE_AILMENTS,
+  interestIssues,
   PROJECTILES_COUNT_MAX,
+  runsAtClear,
+  spendShardsIssues,
   TRANSFER_EFFECTS,
   TRIGGER_EVENTS,
   WIRED_EVENTS,
@@ -107,7 +110,9 @@ export interface CompiledTrigger {
   readonly signatureOnly: boolean;
   /**
    * A kill or diedWithAilment trigger whose effects all transfer ailments (TRANSFER_EFFECTS): it
-   * runs at the kill, while the victim still holds them, rather than from the queue.
+   * runs at the kill, while the victim still holds them, rather than from the queue. So does a
+   * waveCleared trigger of interest effects alone (runsAtClear, E17), at the clear
+   * (fireWaveCleared, dispatch.ts).
    */
   readonly inline: boolean;
   /** Calibration coefficient, applied at compile to the chance and COEF_FIELDS; 1 for data. */
@@ -191,8 +196,8 @@ export interface CompiledEffect {
   /** Its trigger's selector picks 'player': the effect centers on the player, with no target. */
   readonly atPlayer: boolean;
   /**
-   * It acts on its target alone (applyAilment, addFrost and detonate without a radius, and
-   * thaw): on a center event with a list, a trigger without a selector queues it once per alive
+   * It acts on its target alone (applyAilment, addFrost and detonate without a radius, thaw and
+   * pull): on a center event with a list, a trigger without a selector queues it once per alive
    * enemy of the list (fireOne in dispatch.ts).
    */
   readonly fanout: boolean;
@@ -207,8 +212,10 @@ export interface CompiledEffect {
 /**
  * Compiles a trigger at `index` whose effects start at `effectStart` in CompiledBuild.effects;
  * an inZone condition numbers its source in `sources`. Throws on an event the simulation does
- * not raise yet. A chainJump trigger fires at CHAIN_JUMP_CHANCE × coef, CHAIN_JUMP_EVENT_CAP
- * times an attack at most.
+ * not raise yet, and on an interest effect anywhere but a waveCleared trigger of interest effects
+ * alone (E17, runsAtClear), which a rule module's addTrigger is not validated against. A
+ * chainJump trigger fires at CHAIN_JUMP_CHANCE × coef, CHAIN_JUMP_EVENT_CAP times an attack at
+ * most.
  */
 export function compileTrigger(
   index: number,
@@ -228,6 +235,13 @@ export function compileTrigger(
   const named = (spec.when ?? []).filter((condition) => 'ailment' in condition).length;
   if (ailmentEvent && named !== 1) {
     throw new Error(`A trigger on '${spec.on}' needs exactly one ailment condition`);
+  }
+  const clear = runsAtClear(spec);
+  if (!clear && spec.do.some((effect) => effect.kind === 'interest')) {
+    throw new Error(
+      `A trigger on '${spec.on}' with an interest effect: interest runs only on a waveCleared ` +
+        'trigger of interest effects alone',
+    );
   }
   const chainJump = spec.on === 'chainJump';
   if (chainJump && (spec.when ?? []).some((condition) => 'chance' in condition)) {
@@ -258,7 +272,7 @@ export function compileTrigger(
     effectStart,
     effectEnd: effectStart + spec.do.length,
     signatureOnly,
-    inline: kill && spec.do.every((effect) => TRANSFER_EFFECTS.has(effect.kind)),
+    inline: (kill && spec.do.every((effect) => TRANSFER_EFFECTS.has(effect.kind))) || clear,
     coef,
     periodTicks:
       spec.on === 'periodic' ? Math.max(1, Math.round((spec.every as number) * TICK_RATE)) : 0,
@@ -341,22 +355,33 @@ const spreads = (spec: CompiledEffectSpec): boolean =>
   spec.kind === 'spreadAilment' || (spec.kind === 'applyAilment' && spec.spread === true);
 
 /**
+ * The effect's tags hold thorns (E16): ◆尖刺新星's nova, the thorns fusion payload's nova, any
+ * effect node data or a module tags so, whose radius the thorns factor reaches.
+ */
+const thorny = (spec: CompiledEffectSpec): boolean =>
+  'tags' in spec && spec.tags !== undefined && spec.tags.includes('thorns');
+
+/**
  * `fx` with its radius × its factor: the build's area factor (BuildFlags.areaFactor; docs/v3 C4
- * design D29), × its spread factor (BuildFlags.spreadFactor, E3) when the effect spreads, one
- * product for its radiusSq and a spreadAilment's spread, from its spec's radius. compileBuild
+ * design D29), × its spread factor (BuildFlags.spreadFactor, E3) when the effect spreads, × its
+ * thorns factor (BuildFlags.thornsFactor, E16; lead ruling 21 of B4) when its tags hold thorns,
+ * one product for its radiusSq and a spreadAilment's spread, from its spec's radius. compileBuild
  * sizes every compiled effect this way once, after the modules have run, so the executors read
- * the sized radii as they are; groundZone's radiusSq, which nothing reads, follows too, while its
- * executor sizes the spec's radius for its zone (sizeOf). `fx` itself at factor 1, or without a
+ * the sized radii as they are; groundZone's radiusSq, which nothing reads, follows too, and its
+ * executor sizes its zone's radius the same way, as an explode's and a nova's burst event
+ * (sizedRadius, src/sim/effects/execute.ts). `fx` itself at factor 1, or without a
  * radius: the shatter's, sized as it is compiled (shatterEffect).
  */
 export function sizedEffect(
   fx: CompiledEffect,
   areaFactor: number,
   spreadFactor: number,
+  thornsFactor: number,
 ): CompiledEffect {
   const spec = fx.spec;
   if (!('radius' in spec) || spec.radius === undefined) return fx;
-  const factor = spreads(spec) ? areaFactor * spreadFactor : areaFactor;
+  const area = spreads(spec) ? areaFactor * spreadFactor : areaFactor;
+  const factor = thorny(spec) ? area * thornsFactor : area;
   if (factor === 1) return fx;
   const radius = spec.radius * factor;
   const spread = fx.spread === null ? null : { ...fx.spread, radius, radiusSq: radius ** 2 };
@@ -483,8 +508,27 @@ export function compileEffect(
       fanout = scaled.radius === undefined;
       break;
     case 'thaw':
+    case 'pull':
       fanout = true;
       break;
+    case 'spendShards': {
+      // Data was validated at load; a rule module's effects were not, and a fraction above 1
+      // would take the run's shards below 0 (E17, as chainBolt's bolts, lead ruling R8).
+      const issues = spendShardsIssues(scaled);
+      if (issues.length > 0) {
+        throw new Error(`A spendShards effect ${JSON.stringify(spec)}: ${issues.join('; ')}`);
+      }
+      break;
+    }
+    case 'interest': {
+      // So too an interest effect's rateStep and rateMax (E17): a step below 0 would take the
+      // rate, and so a payout, below 0, and a cap above 1 would pay more than its base.
+      const issues = interestIssues(scaled);
+      if (issues.length > 0) {
+        throw new Error(`An interest effect ${JSON.stringify(spec)}: ${issues.join('; ')}`);
+      }
+      break;
+    }
     default:
       break;
   }

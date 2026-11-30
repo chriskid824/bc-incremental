@@ -74,15 +74,46 @@
  * A thaw (E6) ends the freeze of its live target, a normal enemy frozen now, and starts its frost
  * immunity there (thawEnemy, src/sim/ailments/frost.ts); it raises no event.
  *
+ * A push moves every enemy within its radius of its center `distance` further out; a pull (E15,
+ * ◆引力) moves its live target alone, if no boss, in to R from the player along its own
+ * direction: R the aura's reach for 'auraEdge' (auraReach, src/sim/build/size.ts: the
+ * auraRadius stat as the build sizes it, where an aura's pulse reaches), else `to` as it is,
+ * or a few ulps below R where player + u × R would round outside R's squared test (landing).
+ * Both set the enemy's dist and position, and rebuild the grid mid-phase once they moved one,
+ * so the effects after them this tick query the new positions. A pull draws nothing and raises
+ * no event; the enemy AI reads the new dist on the next tick (src/sim/systems/enemyAi.ts).
+ *
  * A spreadAilment moves its live target's burn, poison or bleed (血河, E9: spreadBleed, with
  * `behind` only to the enemies farther from the player than the target) to the enemies within
  * its spread; it deals no damage and raises no ailmentApplied.
+ *
+ * A spendShards (E17, ◆撒幣 and ◆買斷, lead ruling 27) takes SimState.shards × fraction off the run's
+ * shards into SimState.shardsSpent, in Num and unrounded; the wallet is not the run's and is never
+ * spent. It needs no target, draws nothing and raises no event. Without liveTarget it is paid on
+ * every firing, whatever the effects after it find; with it (lead ruling G5), only while the
+ * entry's target is alive when it runs (liveTarget): the test a coinHit or an execute after it in
+ * its `do` makes, so the spend goes with the coin's hit or the execute's kill (a boss passed over),
+ * unless the tick's effect budget (EFFECTS_PER_TICK) defers that effect to a later tick, in which
+ * its target may die first. The hits of the effects after it in its `do` (a coinHit's) read the
+ * shardsHeld the tick's globals step wrote before this phase (src/sim/systems/globals.ts), so the
+ * spend shows in shardsHeld from the next tick's step on.
+ *
+ * An interest effect (E17, 利息 and ◆獎勵波, gd:501) never runs from the queue: its waveCleared
+ * trigger runs it at the clear, through the inline entry, whose value is the cleared wave's
+ * number (fireWaveCleared, dispatch.ts). It pays base × rate into SimState.interestShards, in Num
+ * and unrounded, and counts the payout in SimState.interestPayouts; rate = min(rateMax,
+ * interestRate + n × rateStep), n the payouts before it, base the run's shards plus, under ◆複利
+ * (BuildFlags.interestHeld), the pool, and on a wave that is a multiple of BONUS_WAVE_EVERY the
+ * rate × the bonusWaveInterest stat. A stat not above 0 (NaN included) counts as 0, so no payout
+ * is negative. It needs no target, never touches SimState.shards, draws nothing and raises no
+ * event.
  */
 
 import type { Num } from '../../core/num';
-import { add, gt, mul, num, toNumber, ZERO } from '../../core/num';
+import { add, gt, mul, num, sub, toNumber, ZERO } from '../../core/num';
 import type { SignatureId } from '../../data/rules';
 import type { AppliedAilment, ChainBoltSpec } from '../../data/triggers';
+import { BONUS_WAVE_EVERY, INTEREST_RATE_MAX, INTEREST_RATE_STEP } from '../../data/triggers';
 import {
   ailmentDps,
   applyBleed,
@@ -96,7 +127,7 @@ import {
 import { addFrost, thawEnemy } from '../ailments/frost';
 import { consumeAilment, remainingOf } from '../ailments/remaining';
 import { addShock } from '../ailments/shock';
-import { sizeOf } from '../build/size';
+import { auraReach, sizeOf } from '../build/size';
 import { REPEAT_CHARGE_CAP, SMALL_PROJECTILE_TICKS } from '../caps';
 import { beginAttack, endAttack } from '../combat/chain';
 import { applyHitDamage, hitWithPayload } from '../combat/hit';
@@ -143,6 +174,22 @@ const liveTarget = (entry: Readonly<EffectEntry>): Enemy | null =>
 const angleValued = (ctx: RunContext, origin: number): boolean => {
   const on = ctx.build.triggers[origin]?.on;
   return on === EVENT.chainJump || on === EVENT.droneImpact;
+};
+
+/**
+ * `spec`'s radius as compileBuild sized its radiusSq (sizedEffect): r × (areaFactor ×
+ * thornsFactor) when its tags hold thorns (E16), sizeOf(r) otherwise. An explode's, a nova's and
+ * a groundZone's, none of which spreads. At thornsFactor 1 the two are the same number, so the
+ * tags are read only when it is not 1: a build at the stat's base pays one compare.
+ */
+const sizedRadius = (
+  ctx: RunContext,
+  spec: { readonly radius: number; readonly tags?: readonly string[] },
+): number => {
+  const flags = ctx.build.flags;
+  return flags.thornsFactor !== 1 && spec.tags?.includes('thorns') === true
+    ? spec.radius * (flags.areaFactor * flags.thornsFactor)
+    : sizeOf(ctx.build, spec.radius);
 };
 
 /** Writes the alive enemies within the effect's radius of (x, y) to ctx.effectTargets. */
@@ -574,7 +621,7 @@ const EFFECTS: { readonly [K in CompiledEffectKind]: Executor<K> } = {
       kind: 'explode',
       x,
       y,
-      radius: sizeOf(ctx.build, spec.radius),
+      radius: sizedRadius(ctx, spec),
     });
     hitArea(ctx, fx, entry, x, y, max, nearest);
   },
@@ -583,7 +630,7 @@ const EFFECTS: { readonly [K in CompiledEffectKind]: Executor<K> } = {
     const player = ctx.player;
     const x = atEvent ? centerX(ctx, fx, entry) : player.x;
     const y = atEvent ? centerY(ctx, fx, entry) : player.y;
-    ctx.events.push({ type: 'burst', kind: 'nova', x, y, radius: sizeOf(ctx.build, spec.radius) });
+    ctx.events.push({ type: 'burst', kind: 'nova', x, y, radius: sizedRadius(ctx, spec) });
     hitArea(ctx, fx, entry, x, y, Infinity, false);
   },
   push(ctx, spec, fx, entry) {
@@ -644,7 +691,7 @@ const EFFECTS: { readonly [K in CompiledEffectKind]: Executor<K> } = {
       false,
       centerX(ctx, fx, entry),
       centerY(ctx, fx, entry),
-      sizeOf(ctx.build, spec.radius),
+      sizedRadius(ctx, spec),
       Math.max(1, Math.round(spec.durationSec * PULSES_PER_SECOND)),
       ctx.effectPayloads[entry.effect] as Payload,
       spec.damagePctPerSec / PULSES_PER_SECOND,
@@ -941,7 +988,78 @@ const EFFECTS: { readonly [K in CompiledEffectKind]: Executor<K> } = {
     const target = liveTarget(entry);
     if (target !== null) thawEnemy(ctx, target);
   },
+  // The live target, if no boss, to dist min(dist, R): one already within R stays, and the grid
+  // is rebuilt only when it moved.
+  pull(ctx, spec, _fx, entry) {
+    const target = liveTarget(entry);
+    if (target === null || target.boss) return;
+    const to = spec.to;
+    const r = to === 'auraEdge' ? auraReach(ctx.build) : to;
+    if (!(target.dist > r)) return;
+    const player = ctx.player;
+    const d = landing(player.x, player.y, target.ux, target.uy, r);
+    target.dist = d;
+    target.x = player.x + target.ux * d;
+    target.y = player.y + target.uy * d;
+    rebuildGrid(ctx);
+  },
+  // shards × fraction off the run's shards, into shardsSpent. compileEffect holds the fraction
+  // to (0, 1], so the product is at most the shards and what is left never goes below 0. With
+  // liveTarget (lead ruling G5), only while the entry's target lives: the test a coinHit or an
+  // execute after it makes (an execute not on a boss), though the tick's effect budget may defer
+  // that effect to a later tick, in which its target may die first.
+  spendShards(ctx, spec, _fx, entry) {
+    if (spec.liveTarget === true && liveTarget(entry) === null) return;
+    const state = ctx.state;
+    const spent = mul(state.shards, spec.fraction);
+    state.shards = sub(state.shards, spent);
+    state.shardsSpent = add(state.shardsSpent, spent);
+  },
+  // base × rate into the interest pool, the rate rising after each payout (lead ruling G2):
+  // compileEffect holds rateStep to >= 0 and rateMax to (0, 1], and a stat not above 0 counts
+  // as 0, so nothing paid is negative. entry.value is the cleared wave's number.
+  interest(ctx, spec, _fx, entry) {
+    const state = ctx.state;
+    const values = ctx.build.values;
+    const start = values.interestRate > 0 ? values.interestRate : 0;
+    const step = spec.rateStep ?? INTEREST_RATE_STEP;
+    const rate = Math.min(spec.rateMax ?? INTEREST_RATE_MAX, start + state.interestPayouts * step);
+    const base = ctx.build.flags.interestHeld
+      ? add(state.shards, state.interestShards)
+      : state.shards;
+    let paid: Num;
+    if (entry.value % BONUS_WAVE_EVERY === 0) {
+      const bonus = values.bonusWaveInterest > 0 ? values.bonusWaveInterest : 0;
+      paid = mul(base, rate * bonus);
+    } else {
+      paid = mul(base, rate);
+    }
+    state.interestShards = add(state.interestShards, paid);
+    state.interestPayouts++;
+  },
 };
+
+/**
+ * Where a pull to `r` lands an enemy along (ux, uy) from the player at (px, py): r itself, or
+ * the first of r − εr, r − 2εr, r − 4εr, … whose position passes the inclusive squared test
+ * that the grid's within(), an aura's pulse and inAura apply (dx² + dy² <= r²). The position
+ * player + u × r alone rounds an ulp outside that test on about 44% of bearings. Movement
+ * rebuilds the position from dist the same way each tick, so an enemy that stands where it
+ * lands stays inside. Any r of 0.5 or more lands within a dozen tries; 64 bounds the loop.
+ */
+function landing(px: number, py: number, ux: number, uy: number, r: number): number {
+  const rSq = r * r;
+  let d = r;
+  let step = r * Number.EPSILON;
+  for (let i = 0; i < 64; i++) {
+    const dx = px + ux * d - px;
+    const dy = py + uy * d - py;
+    if (dx * dx + dy * dy <= rSq) return d;
+    d = r - step;
+    step *= 2;
+  }
+  return 0;
+}
 
 type AnyExecutor = (
   ctx: RunContext,

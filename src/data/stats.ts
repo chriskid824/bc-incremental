@@ -219,6 +219,69 @@ export const STAT_IDS = [
    * DEFAULT_SPLIT_COUNT (3) × countMult children.
    */
   'barrageSplit',
+  /**
+   * 連擊層數上限 (the combo outer's 動能 ranks and the 連擊 fusion payload's r2, docs/v3/
+   * game-design-v3.md §4.5 「上限 20」): the most combo stacks a run keeps. Read once a compile,
+   * before any rule module runs, into BuildFlags.comboCap as max(1, floor(comboCap))
+   * (src/sim/build/compile.ts), so a module's own cap (★無盡連擊's Infinity) wins; 滿層
+   * (BuildFlags.comboFull) is that cap unless a module sets it, and DEFAULT_COMBO_CAP under a
+   * cap that is not finite. Its base is DEFAULT_COMBO_CAP; flat ranks add stacks.
+   */
+  'comboCap',
+  /**
+   * 環繞球轉速 (the aura outer's 環繞 ranks, docs/v3/game-design-v3.md §4.8 「球數、轉速」): the
+   * multiplier on how fast every orbit grant's ring turns, e.g. 1.5 = 150%. Read once a compile
+   * into each orbit emitter's OrbitSpec.revPerSec as ORBIT_DEFAULTS.revPerSec × orbitSpeed, at
+   * most ORBIT_MAX_REV_PER_SEC and at least 0 (src/sim/build/compile.ts orbitRevPerSec); the
+   * orbs' cooldown on an enemy stays theirs (cooldownSec).
+   */
+  'orbitSpeed',
+  /**
+   * 荊棘範圍 (the thorns outer's 尖刺 ranks, docs/v3/game-design-v3.md §4.9; lead ruling 21 of
+   * B4): the multiplier on every thorns-tagged radius and reach, e.g. 1.3 = 130%. Read once a
+   * compile, after the rule modules, into BuildFlags.thornsFactor (the stat when it is above 0,
+   * else 0), which multiplies the radius of every effect whose tags hold thorns (◆尖刺新星's nova,
+   * the thorns fusion payload's nova) beside the area factor, and a thorns-tagged strike's
+   * selector range (a reach) and radius (src/sim/build/compile.ts, src/sim/emitters/strike.ts).
+   * The contact thorns have no radius and take nothing from it.
+   */
+  'thornsArea',
+  /**
+   * 錢包碎片權重 (the greed outer's ◆金庫, docs/v3/game-design-v3.md §4.12 「錢包碎片算 1.5 倍」):
+   * the weight of the wallet's shards in shardsHeld, e.g. 1.5 = the wallet counts 150%. Read
+   * once a run, where the simulation hoists the wallet (src/sim/simulation.ts), as walletShards
+   * × walletWeight when above 0, else 0 (weighWallet, src/sim/systems/globals.ts); at 1 the
+   * wallet passes as it is. Only shardsHeld sees it: RunConfig.walletShards, the settlement and
+   * the wallet itself stay unweighted, and the run's own shards (SimState.shards) count once.
+   */
+  'walletWeight',
+  /**
+   * 利率 (the greed outer's 利息 ranks, docs/v3/game-design-v3.md §4.12 「每波結束拿本局碎片的一部分
+   * 當利息」): the rate of an interest effect's first payout, e.g. 0.01 = 1% of the run's shards,
+   * from which each payout's rate rises by the effect's rateStep up to its rateMax (InterestSpec,
+   * src/data/triggers.ts). Read from the compiled build's values at each payout, as it is when
+   * above 0, else 0 (NaN included). Its base is 0, so only a flat modifier raises it.
+   */
+  'interestRate',
+  /**
+   * 獎勵波利息倍率 (the greed outer's ◆獎勵波, gd:501 「每 10 波的利息 ×3」; lead ruling 24 of B4): the
+   * multiplier on an interest payout of a wave whose number is a multiple of BONUS_WAVE_EVERY (10,
+   * 20, 30 …), e.g. 3 = ×3; the other waves' payouts never read it. Read from the compiled build's
+   * values at such a payout, as it is when above 0, else 0 (NaN included). Its base is 1.
+   */
+  'bonusWaveInterest',
+  /**
+   * 持有碎片指數倍率 (the greed outer's ★守財奴, docs/v3/game-design-v3.md §4.12 「持有碎片加成的指數
+   * ×1.5」): the factor on the exponent of every shardsHeld scaling on the pow and powFactor
+   * curves (錢包's, 存款's and a greed fusion payload's × (held shards)^exponent alike, lead
+   * ruling 25a), e.g. 1.5 = ×1.5. Read once a compile, before any rule module runs, as comboCap is,
+   * so a module's offsetStat or scaleStat does not reach it: each such scaling compiles with
+   * exponent × shardExponent when the stat is finite and above 0, else × 1 (heldExponent,
+   * src/sim/build/eval.ts); at 1 with the spec's own exponent, no product. Other variables, the
+   * linear and log10 curves and a scaling's cap take nothing from it, and nothing reads it once the
+   * build is compiled.
+   */
+  'shardExponent',
 ] as const;
 
 export type StatId = (typeof STAT_IDS)[number];
@@ -290,6 +353,14 @@ export const BASE_STATS: Readonly<Record<StatId, number>> = {
   summonDuration: 1,
   barragePierce: 0,
   barrageSplit: 0,
+  // DEFAULT_COMBO_CAP (src/sim/build/compile.ts), which src/sim/systems/combo.test.ts pins equal.
+  comboCap: 20,
+  orbitSpeed: 1,
+  thornsArea: 1,
+  walletWeight: 1,
+  interestRate: 0,
+  bonusWaveInterest: 1,
+  shardExponent: 1,
 };
 
 /**

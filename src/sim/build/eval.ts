@@ -38,6 +38,7 @@ import {
 import type { Enemy, RunContext } from '../systems/context';
 import { DASHING, STOPPED } from '../systems/enemyRecord';
 import type { CompiledMod, ModTable } from './modTable';
+import { auraReachSq } from './size';
 import type { SourceTable } from './sources';
 
 /** Values per row, and the position of damage in a row (as in modTable.ts). */
@@ -77,8 +78,10 @@ export interface EvalInput {
   /** The run's combo stacks as they are now; 0 at a run's start and outside a run. */
   comboStacks: number;
   /**
-   * The shards held at this tick's globals step, the wallet's and the run's; 0 outside a run and
-   * in a run whose build reads no shardsHeld (BuildFlags.shardsHeld).
+   * The shards held at this tick's globals step: the wallet weighed by walletWeight
+   * (weighWallet, src/sim/systems/globals.ts) plus the run's shards less what was spent, and
+   * under ◆複利 (BuildFlags.interestHeld) plus the run's interest pool; 0 outside a run and in a
+   * run whose build reads no shardsHeld (BuildFlags.shardsHeld).
    */
   shardsHeld: number;
   /**
@@ -221,12 +224,31 @@ export interface CompiledScaling {
   readonly cap: number;
 }
 
-export function compileScaling(spec: ScalingSpec): CompiledScaling {
+/**
+ * The factor ★守財奴's shardExponent stat puts on a shardsHeld scaling's exponent (「持有碎片加成的
+ * 指數 ×1.5」, gd:503; E17, lead ruling G2): the stat when it is finite and above 0, else 1, since
+ * an exponent of 0 would turn the held-shard bonus off, which no node asks for.
+ */
+export const heldExponent = (value: number): number =>
+  Number.isFinite(value) && value > 0 ? value : 1;
+
+/**
+ * `spec` compiled; with `shardExponent` (heldExponent of the build's stat, compileBuild), a
+ * shardsHeld scaling on the pow or powFactor curve takes exponent × shardExponent, and at 1 the
+ * spec's own exponent with no product. Other variables, the linear and log10 curves and the cap
+ * are the spec's whatever the factor.
+ */
+export function compileScaling(spec: ScalingSpec, shardExponent = 1): CompiledScaling {
+  const curve = CURVE_CODE[spec.curve ?? 'linear'];
+  const exponent = spec.exponent ?? 1;
   return {
     read: SCALING_READERS[spec.per],
     every: spec.every ?? 0,
-    curve: CURVE_CODE[spec.curve ?? 'linear'],
-    exponent: spec.exponent ?? 1,
+    curve,
+    exponent:
+      shardExponent !== 1 && spec.per === 'shardsHeld' && (curve === POW || curve === POW_FACTOR)
+        ? exponent * shardExponent
+        : exponent,
     cap: spec.curve === 'powFactor' ? (spec.cap ?? Infinity) - 1 : (spec.cap ?? Infinity),
   };
 }
@@ -272,6 +294,20 @@ const TARGET_FROST_AT_LEAST = 8;
  * highestHp, EvalInput.highestHpId. Never met outside a run.
  */
 const TARGET_IS = 9;
+/**
+ * The run's combo stacks (ctx.sys.combo.stacks) are at least `a`, or, with `a` COMBO_FULL, at
+ * least BuildFlags.comboFull (滿層): comboAtLeast (E14). It reads no target, so it holds on
+ * events without one, and never outside a run.
+ */
+const COMBO_AT_LEAST = 10;
+/** comboAtLeast 'full''s operand: below every count compileCondition takes, which starts at 1. */
+const COMBO_FULL = -1;
+/**
+ * The target's centre is within the aura's reach of the player (auraReachSq, inclusive, the
+ * pulse's own test) in a run with an aura emitter (BuildFlags.hasAura): inAura (E15, lead
+ * ruling W2). Never met outside a run.
+ */
+const IN_AURA = 11;
 
 /** The EnemyV3.state bit of each targetState (src/sim/systems/enemyRecord.ts). */
 const STATE_BITS: Readonly<Record<TargetState, number>> = { dashing: DASHING, stopped: STOPPED };
@@ -280,10 +316,12 @@ const STATE_BITS: Readonly<Record<TargetState, number>> = { dashing: DASHING, st
  * A condition compiled for checking: a code and two operands. Target conditions read the
  * target (held ailment ordinal; TARGET_KINDS ordinal; hp fraction; stack ailment ordinal and
  * stacks, or for 'max' that ordinal alone; zone source index; state bit; chill fraction;
- * TARGET_IS_PICKS ordinal); hitIs, victimHas and killedBy read the event's flags.
+ * TARGET_IS_PICKS ordinal; none for inAura, which reads the run's aura); hitIs, victimHas and
+ * killedBy read the event's flags; comboAtLeast reads the run's stacks against `a`, its count or
+ * COMBO_FULL.
  */
 export interface CompiledCondition {
-  readonly code: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  readonly code: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
   readonly a: number;
   readonly b: number;
 }
@@ -300,6 +338,9 @@ const flagsCondition = (all: number, none = 0): CompiledCondition => ({
  * (src/sim/effects/types.ts), not conditions here; they throw. The ailment condition reads the
  * applied ailment from the flags of ailmentApplied events, and whether the target holds it on
  * ailmentTick events. inZone numbers its source in `sources`, and throws without them.
+ * comboAtLeast is a trigger's condition alone: it throws without `on` (a modifier's), and on a
+ * count that is not a whole number of at least 1, as data validation does. inAura throws unless
+ * it is true, as data validation does: a module's addModifier or addTrigger passes none.
  */
 export function compileCondition(
   condition: Condition,
@@ -335,6 +376,22 @@ export function compileCondition(
   }
   if ('targetIs' in condition) {
     return { code: TARGET_IS, a: TARGET_IS_PICKS.indexOf(condition.targetIs), b: 0 };
+  }
+  if ('inAura' in condition) {
+    const value: unknown = condition.inAura;
+    if (value !== true) throw new Error(`inAura: ${String(value)} must be true`);
+    return { code: IN_AURA, a: 0, b: 0 };
+  }
+  if ('comboAtLeast' in condition) {
+    const stacks = condition.comboAtLeast;
+    if (on === undefined) {
+      throw new Error(`comboAtLeast is a trigger's condition, not a modifier's (got ${stacks})`);
+    }
+    if (stacks === 'full') return { code: COMBO_AT_LEAST, a: COMBO_FULL, b: 0 };
+    if (!(Number.isInteger(stacks) && stacks >= 1)) {
+      throw new Error(`comboAtLeast: ${stacks} must be a whole number >= 1 or 'full'`);
+    }
+    return { code: COMBO_AT_LEAST, a: stacks, b: 0 };
   }
   if ('ailment' in condition) {
     if (on === 'ailmentApplied') {
@@ -378,9 +435,24 @@ export const readsTargetIs = (conditions: readonly CompiledCondition[] | null): 
   conditions !== null && conditions.some((c) => c.code === TARGET_IS);
 
 /**
+ * Some condition of `conditions` is a comboAtLeast (COMBO_AT_LEAST): a run of a build with one
+ * counts the combo stacks (BuildFlags.combo, lead ruling Z3).
+ */
+export const readsCombo = (conditions: readonly CompiledCondition[]): boolean =>
+  conditions.some((c) => c.code === COMBO_AT_LEAST);
+
+/** comboAtLeast's operand `a` holds in run `ctx`: its stacks against `a` or 滿層. */
+const comboMet = (a: number, ctx: RunContext | null): boolean =>
+  ctx !== null &&
+  ctx.sys.combo.stacks >= (a === COMBO_FULL ? (ctx.build.flags.comboFull as number) : a);
+
+/**
  * Every condition holds for an event or instance on `target` (null: none, and then no target
  * condition holds) at tick `now`, carrying `flags`, in run `ctx` (null: none, and then no
- * stacksAtLeast 'max' or targetIs holds).
+ * stacksAtLeast 'max', targetIs, inAura or comboAtLeast holds). The flags' conditions and
+ * comboAtLeast need no target; comboAtLeast's case in the switch serves the events that have
+ * one, so a build without it reads nothing new on them. inAura is a target condition: the
+ * target-null branch refuses it as any other.
  */
 export function conditionsMet(
   conditions: readonly CompiledCondition[],
@@ -395,7 +467,10 @@ export function conditionsMet(
       if ((flags & c.a) !== c.a || (flags & c.b) !== 0) return false;
       continue;
     }
-    if (target === null) return false;
+    if (target === null) {
+      if (c.code !== COMBO_AT_LEAST || !comboMet(c.a, ctx)) return false;
+      continue;
+    }
     switch (c.code) {
       case TARGET_HAS:
         if (!(heldReader[c.a] as HeldReader)(target, now, ctx)) return false;
@@ -430,6 +505,17 @@ export function conditionsMet(
         // highestHp, TARGET_IS_PICKS' only pick: the globals step's id, never 0 for an enemy.
         if (ctx === null || target.id !== ctx.evalInput.highestHpId) return false;
         break;
+      case COMBO_AT_LEAST:
+        if (!comboMet(c.a, ctx)) return false;
+        break;
+      case IN_AURA: {
+        // The pulse's reach and test (the grid's within(): the centre's offset from the player).
+        if (ctx === null || !ctx.build.flags.hasAura) return false;
+        const dx = target.x - ctx.player.x;
+        const dy = target.y - ctx.player.y;
+        if (dx * dx + dy * dy > auraReachSq(ctx.build)) return false;
+        break;
+      }
     }
   }
   return true;

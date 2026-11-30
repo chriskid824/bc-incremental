@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import en from '../i18n/en.json';
 import zhTW from '../i18n/zh-TW.json';
-import { mentions, modifierNumbers, quotedNumbers, triggerNumbers } from './ruleNumbers';
+import {
+  effectNumbers,
+  mentions,
+  modifierNumbers,
+  quotedNumbers,
+  triggerNumbers,
+} from './ruleNumbers';
 import { isBehaviourModifier } from './stats';
 import { TALENTS } from './talents';
 import { flat, inc, more } from './templates';
@@ -93,6 +99,87 @@ describe('rule descriptions', () => {
     // The spread's strength; the hit cost is a plain modifier, shown as its own line.
     expect(nodeNumbers(pandemic)).toEqual([['40%']]);
     expect(pandemic.modifiers.filter(isBehaviourModifier)).toEqual([]);
+  });
+
+  it('reads a comboAtLeast count as a number to quote, and its full as a word (E14)', () => {
+    // ◆爆發 at a count of 15, then at 滿層: a hand description quotes 15 as it quotes 5.
+    const burst = {
+      on: 'nthAttack',
+      every: 5,
+      do: [{ kind: 'repeatAttack', count: 1, damagePct: 1 }],
+    } as const;
+    expect(triggerNumbers({ ...burst, when: [{ comboAtLeast: 15 }] })).toEqual([
+      ['5'],
+      ['15'],
+      ['1'],
+      ['100%'],
+    ]);
+    expect(triggerNumbers({ ...burst, when: [{ comboAtLeast: 'full' }] })).toEqual([
+      ['5'],
+      ['1'],
+      ['100%'],
+    ]);
+  });
+
+  it('reads ◆引力’s period as a number to quote, and a pull’s reach as words (E15)', () => {
+    // A hand description of 引力 quotes the 4 s; the aura's edge and a pull's distance are
+    // words, as push's distance and radius are ("nearby").
+    const gravity = {
+      on: 'periodic',
+      every: 4,
+      target: { pick: 'outermost', excludeBoss: true },
+      do: [{ kind: 'pull', to: 'auraEdge' }],
+    } as const;
+    expect(triggerNumbers(gravity)).toEqual([['4']]);
+    expect(triggerNumbers({ ...gravity, do: [{ kind: 'pull', to: 120 }] })).toEqual([['4']]);
+    expect(triggerNumbers({ on: 'hit', do: [{ kind: 'pull', to: 0 }] })).toEqual([]);
+  });
+
+  it('reads ◆撒幣’s and ◆買斷’s spends as a share of a percent to quote, unrounded, liveTarget adding none (E17, G5)', () => {
+    // A hand description quotes the 0.1% and 0.2%, which percent's whole number would read 0%;
+    // liveTarget (lead ruling G5) is a word, not a number.
+    const scatter = {
+      on: 'nthAttack',
+      every: 10,
+      do: [
+        { kind: 'spendShards', fraction: 0.001, liveTarget: true },
+        { kind: 'coinHit', multiplier: 10, ignoreShield: true, ignoreArmour: true },
+      ],
+    } as const;
+    const buyout = {
+      on: 'hit',
+      when: [{ targetHpBelow: 0.15 }, { targetKind: 'normal' }],
+      do: [{ kind: 'spendShards', fraction: 0.002, liveTarget: true }, { kind: 'execute' }],
+    } as const;
+    expect([triggerNumbers(scatter), triggerNumbers(buyout)]).toEqual([
+      [['10'], ['0.1%'], ['×10', '1000%']],
+      [['15%'], ['0.2%']],
+    ]);
+    expect(
+      [0.001, 0.002, 0.0015, 0.07, 0.3, 1].map((fraction) =>
+        effectNumbers({ kind: 'spendShards', fraction }),
+      ),
+    ).toEqual([[['0.1%']], [['0.2%']], [['0.15%']], [['7%']], [['30%']], [['100%']]]);
+  });
+
+  it('reads 利息’s rate step in percentage points and its cap as a percentage, each at its default when left out (E17)', () => {
+    // A hand description quotes the 0.5 (or 0.5%) and the 10% the generated line writes; the
+    // start rate is the interestRate stat's own line.
+    expect([
+      effectNumbers({ kind: 'interest' }),
+      effectNumbers({ kind: 'interest', rateStep: 0.0025, rateMax: 0.15 }),
+      effectNumbers({ kind: 'interest', rateStep: 0.01, rateMax: 1 }),
+      effectNumbers({ kind: 'interest', rateStep: 0 }),
+    ]).toEqual([
+      [['0.5', '0.5%'], ['10%']],
+      [['0.25', '0.25%'], ['15%']],
+      [['1', '1%'], ['100%']],
+      [['0', '0%'], ['10%']],
+    ]);
+    expect(triggerNumbers({ on: 'waveCleared', do: [{ kind: 'interest' }] })).toEqual([
+      ['0.5', '0.5%'],
+      ['10%'],
+    ]);
   });
 
   it('reads the numbers of triggers', () => {

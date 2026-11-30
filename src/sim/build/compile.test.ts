@@ -104,10 +104,12 @@ describe('compileBuild', () => {
       areaFactor: 1,
       spawnsDrones: false,
       highestHp: false,
+      hasAura: false,
       poisonSlowStacks: 0,
       poisonSlowPer: 0,
       poisonSlowMax: 0,
       spreadFactor: 1,
+      thornsFactor: 1,
       summonEliteFirst: false,
       droneCountMult: 1,
       dronesStay: false,
@@ -120,6 +122,7 @@ describe('compileBuild', () => {
       frozenNoSplit: false,
       frostGainShocked: 0,
       frostGainBoss: 0,
+      interestHeld: false,
       barrage: {
         countMult: 1,
         bounce: 0,
@@ -130,6 +133,7 @@ describe('compileBuild', () => {
         focus: null,
         rain: null,
       },
+      goldRing: null,
     });
     expect(build.signature).toEqual({
       forceCritEvery: 0,
@@ -147,6 +151,7 @@ describe('compileBuild', () => {
       onHit: [],
       modifyDamage: [],
       onCenterEvent: [],
+      onChainEnd: [],
     });
     // Only the shatter's entry, which cannot freeze and so listens to nothing.
     expect(build.triggers).toEqual([shatterTrigger(false, 0)]);

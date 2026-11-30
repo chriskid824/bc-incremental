@@ -14,6 +14,17 @@
  * sized r × areaFactor × spreadFactor in the same sizedEffect pass, one product; a selector's
  * range that node data marks is a reach, × spreadFactor alone (src/sim/effects/select.ts
  * spreadSelector); and a rule module reads its own spread distances through spreadOf.
+ *
+ * Thorns radii (E16, 荊棘範圍; lead ruling 21 of B4) take the build's thorns factor
+ * (BuildFlags.thornsFactor: the thornsArea stat when above 0, else 0, also computed once by
+ * compileBuild): the effects whose tags hold thorns are sized r × areaFactor × thornsFactor in
+ * the same sizedEffect pass, one product (× spreadFactor too were one to spread); a thorns-tagged
+ * strike's selector range is a reach, × thornsFactor and never × areaFactor (strikeSelector),
+ * and its area radius sizeOf(r) × thornsFactor (src/sim/emitters/strike.ts). The radii read at
+ * use, a nova's and an explode's burst event and a groundZone's zone, take the same product when
+ * the effect's tags hold thorns (sizedRadius, src/sim/effects/execute.ts).
+ *
+ * 金山's gold ring (E17) is no area the build sizes: its radius stays as written (goldRingRadius).
  */
 
 import type { CompiledBuild } from './compile';
@@ -21,6 +32,39 @@ import type { CompiledBuild } from './compile';
 /** The radius `r` of an area `build` creates, as the build sizes it: r × its area factor. */
 export function sizeOf(build: Pick<CompiledBuild, 'flags'>, r: number): number {
   return r * build.flags.areaFactor;
+}
+
+/**
+ * The reach of `build`'s auras from the player: the auraRadius stat as the build sizes it
+ * (sizeOf). The pull effect's 'auraEdge' (src/sim/effects/execute.ts) reads it, and so do an
+ * aura's pulse and the inAura condition through auraReachSq; a pull lands its enemy where that
+ * squared test holds (landing), so the aura's edge is where its pulse reaches.
+ */
+export function auraReach(build: Pick<CompiledBuild, 'flags' | 'values'>): number {
+  return sizeOf(build, build.values.auraRadius);
+}
+
+/**
+ * The squared reach of `build`'s auras (auraReach). An enemy is within it when the squared
+ * distance of its centre from the player is at most this, inclusive, as the grid's within()
+ * test: what an aura's pulse hits (src/sim/emitters/aura.ts) and what the inAura condition asks
+ * (src/sim/build/eval.ts; lead rulings 19, W2) both read it, so they cannot drift apart.
+ */
+export function auraReachSq(build: Pick<CompiledBuild, 'flags' | 'values'>): number {
+  const r = auraReach(build);
+  return r * r;
+}
+
+/**
+ * The radius of `build`'s gold ring (金山, BuildFlags.goldRing; E17, lead ruling G4) around the
+ * player, as written: the grant's radius, never sized (G3), so √radiusSq, which is that radius
+ * exactly (for a double r, the square root of r × r rounded is r while the square neither
+ * overflows nor underflows); 0 without a ring. Nothing draws it yet: the render views (E19) are
+ * to carry it beside the aura's reach (auraReach), which no view carries either.
+ */
+export function goldRingRadius(build: Pick<CompiledBuild, 'flags'>): number {
+  const ring = build.flags.goldRing;
+  return ring === null ? 0 : Math.sqrt(ring.radiusSq);
 }
 
 /**
