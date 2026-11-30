@@ -47,6 +47,8 @@ function shotPool(bombs: readonly Bomb[]): ShotPoolState {
     until: new Int32Array(n),
     launched: new Int32Array(n),
     form: new Uint8Array(n),
+    round: new Int32Array(n).fill(-1),
+    payload: new Array<null>(n).fill(null),
   };
   bombs.forEach((bomb, s) => {
     state.id[s] = s + 1;
@@ -81,6 +83,11 @@ function zonePool(zones: readonly Zone[]): ZonePoolState {
     signature: new Uint8Array(n),
     record: new Uint8Array(n),
     slow: new Float64Array(n),
+    source: new Int16Array(n),
+    frost: new Float64Array(n),
+    ailment: new Int8Array(n).fill(-1),
+    scale: new Float64Array(n),
+    payload: [],
   };
   zones.forEach((zone, i) => {
     state.id[i] = zone.id;
@@ -173,7 +180,7 @@ describe('the fire zone (火地)', () => {
     expect(zoneFade(100, 190, 190)).toBe(0);
   });
 
-  it('draws three glows a signature zone and one an effect zone, none once it has ended', () => {
+  it('draws three glows a signature zone and none an effect zone (the zone layer’s), none once it has ended', () => {
     const { magma } = setup();
     const [, , glows] = magma.groundViews as ParticleContainer[];
     const zones = zonePool([
@@ -181,9 +188,9 @@ describe('the fire zone (火地)', () => {
       { id: 2, radius: 80, created: 100, expiresAt: 220, signature: false },
     ]);
     magma.update(NO_SHOTS, 0, zones, 2, 140, 1, 16);
-    expect(sprites(glows as ParticleContainer)).toBe(4);
+    expect(sprites(glows as ParticleContainer)).toBe(3);
     magma.update(NO_SHOTS, 0, zones, 2, 200, 1, 16);
-    expect(sprites(glows as ParticleContainer)).toBe(1);
+    expect(sprites(glows as ParticleContainer)).toBe(0);
   });
 
   it('flares on a pulse that hit something', () => {

@@ -494,10 +494,10 @@ C4 設計 §4.0 的規則不變，C5 加了這幾列（C5 設計 §4.0）。效�
 
 #### 4.6.6 畫面
 
-`src/render/drones.ts`、`src/render/poolShots.ts`，只在 `?hive` 原型的蜂巢構造體（`RendererOptions.construct`）下建立，只讀狀態與事件：
+`src/render/drones.ts`、`src/render/poolShots.ts`，只讀狀態與事件。`DroneLayer` 在蜂巢（`?hive` 原型的蜂巢構造體 `RendererOptions.construct`，或蜂巢角色的局）與其他角色有召喚物的局建立；`PoolShotLayer` 另外在每個 v3 角色的局建立（V2，見下）：
 
 - `DroneLayer`：無人機是同一張烘焙風箏貼圖的 sprite，在最後兩個 tick 的位置之間插值，機頭朝移動方向；每架最近 5 個 tick 的尾跡畫成一個 `ParticleContainer` 的漸淡線段；被衝刺的敵人身上有蜂巢綠的角括號。砲台是砲座上的方形底座加一根砲管：`TurretTracks` 依 ID 記每根砲管的角度與後座，開火時對準 `turretFire` 瞄準的敵人、之後跟著牠轉。
-- `PoolShotLayer`：投射物池的追蹤子彈（砲台的，也有效果的）畫成發光的小彈頭加尾跡。池不記上一個位置，所以 `ShotTrails` 依子彈 ID 自己記，陣列依 `PROJECTILE_CAP` 一次配置好；模擬不為了畫面寫速度。
+- `PoolShotLayer`：投射物池的追蹤子彈（砲台的，也有效果的）畫成發光的小彈頭加尾跡。池不記上一個位置，所以 `ShotTrails` 依子彈 ID 自己記，陣列依 `PROJECTILE_CAP` 一次配置好；模擬不為了畫面寫速度。蜂巢與召喚物的局照舊是蜂巢綠；其他角色的局（V2）依子彈的元素或來源的外觀上色（`src/render/effectLooks.ts`，例如熔核的餘燼彈），讀 §4.7.3 的 `ShotPoolState.payload`。
 - 撞擊在 `src/render/rings.ts` 有自己的環樣式與上限，滿了換掉最舊的撞擊環，不會擠掉衝擊波或瘟疫的火環。
 - 圖層：無人機與砲台在角色之上、投射物之下；池子彈在投射物之上、連鎖閃電之下。
 - 體型（E4）：每架無人機的風箏照它那一列的 `DroneViewState.size` 以中心縮放（1 就是原樣），尾跡寬度不變；風箏的縮放是 `ParticleContainer` 的靜態屬性（`vertex: false`），任何一隻的體型變了才重傳。臨時列仍是 `SPIRIT_SCALE`。模擬從不讀 `size`。
@@ -646,6 +646,7 @@ v3 引擎 C4 步驟（`docs/v3/implementation-plan-v3.md` §2.2、§2.4、§2.6�
 - 池子彈的擊中不是攻擊（沒有序號、連鎖與 `PRIMARY`），只有三個例外：熔岩彈落地、冰錐扇一輪的主要命中（`ShotPool.roundTaken`）、招牌砲台子彈的抵達（§4.6.3）。
 - 效果的小投射物（`projectiles`）的 `owner` 與 `round` 是 −1，不加 `Enemy.inbound`，所以 M1 分散目標的選法不受影響；追蹤的目標死了就改找最近的敵人，沒有就消失。
 - **發射 tick**（V1，給 B1 畫熔岩彈）：`ShotPoolState.launched` 是每一發在 `spawnShot` 寫下的 `ctx.now`（直線、追蹤、拋物都寫，一發一次 store），`compactShots` 的 `moveSlot` 跟著其他槽陣列一起搬。拋物子彈在 `until` 落地，所以 tick t 的飛行進度是 (t − `launched`) ÷ (`until` − `launched`)：發射那個 tick 是 0、落地那個 tick 是 1；`src/render/simViews.ts` 的 `lobProgress(shots, s, now)` 算它（夾在 0 到 1，`now` 可以是 `SimState.tick − 1 + alpha` 這種兩個 tick 之間的值，`until ≤ launched` 讀 1）。模擬不讀它，只給畫面用。
+- **畫面讀的輪與酬載**（V2，給每個角色的特效依資料上色）：`ShotPoolState` 多了兩個唯讀成員，就是池自己的陣列、型別以外什麼都沒改：`round`（依槽；冰錐扇一輪的序號從 1 起，其他子彈 −1，副彈會分裂的那發是 `SPLIT_ROUND` −2）與 `payload`（依槽，型別是只露出 `tags` 與 `source` 的 `PayloadView`，畫面拿不到亂數流；子彈結束後到壓縮前是 null）。`src/render/simViews.ts` 的 `shotTagsAt`、`shotSourceAt` 讀它們（null 讀成沒有標籤、來源 −1）。唯一為畫面寫的值是 `form`：`fireRound` 在冰柱那一輪與稜鏡的單發冰錐寫 `FAN_FORM_SINGLE`（`src/sim/emitters/fan.ts`），畫面把它畫大一倍；模擬只在拋物子彈落地（`lob.ts` 的 `land`）讀 `form`，所以 `form` 要配 `motion` 讀：1 對拋物子彈是 `LOB_VOLCANO`、對直線冰錐是 `FAN_FORM_SINGLE`。一發一次 store，每個 tick 不多做事；指紋、24 個 golden 與 GOLDEN-C4 只雜湊事件與結果，viewParity 的 build 沒有冰錐扇，所以都不變。
 
 #### 4.7.4 熔岩彈、冰錐扇、三相雷
 
@@ -686,6 +687,7 @@ v3 引擎 C4 步驟（`docs/v3/implementation-plan-v3.md` §2.2、§2.4、§2.6�
   - **GOLDEN-C4**：`zoneCap`（M1 的齊射，每秒 6 次、2 發、一跳連鎖、frostOnHit 0.5，加上中心的兩個觸發：每次凍結放一個半徑 60、2 秒、只有冰冷每秒 0.2 的區域，`maxLive` 4；每 0.25 秒在最密集處放一個半徑 200、5 秒、每秒 60% 傷害與冰冷 0.4 的區域，快到填滿中心的 16；fixture 的第 12 波起）。它的覆蓋（每個 seed 的凍結數、兩種區域的生成數、各自的擠掉都只擠掉自己那一種、峰值 4 與 16 與第一次到上限的 tick、全場 64 從沒到，以及每個 tick 中心的 `perSource` 只算大區域、`perEffect` 只算小區域）由同一檔的一個測試釘住。
 - **記錄**：一個區域的參數從建立到結束都留在它的記錄（`ZonePool.record`、`free`），結束時只搬依 ID 排列的槽。沒有任何擊中會新增或結束區域（擊殺與凍結只排佇列），所以脈衝進行中槽不會移動。
 - **畫面讀減速**（V1，給 B1 依資料畫霜火地，不必看角色有沒有冰核心）：`ZonePoolState` 多了兩個唯讀成員，就是池自己的陣列、不另外複製：`record`（依槽，槽 s 的區域的記錄）與 `slow`（依記錄，不是依槽；0 是沒有減速）。槽 s 的減速是 `slow[record[s]]`，`src/render/simViews.ts` 的 `zoneSlowAt(zones, s)` 讀它；較舊的區域結束或被擠掉、槽往前搬時，記錄跟著區域走，所以讀到的一直是那個區域自己的減速。一局每個 tick 不多做任何事。
+- **畫面讀區域的外觀**（V2，給每個角色的局畫凍土、暴風雪、焦痕、毒雲、灼熱地帶）：`ZonePoolState` 再多五個唯讀成員，都是池自己的陣列、和 `slow` 一樣依記錄：`source`（記功的來源，`SimState.sources` 的索引）、`frost`（每次脈衝加的冰冷，0 是沒有）、`ailment`（施加的異常狀態，`APPLIED_AILMENTS` 的序號，−1 是沒有）、`scale`（擊中的倍率，0 是只有狀態、不擊中）與 `payload`（`PayloadView`）。`addZone` 每次拿到一筆記錄（包括剛被擠掉而空出來的）都整組重寫，所以活著的區域讀不到舊區域的值；`simViews.ts` 的 `zoneSourceAt`、`zoneFrostAt`、`zoneAilmentAt`、`zoneScaleAt`、`zoneTagsAt` 讀它們。只是型別，模擬產生的 JavaScript 一模一樣。
 - **每次脈衝**：`grid.within` 寫進 `zones.targets`，每隻活著的敵人依 ID 先吃區域的擊中（每秒傷害比例 ÷ 4 不為 0 時），再套區域自己的狀態（異常狀態層數、冰冷、減速），最後是 `inZone` 標記（只有某個 `inZone` 條件指名的來源才寫）。減速與標記維持 16 tick，所以待在區域裡的敵人一直帶著；有區域減速時移動不走快速路徑（`sys.zones.slowApplied`）。只有狀態的區域（`damagePctPerSec` 0）沒有擊中，也不擲骰。
 - **擊中**（`hitPulse`）照 `hitWithPayload` 的順序擲骰並施加異常狀態（Hoshi 的 Q4 (B)）：暴擊 → 點燃 → 中毒、流血、感電的擲骰 → 傷害 → 燃燒 → 其他異常狀態 → frostOnHit；效果區域在 `effects` stream，火地在 `combat`。和一般命中不同的三點：
   - 不發 `hit` 事件：擊中加進脈衝的統計（`ctx.sys.pulse`，`PulseAcc`），打到東西的脈衝發一個 `pulse` 事件（`kind: 'zone'`）。施加的異常狀態照樣發它們的事件與觸發。
@@ -1003,18 +1005,23 @@ function createPlatform(setup: PlatformSetup): Platform;       // import.meta.en
 | 圖層 | 內容 | 上限 |
 | --- | --- | --- |
 | 背景 | 格線、地面光、暗角，快取成一張貼圖 | — |
+| 區域地面（V2） | 效果區域的地面（`src/render/zones.ts`，每個 v3 角色的局）：凍土的霜地、暴風雪（會擊中、半徑 ≥ `STORM_RADIUS` 的冰區域）的霧與風帶、焦痕的火地、毒雲、灼熱地帶的減速圈，加上會擊中的區域每次脈衝的波；熔核的局跳過招牌區域（火地由 `MagmaLayer` 畫）。光暈一般混色（只染地面，暴風雪落在最密的地方、和焦痕毒雲疊在一起時各自保持顏色，不會加成一片白）；邊框、刻線與脈衝波是一個每格重畫的 `Graphics`（add），短刻線用平頭（裁定 L1）；只套狀態的區域（凍土、毒雲）不發波，每次脈衝時邊框亮一下 | 光暈 sprite 80 區域 × 8；閃光環 32 |
 | 燃燒光暈（add） | 每隻燃燒中的敵人一個深橘色光暈，隨層數放大 | 跟著燃燒中的敵人數 |
 | 敵人火焰（add） | 燃燒中的敵人冒出的火舌、瘟疫餘燼落地的火團，畫在怪群**下面** | 火舌 520、火團光暈 110；全場每秒最多 650 個新火舌，超過時每隻敵人按比例少噴 |
 | 線段（V1） | 每個線段發射器上次判定的線：雷網的（感電的敵人之間）用連鎖閃電的青色，無人機或召喚物之間的（雷射柵欄、雷網蜂）用較冷的藍（`COLORS.droneLink`），只在畫無人機的 renderer（`?hive`）畫；只在 build 有線段發射器時建立 | 不設上限：只畫 `count` 以內的線，壓力場景最多約 250 條（全部感電時約 465 條） |
 | 敵人 | 每隻一個 `EnemyView`：船身是一個 `Graphics`，暗色底＋半透明填色＋實心外框，用 tint 上色；v3 的種類與詞綴另有部件（§10.6）；菁英與 Boss 在小怪下面 | 每種敵人一個物件池 |
 | 環（add） | 擊殺衝擊波、瘟疫火環；v3 另有元素護盾破裂的白環、洋蔥外殼碎裂的環 | 衝擊波 40（外殼碎裂可以換掉最舊的）；完整火環 3，再多只畫外圈（10） |
+| 區域上空（V2，add） | 暴風雪的雪花與霜地的閃光，蓋在怪群上面 | 640 |
 | 角色、護盾弧、投射物、射手的子彈（add） | 護盾弧與子彈只在 v3 資料建立（§10.6） | — |
+| 直線子彈（V2，add） | 投射物池的直線子彈（`src/render/straightShots.ts`，每個 v3 角色的局）：霜晶的冰錐（冰柱與稜鏡的單發畫大一倍、加光暈）、副彈的琥珀色小彈、其他效果的小彈依元素或來源上色；畫在投射物之上、池的追蹤子彈之下 | 512 發 × 4 sprite |
 | 連鎖閃電（add） | 鋸齒狀青色閃電，白色核心，每 42 ms 重抖一次，壽命 180 ms | 80 條，滿了換掉最舊的 |
-| 特效粒子（add） | 擊殺碎片、火花、閃光、瘟疫擴散的火焰與餘燼；v3 另有擊中被擋下（`hitBlocked`）的灰色火花 | 碎片 420、火花 360、閃光 110、火焰 520、餘燼 64 |
+| 特效粒子（add） | 擊殺碎片、火花、閃光、瘟疫擴散的火焰與餘燼；v3 另有擊中被擋下（`hitBlocked`）的灰色火花，與毒的泡泡（中毒的爆炸、蜂群、傳染的擴散與 V2 的毒雲） | 碎片 420、火花 360、閃光 110、火焰 520、餘燼 64、泡泡 72 |
 | 掉落碎片 | 飛向角色的碎片 | — |
 | 傷害數字 | 一般數字池在下，大暴擊池在最上層 | 見 10.2 |
 
-**線段圖層**（`src/render/segmentLines.ts`，V1）：`render()` 第一次看到有線段發射器的狀態（`SimState.segments.lines` 不是空的）時才建立 `SegmentLineLayer`，放在敵人圖層正下方、敵人火焰之上（目前沒有區域的圖層；B1 加區域時放在它下面），之後跟著 renderer 一直留著（`beginRun` 清掉線、把脈動時鐘歸 0），`Renderer.destroy()` 把它 destroy 掉（J10）；從沒畫過有線段發射器的狀態的 renderer 不會建立它，M1 頁面每一格都和之前一樣。無人機或召喚物之間的線（`'drones'`、`'summons'` 發射器）只在 renderer 畫無人機的時候畫，也就是有 `DroneLayer` 的時候（目前是 `?hive`；lead 的裁定 L2，建立圖層時給 `SegmentLineOptions.pools`），否則整個發射器跳過、不查 ID；所以回放、片段牆與沒有 `?hive` 的頁面只畫感電的線，不會在沒畫出來的無人機之間浮著線（這樣的 renderer 遇到只有無人機線的 build 照樣建立圖層，只是畫不出東西）。每一格畫每個發射器 i < `count` 的線，一個 `Graphics`、每種樣式兩道 stroke（寬而淡的光暈，加上細而亮的線芯，平頭 `cap: 'butt'`：lead 的裁定 L1，圓頭讓 Pixi 每格的三角化在約 208 條線多約 5.6 ms、約 413 條多約 10.7 ms，兩端又在敵人與無人機的中心、蓋在它們的形狀下面，平頭看起來一樣）：每一端用它的 ID 在自己的池裡找端點（兩個池都依 ID 排列，二分搜尋；ID 查找每格不配置記憶體、也不是 O(n²) 的搜尋，Pixi 照樣每格重建 `Graphics` 的路徑），端點還在就畫在它這一格的插值位置（`prev + (現在 − prev) × alpha`，和敵人、無人機圖層一樣），已經不在（死了、離開池）就畫在線存的座標，也就是判定時它站的地方；兩端都不在的線不畫，`count` 之後的舊資料不畫。一般混色、透明度適中（光暈 0.14–0.16、線芯 0.65–0.7），密的雷網不會疊成一片白；脈動只用圖層自己的畫面時間，不抽亂數。實際的每格成本（headless Chromium、軟體 GL、1920 × 1080，跑 1,200 tick 之後圖層隔格顯示與隱藏、量 `app.render()` 的中位數，兩次）：renderStress 的局（畫在 hive 的 renderer 上，中位數 208 條線）多 0.6–0.7 ms，每隻活著的敵人都感電的上限（中位數 413 條）多 0.7–0.8 ms；沒有 `?hive` 的 renderer 上的柵欄（14 條無人機線）一條都不畫，顯示與隱藏都是 0.5 ms。
+**線段圖層**（`src/render/segmentLines.ts`，V1）：`render()` 第一次看到有線段發射器的狀態（`SimState.segments.lines` 不是空的）時才建立 `SegmentLineLayer`，放在敵人圖層正下方、敵人火焰之上（V2 的區域地面在燃燒光暈之下，所以在它下面），之後跟著 renderer 一直留著（`beginRun` 清掉線、把脈動時鐘歸 0），`Renderer.destroy()` 把它 destroy 掉（J10）；從沒畫過有線段發射器的狀態的 renderer 不會建立它，M1 頁面每一格都和之前一樣。無人機或召喚物之間的線（`'drones'`、`'summons'` 發射器）只在 renderer 畫無人機的時候畫，也就是有 `DroneLayer` 的時候（目前是 `?hive`；lead 的裁定 L2，建立圖層時給 `SegmentLineOptions.pools`），否則整個發射器跳過、不查 ID；所以回放、片段牆與沒有 `?hive` 的頁面只畫感電的線，不會在沒畫出來的無人機之間浮著線（這樣的 renderer 遇到只有無人機線的 build 照樣建立圖層，只是畫不出東西）。每一格畫每個發射器 i < `count` 的線，一個 `Graphics`、每種樣式兩道 stroke（寬而淡的光暈，加上細而亮的線芯，平頭 `cap: 'butt'`：lead 的裁定 L1，圓頭讓 Pixi 每格的三角化在約 208 條線多約 5.6 ms、約 413 條多約 10.7 ms，兩端又在敵人與無人機的中心、蓋在它們的形狀下面，平頭看起來一樣）：每一端用它的 ID 在自己的池裡找端點（兩個池都依 ID 排列，二分搜尋；ID 查找每格不配置記憶體、也不是 O(n²) 的搜尋，Pixi 照樣每格重建 `Graphics` 的路徑），端點還在就畫在它這一格的插值位置（`prev + (現在 − prev) × alpha`，和敵人、無人機圖層一樣），已經不在（死了、離開池）就畫在線存的座標，也就是判定時它站的地方；兩端都不在的線不畫，`count` 之後的舊資料不畫。一般混色、透明度適中（光暈 0.14–0.16、線芯 0.65–0.7），密的雷網不會疊成一片白；脈動只用圖層自己的畫面時間，不抽亂數。實際的每格成本（headless Chromium、軟體 GL、1920 × 1080，跑 1,200 tick 之後圖層隔格顯示與隱藏、量 `app.render()` 的中位數，兩次）：renderStress 的局（畫在 hive 的 renderer 上，中位數 208 條線）多 0.6–0.7 ms，每隻活著的敵人都感電的上限（中位數 413 條）多 0.7–0.8 ms；沒有 `?hive` 的 renderer 上的柵欄（14 條無人機線）一條都不畫，顯示與隱藏都是 0.5 ms。
+
+**V2 圖層的每格成本**（審查時量的：headless Chromium、SwiftShader、1280 × 720，霜晶整個 `defaultOrder` 加彈幕、火與毒外盤的節點，第 30 波、seed 7，同時 30–37 個區域）：區域地面的邊框、刻線與波（每格重畫的 `Graphics`）JS 平均 1.0 ms、p90 1.8 ms，霜晶預設 build 約 0.3 ms；`ZoneLayer.update` p95 0.19 ms，`StraightShotLayer.update` p95 0.016 ms。SwiftShader 在 CPU 上光柵化，這些只是相對的量，GPU 的填充成本沒量到。`renderStress` 是預設工作量、沒有角色外觀，不建這些圖層（和構造體、`MagmaLayer` 一樣，§10.4）；要看 V2 圖層的畫面時間，可以開 `?replay=preview:ice&seconds=60&readout=1`（霜晶整個 `defaultOrder`，畫布和 renderStress 一樣填滿視窗）。
 
 畫布之上是 DOM 的 HUD（`src/ui`）。燃燒的敵人：火焰與光暈在下、敵人的外框與原本的顏色在上（燃燒只讓 tint 偏橘 6–20%），暗色底讓形狀在亮的特效上仍是清楚的剪影；火焰的強度在 4 層封頂（`eternalFlame` 沒有層數上限，畫面不跟著無限放大）。同一個畫面死掉的敵人越多，每一隻的白色爆心越暗、碎片越少，怪群一起死時不會變成一團白光。瘟疫火環的火舌從同一點出發會疊加，所以用半透明的橘色起頭，火環中心不會是一片白。
 

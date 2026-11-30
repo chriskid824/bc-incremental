@@ -120,7 +120,12 @@ export class ConstructCoreView implements CoreView {
     this.construct.reset();
   }
 
+  /**
+   * The construct's idle clock back at zero, posed as a new one is: an attack played before the
+   * next frame (霜晶's, from render) reads its pose.
+   */
   rewind(): void {
     this.construct.rewind();
+    this.construct.update(0);
   }
 }

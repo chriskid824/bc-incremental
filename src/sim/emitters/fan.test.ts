@@ -33,7 +33,7 @@ import {
 import type { PlacedEnemy } from '../testing';
 import { ARENA_HEIGHT, ARENA_WIDTH, NO_INPUT, TICK_RATE } from '../types';
 import type { SimEvent } from '../types';
-import { fireFanRepeat, fireRound, runFan } from './fan';
+import { FAN_FORM_SINGLE, fireFanRepeat, fireRound, runFan } from './fan';
 import { shotsInFlight } from './types';
 import type { EmitterRuntime, Payload } from './types';
 
@@ -191,7 +191,7 @@ describe('iceFan', () => {
       chains: true,
       rollsAilments: true,
       canCrit: true,
-      baseRate: 2.5,
+      baseRate: 3.75,
       spreadDeg: 30,
       pierce: 1,
       lifeTicks: 120,
@@ -223,14 +223,14 @@ describe('iceFan', () => {
     expect(keyedStat(build, rowKey(CONE_TAGS, outer), FROST)).toBe(0);
   });
 
-  it('rounds 2.5 times a second at the base attack speed, every 24 ticks, and 7.5 at 12 (D4)', () => {
+  it('rounds 3.75 times a second at the base attack speed, every 16 ticks, and 11.25 at 12 (D4)', () => {
     const ctx = fans([ahead(300)]);
     const em = fanOf(ctx);
-    expect(em.interval).toBe(24);
-    for (let tick = 0; tick < 120; tick++) runFan(ctx, em);
-    expect(em.attacks).toBe(5);
-    expect(fanOf(fans([], { values: { attackSpeed: 12 } })).interval).toBe(8);
-    expect(fanOf(fans([], { values: { attackSpeed: 6 } })).interval).toBe(TICK_RATE / 3.75);
+    expect(em.interval).toBe(16);
+    for (let tick = 0; tick < 240; tick++) runFan(ctx, em);
+    expect(em.attacks).toBe(15);
+    expect(fanOf(fans([], { values: { attackSpeed: 12 } })).interval).toBe(TICK_RATE / 11.25);
+    expect(fanOf(fans([], { values: { attackSpeed: 6 } })).interval).toBe(TICK_RATE / 5.625);
   });
 
   it('fires nothing and banks nothing while no enemy is alive', () => {
@@ -618,10 +618,14 @@ describe('冰柱 (icicle; C10, C21)', () => {
       fire(ctx);
       const slots = slotsOf(ctx, r + 1);
       const icicle = slots.every((s) => ctx.shots.payload[s] === em.alt);
-      return [slots.length, icicle];
+      // For drawing only: the icicle's cone is marked so, a fan's cones are not.
+      const forms = [...new Set(slots.map((s) => ctx.shots.form[s]))];
+      return [slots.length, icicle, forms];
     });
     expect(rounds).toEqual(
-      Array.from({ length: 12 }, (_, r) => ((r + 1) % 4 === 0 ? [1, true] : [5, false])),
+      Array.from({ length: 12 }, (_, r) =>
+        (r + 1) % 4 === 0 ? [1, true, [FAN_FORM_SINGLE]] : [5, false, [0]],
+      ),
     );
     const icicle = slotsOf(ctx, 4)[0] as number;
     expect([angleOf(ctx, icicle), ctx.shots.pierce[icicle], ctx.shots.radius[icicle]]).toEqual([
@@ -709,6 +713,8 @@ describe('稜鏡 (prism; C6)', () => {
     expect([ctx.shots.count, angleOf(ctx, 0), ctx.shots.pierce[0], fanOf(ctx).shots]).toEqual([
       1, 0, -1, 1,
     ]);
+    // For drawing only: the one cone is marked so.
+    expect(ctx.shots.form[0]).toBe(FAN_FORM_SINGLE);
     fly(ctx, 30);
     expect(hits.map((hit) => hit.id)).toEqual(LINE.map((_, j) => j + 1));
     expect(hits.map((hit) => hit.primary)).toEqual(LINE.map((_, j) => j === 0));
