@@ -35,8 +35,9 @@ describe('the renderer on a character run', () => {
       /const hive = options\.construct === 'hive' \|\| look\?\.construct === 'hive';/,
     );
     expect(source).toMatch(/\? new DroneLayer\(app\.renderer, textures\.streak\)\s*:/);
+    // Any other character's homing shots (an effect's, 熔核's 餘燼彈) in their looks (V2).
     expect(source).toMatch(
-      /this\.poolShots = hive \|\| summons \? new PoolShotLayer\(textures\) : null;/,
+      /this\.poolShots =\s*hive \|\| summons\s*\? new PoolShotLayer\(textures\)\s*: look !== null\s*\? new PoolShotLayer\(textures, this\.sourceLooks\)\s*: null;/,
     );
     expect(source).toMatch(/const summons = look !== null && !hive && look\.summons;/);
   });
@@ -68,32 +69,72 @@ describe('the renderer on a character run', () => {
       /case 'slash':\s*this\.slashes\?\.add\(event\.x1, event\.y1, event\.x2, event\.y2, event\.width\);/,
     );
     expect(source).toMatch(
-      /case 'pulse':\s*if \(event\.kind === 'zone' && event\.hits > 0\) this\.magma\?\.zonePulse\(event\.id\);/,
+      /case 'pulse':\s*if \(event\.kind === 'zone' && event\.hits > 0\) \{\s*this\.magma\?\.zonePulse\(event\.id\);\s*this\.zones\?\.zonePulse\(event\.id\);\s*\}/,
     );
     expect(source).toMatch(
       /case 'ailmentApplied':\s*if \(this\.magma !== null && event\.ailment === 'poison'\)/,
     );
     expect(source).toMatch(
-      /case 'ailmentSpread':\s*if \(event\.ailment === 'poison'\) \{\s*this\.magma\?\.poisonSpread/,
+      /case 'ailmentSpread':\s*if \(event\.ailment === 'poison'\) \{\s*if \(this\.magma !== null\) \{\s*this\.magma\.poisonSpread/,
     );
     expect(source).toMatch(/case 'waveCleared':\s*this\.magma\?\.waveCleared\(\);/);
     expect(source).toMatch(/this\.magma\?\.flushTick\(\);/);
   });
 
-  it('pops the green ring for a poison spread only, and draws 血河’s red trail (E9) for a bleed one that reached an enemy', () => {
+  it('pops the green ring for a poison spread only (熔核’s own, else one that reached an enemy), and draws 血河’s red trail (E9) for a bleed one that reached an enemy', () => {
     // Planted bugs: the poison pop drawn for every spread; a trail for a spread that reached none.
     const spread = /case 'ailmentSpread':([\s\S]*?)break;/.exec(source)?.[1] ?? '';
     expect(spread.replace(/\s+/g, ' ').trim()).toBe(
       "if (event.ailment === 'poison') { " +
-        'this.magma?.poisonSpread(event.x, event.y, event.radius, event.targets); ' +
+        'if (this.magma !== null) { ' +
+        'this.magma.poisonSpread(event.x, event.y, event.radius, event.targets); ' +
+        '} else if (this.zones !== null && event.targets > 0) { ' +
+        'this.bursts.poisonSpread(event.x, event.y, event.radius); } ' +
         "} else if (event.ailment === 'bleed' && event.targets > 0) { " +
         'this.bloodTrail(event.x, event.y, event.radius); }',
     );
-    expect(source.match(/poisonSpread\(/g)).toHaveLength(1);
+    expect(source.match(/poisonSpread\(/g)).toHaveLength(2);
     const trail = /private bloodTrail\([^)]*\): void \{([\s\S]*?)\n {2}\}/.exec(source)?.[1] ?? '';
     // Outward from the centre, `radius` long.
     expect(trail).toMatch(/x - CENTER_X/);
     expect(trail).toMatch(/\(dx \/ d\) \* radius/);
+  });
+
+  it('draws the effect zones, the straight shots and the bursts’ looks on every character run (V2)', () => {
+    expect(source).toMatch(/this\.sourceLooks = new SourceLooks\(look\?\.construct \?\? null\);/);
+    expect(source).toMatch(
+      /this\.zones =\s*look === null\s*\? null\s*: new ZoneLayer\(\s*textures,\s*this\.fx,\s*this\.flames,\s*sourceLooks,\s*\{ skipSignature: this\.magma !== null \},/,
+    );
+    expect(source).toMatch(
+      /this\.straightShots = look === null \? null : new StraightShotLayer\(textures, sourceLooks\);/,
+    );
+    // Off 熔核's run a burst waits for its first area hit to name its look, drawn at the tick's
+    // end; 熔核's are its own.
+    expect(source).toMatch(
+      /case 'burst':\s*if \(this\.magma !== null\) this\.onBurst\(event\);\s*else if \(this\.zones !== null\) \{\s*this\.pendingBursts\.queue\(event\.kind === 'nova', event\.x, event\.y, event\.radius\);/,
+    );
+    expect(source).toMatch(
+      /case 'hit':\s*this\.onHit\(event\);\s*if \(this\.pendingBursts\.size > 0 && \(event\.tags & TAG\.area\) !== 0\) \{\s*const own = this\.sourceLooks\.of\(this\.sources, event\.source\);\s*this\.pendingBursts\.name\(event\.x, event\.y, event\.tags, own\);/,
+    );
+    expect(source).toMatch(
+      /this\.magma\?\.flushTick\(\);\s*if \(this\.pendingBursts\.size > 0\) \{\s*this\.pendingBursts\.flush\(this\.drawBurst, this\.sourceLooks\.of\(this\.sources, 0\)\);/,
+    );
+    // Each frame: the sources' names, the straight shots (霜晶's pose toward each new fan round,
+    // which raises no event) and the zones.
+    const render = /\n {2}render\([^)]*\): void \{([\s\S]*?)\n {2}\}/.exec(source)?.[1] ?? '';
+    expect(render).toMatch(/this\.sources = state\.sources;/);
+    expect(render).toMatch(
+      /this\.straightShots\.update\(state\.shots, state\.shotCount, state\.tick, alpha, state\.sources\);\s*const round = this\.straightShots\.newRoundAngle;\s*if \(!Number\.isNaN\(round\)\) this\.construct\?\.attack\(round\);/,
+    );
+    expect(render).toMatch(
+      /this\.zones\?\.update\(state\.zones, state\.zoneCount, state\.tick, alpha, dt, state\.sources\);/,
+    );
+    // The zones under the crowd, their snow over it; the straight shots with the other shots.
+    const at = (layer: string): number => source.indexOf(layer);
+    expect(at('this.zones.groundViews')).toBeLessThan(at('this.enemies.view,'));
+    expect(at('this.zones.airView')).toBeGreaterThan(at('this.enemies.view,'));
+    expect(at('[this.straightShots.view]')).toBeGreaterThan(at('this.projectiles.view,'));
+    expect(at('[this.straightShots.view]')).toBeLessThan(at('[this.poolShots.view]'));
   });
 
   it('draws a nova at the player as 火環, an explode as a small blast', () => {

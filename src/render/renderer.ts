@@ -53,6 +53,9 @@ import type { CoreView } from './core';
 import { CritStopGate } from './critStop';
 import { DamageNumbers } from './damageNumbers';
 import { BLAST_SPIRIT_SKIN, DroneLayer, HIVE_DRONE_SKIN } from './drones';
+import { PendingBursts } from './burstLooks';
+import { LOOK_COLORS, LOOK_ICE, SourceLooks } from './effectLooks';
+import type { LookColors } from './effectLooks';
 import { EnemyLayer } from './enemies';
 import { FxParticles } from './fx';
 import { createFxTextures } from './fxTextures';
@@ -74,7 +77,9 @@ import { CRIT_PUNCH, HIT_PUNCH_STRONG, ImpactShakes } from './impact';
 import type { ShakeKick } from './impact';
 import { PlayerShield } from './shieldArc';
 import { SlashLayer } from './slashes';
+import { StraightShotLayer } from './straightShots';
 import { SwarmLayer, swarmDroneSkin, swarmLooks } from './swarm';
+import { ZoneLayer } from './zones';
 
 export interface RendererOptions {
   /** Disables screen shake (settings toggle later, docs/ARCHITECTURE.md §10). */
@@ -166,6 +171,23 @@ export class Renderer {
   /** 血河 (E9): each bleed spread that reached an enemy draws a red trail outward. */
   private readonly bloodTrails: SlashLayer | null;
   /**
+   * The effect zones in their looks, and their pulses (V2); only on a character run. On 熔核's
+   * the signature zones stay MagmaLayer's.
+   */
+  private readonly zones: ZoneLayer | null;
+  /** The shot pool's straight shots: cones, barrage bullets, bolts (V2); only on a character run. */
+  private readonly straightShots: StraightShotLayer | null;
+  /** Each source's look (V2), and the run's source names as of the last frame drawn. */
+  private readonly sourceLooks: SourceLooks;
+  private sources: readonly string[] = [];
+  /** A tick's bursts off 熔核's run, until their first area hits name their looks (V2). */
+  private readonly pendingBursts = new PendingBursts();
+  private readonly drawBurst = (nova: boolean, x: number, y: number, r: number, look: number) => {
+    const colors = LOOK_COLORS[look] as LookColors;
+    if (nova) this.bursts.lookNova(x, y, r, colors, look === LOOK_ICE);
+    else this.bursts.lookBlast(x, y, r, colors);
+  };
+  /**
    * The segment emitters' links, under the enemies; made by the first render() of a state with
    * a segment emitter (a non-empty SimState.segments.lines), null until then.
    */
@@ -236,7 +258,15 @@ export class Renderer {
             spirits && look.construct === 'magmaCore' ? BLAST_SPIRIT_SKIN : HIVE_DRONE_SKIN,
           )
         : null;
-    this.poolShots = hive || summons ? new PoolShotLayer(textures) : null;
+    this.sourceLooks = new SourceLooks(look?.construct ?? null);
+    // The turrets' shots in the hive's green; any other character's homing shots (an effect's,
+    // 熔核's 餘燼彈) in their looks (V2).
+    this.poolShots =
+      hive || summons
+        ? new PoolShotLayer(textures)
+        : look !== null
+          ? new PoolShotLayer(textures, this.sourceLooks)
+          : null;
     this.construct =
       look !== null && look.construct !== 'hive' ? new ConstructCoreView(look.construct) : null;
     this.core =
@@ -263,6 +293,19 @@ export class Renderer {
         ? null
         : new SlashLayer(textures.streak, fusionSkin(look, 'crit')?.accent ?? MAGMA_COLORS.slash);
     this.bloodTrails = look === null ? null : new SlashLayer(textures.streak, BLOOD_TRAIL_COLOR);
+    const sourceLooks = this.sourceLooks;
+    this.zones =
+      look === null
+        ? null
+        : new ZoneLayer(
+            textures,
+            this.fx,
+            this.flames,
+            sourceLooks,
+            { skipSignature: this.magma !== null },
+            random,
+          );
+    this.straightShots = look === null ? null : new StraightShotLayer(textures, sourceLooks);
     if (look !== null) this.numbers.setHitColor(hitNumberColor(look));
     // An M1 run has no bullet and no shield: on M1 data neither layer exists.
     const v3 = data.waves.v3 !== undefined;
@@ -279,15 +322,20 @@ export class Renderer {
       ...(this.magma === null ? [] : this.magma.groundViews),
       // 蜂巢's wakes, dock ring and turret seats, on the floor.
       ...(this.swarm === null ? [] : this.swarm.groundViews),
+      // The effect zones' patches, rims and pulse waves, on the floor.
+      ...(this.zones === null ? [] : this.zones.groundViews),
       this.enemies.burnGlow,
       this.flames.view,
       this.enemies.view,
       this.rings.view,
+      // A blizzard's snow and the frost glints, over the crowd.
+      ...(this.zones === null ? [] : [this.zones.airView]),
       this.core.view,
       ...(this.playerShield === null ? [] : [this.playerShield.view]),
       // The drones fly over the core and under the shots (docs/v3 C5 design §13.2).
       ...(this.drones === null ? [] : [this.drones.view]),
       this.projectiles.view,
+      ...(this.straightShots === null ? [] : [this.straightShots.view]),
       ...(this.poolShots === null ? [] : [this.poolShots.view]),
       ...(this.bullets === null ? [] : [this.bullets.view]),
       ...(this.magma === null ? [] : [this.magma.airView]),
@@ -324,6 +372,8 @@ export class Renderer {
     this.swarm?.reset();
     this.slashes?.clear();
     this.bloodTrails?.clear();
+    this.zones?.reset();
+    this.straightShots?.reset();
     this.segmentLines?.clear();
     this.coreHits.reset();
     this.shake.reset();
@@ -332,6 +382,7 @@ export class Renderer {
     this.impactShakes.reset();
     this.killsThisFrame = 0;
     this.pendingNovaCount = 0;
+    this.pendingBursts.clear();
     this.numbers.setTypicalHit(typicalHit);
   }
 
@@ -345,6 +396,7 @@ export class Renderer {
     this.beginRun(typicalHit);
     this.core.rewind();
     this.magma?.rewind();
+    this.zones?.rewind();
     this.enemies.rewind();
     this.numbers.rewind();
   }
@@ -356,6 +408,10 @@ export class Renderer {
       switch (event.type) {
         case 'hit':
           this.onHit(event);
+          if (this.pendingBursts.size > 0 && (event.tags & TAG.area) !== 0) {
+            const own = this.sourceLooks.of(this.sources, event.source);
+            this.pendingBursts.name(event.x, event.y, event.tags, own);
+          }
           break;
         case 'burnTick':
           this.burnTally.add(event.targetId, event.amount, event.x, event.y);
@@ -430,19 +486,29 @@ export class Renderer {
           break;
         case 'burst':
           if (this.magma !== null) this.onBurst(event);
+          else if (this.zones !== null) {
+            this.pendingBursts.queue(event.kind === 'nova', event.x, event.y, event.radius);
+          }
           break;
         case 'slash':
           this.slashes?.add(event.x1, event.y1, event.x2, event.y2, event.width);
           break;
         case 'pulse':
-          if (event.kind === 'zone' && event.hits > 0) this.magma?.zonePulse(event.id);
+          if (event.kind === 'zone' && event.hits > 0) {
+            this.magma?.zonePulse(event.id);
+            this.zones?.zonePulse(event.id);
+          }
           break;
         case 'ailmentApplied':
           if (this.magma !== null && event.ailment === 'poison') this.onPoisoned(event.targetId);
           break;
         case 'ailmentSpread':
           if (event.ailment === 'poison') {
-            this.magma?.poisonSpread(event.x, event.y, event.radius, event.targets);
+            if (this.magma !== null) {
+              this.magma.poisonSpread(event.x, event.y, event.radius, event.targets);
+            } else if (this.zones !== null && event.targets > 0) {
+              this.bursts.poisonSpread(event.x, event.y, event.radius);
+            }
           } else if (event.ailment === 'bleed' && event.targets > 0) {
             this.bloodTrail(event.x, event.y, event.radius);
           }
@@ -455,6 +521,10 @@ export class Renderer {
       }
     }
     this.magma?.flushTick();
+    if (this.pendingBursts.size > 0) {
+      // A burst no hit named (a nova that reached no one) takes the character's own look.
+      this.pendingBursts.flush(this.drawBurst, this.sourceLooks.of(this.sources, 0));
+    }
   }
 
   /**
@@ -473,6 +543,7 @@ export class Renderer {
   /** Draws the state, interpolating positions by `alpha` between the last two ticks. */
   render(state: Readonly<SimState>, alpha: number, frameMs: number): void {
     const dt = Math.min(Math.max(0, frameMs), MAX_EFFECT_DT_MS);
+    this.sources = state.sources;
     this.critShakeCooldownMs = Math.max(0, this.critShakeCooldownMs - dt);
     this.impactShakes.update(dt);
     this.critStop.update(dt);
@@ -490,7 +561,13 @@ export class Renderer {
     // After the enemies: the chase brackets and the barrels go by where they were just drawn.
     this.drones?.update(state, alpha, this.enemies, dt);
     this.projectiles.update(state.projectiles, alpha);
-    this.poolShots?.update(state.shots, state.shotCount, state.tick, alpha);
+    if (this.straightShots !== null) {
+      this.straightShots.update(state.shots, state.shotCount, state.tick, alpha, state.sources);
+      // The fan raises no event: 霜晶's attack pose plays toward each new round's cones.
+      const round = this.straightShots.newRoundAngle;
+      if (!Number.isNaN(round)) this.construct?.attack(round);
+    }
+    this.poolShots?.update(state.shots, state.shotCount, state.tick, alpha, state.sources);
     this.bullets?.update(state.bullets, state.bulletCount, alpha);
     this.magma?.update(
       state.shots,
@@ -501,6 +578,7 @@ export class Renderer {
       alpha,
       dt,
     );
+    this.zones?.update(state.zones, state.zoneCount, state.tick, alpha, dt, state.sources);
     this.swarm?.update(
       state.drones,
       state.droneCount,
