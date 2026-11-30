@@ -5,8 +5,8 @@
  * of its pulses, so a zone's ticking reads on the floor:
  *
  * - Frost ground (凍土, a zone that adds frost or hits cold): a pale patch with a frosted rim,
- *   crystal ticks and glints. A big one (暴風雪, radius STORM_RADIUS and up) is a blizzard: wind
- *   bands sweeping round its edge and snow streaking round it over the crowd.
+ *   crystal ticks and glints. One that hits and is STORM_RADIUS wide or wider (暴風雪) is a
+ *   blizzard: wind bands sweeping round its edge and snow streaking round it over the crowd.
  * - Burning ground (焦痕, a burn zone, the fire outer's): an ember-red patch that flickers, with
  *   flames licking up from it under the crowd and embers rising.
  * - A poison cloud (毒雲): green puffs drifting round its center and bubbles rising.
@@ -69,8 +69,11 @@ const MAX_ZONES = 80;
 const PATCH_SPRITES = 8;
 const AIR_SPRITES = 640;
 
-/** A frost zone this wide or wider is a blizzard (暴風雪's 200; 凍土's 60 is not). */
-export const STORM_RADIUS = 150;
+/**
+ * A frost zone that hits and is this wide or wider is a blizzard (暴風雪: 200, scaled by the
+ * build's area). 凍土 only adds frost: it stays frost ground however wide area bonuses make it.
+ */
+export const STORM_RADIUS = 100;
 /** A blizzard's snowflakes, its wind bands, and the fog glows turning round its middle. */
 const STORM_FLAKES = 64;
 const STORM_BANDS = 3;
@@ -249,7 +252,7 @@ export class ZoneLayer {
       }
       const age = pulseAge(id, created, shown);
       if (look === LOOK_ICE) {
-        if (r >= STORM_RADIUS) this.storm(g, x, y, r, id, fade, flare, colors);
+        if (scale > 0 && r >= STORM_RADIUS) this.storm(g, x, y, r, id, fade, flare, colors);
         else this.frostGround(g, x, y, r, id, fade, flare, colors);
       } else if (look === LOOK_FIRE) {
         this.burning(g, x, y, r, id, fade, flare, colors, dtMs);

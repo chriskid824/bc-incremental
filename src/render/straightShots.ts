@@ -4,8 +4,9 @@
  * sprite sheet, rebuilt each frame:
  *
  * - A fan's cones (霜晶's signature, gd §1.3: ShotPoolState.round from 1): ice shards with a
- *   frost trail, pointing where they fly; a round of one cone (冰柱's 400% cone, 稜鏡's piercing
- *   one) is drawn twice as big, with a halo.
+ *   frost trail, pointing where they fly; the one cone of 冰柱's round (its 400% cone) or 稜鏡's
+ *   (its piercing one), which the sim marks in ShotPoolState.form, is drawn twice as big, with a
+ *   halo.
  * - The barrage rider's small shots (彈幕, gd §4.11: its source outer.barrage), its ring's and its
  *   split children: amber bullets, a white-hot core in a halo, with a streak behind.
  * - Every other straight shot (a projectiles effect's): a small bolt in its look
@@ -13,10 +14,10 @@
  *
  * A straight shot moves (vx, vy) a tick (src/sim/systems/shots.ts), so it is drawn at its
  * position less (1 − alpha) of a tick's move, and its trail is never longer than the way it has
- * flown since its launch tick (ShotPoolState.launched). The round sizes are read the first frame
- * a round's cones are seen, all of them in flight (fireRound spawns a round's cones together); so
- * is the way the newest round flies (newRoundAngle), for 霜晶's attack pose, since the fan raises
- * no event. Reads the simulation state and never writes it.
+ * flown since its launch tick (ShotPoolState.launched). The way the newest round flies
+ * (newRoundAngle), for 霜晶's attack pose since the fan raises no event, is read the first frame
+ * a round's cones are seen (fireRound spawns a round's cones together). Reads the simulation
+ * state and never writes it.
  */
 
 import type { ParticleContainer, Texture } from 'pixi.js';
@@ -29,6 +30,8 @@ import { SpriteBatch } from './spriteBatch';
 
 /** ShotPoolState.motion of a straight shot (MOTION_STRAIGHT, src/sim/systems/shots.ts). */
 export const STRAIGHT = 0;
+/** ShotPoolState.form of 冰柱's or 稜鏡's one cone (FAN_FORM_SINGLE, src/sim/emitters/fan.ts). */
+export const SINGLE_CONE_FORM = 1;
 /** Shots the pool holds at most (PROJECTILE_CAP, src/sim/caps.ts), and sprites a shot draws. */
 const SHOT_SLOTS = 512;
 const SPRITES_PER_SHOT = 4;
@@ -46,7 +49,7 @@ const CONE_WIDTH = 12;
 const CONE_TRAIL = 60;
 const CONE_TRAIL_WIDTH = 10;
 const CONE_CORE = 12;
-/** A round of one cone (冰柱, 稜鏡) is this much bigger, in a halo of CONE_HALO. */
+/** 冰柱's or 稜鏡's one cone is this much bigger, in a halo of CONE_HALO. */
 export const BIG_CONE_SCALE = 2;
 const CONE_HALO = 46;
 
@@ -62,7 +65,7 @@ const BOLT_TRAIL_WIDTH = 6;
 const BOLT_HALO = 16;
 const BOLT_CORE = 7;
 
-/** Fan rounds the layer remembers the size of: a power of 2, far above the rounds in flight. */
+/** Fan rounds the layer remembers seeing: a power of 2, far above the rounds in flight. */
 const ROUND_SLOTS = 256;
 const ROUND_MASK = ROUND_SLOTS - 1;
 
@@ -75,9 +78,8 @@ export interface StraightShotTextures {
 
 export class StraightShotLayer {
   private readonly batch: SpriteBatch;
-  /** Each remembered round's serial, and its cones when it was first seen. */
-  private readonly roundSerial = new Int32Array(ROUND_SLOTS);
-  private readonly roundSize = new Int32Array(ROUND_SLOTS);
+  /** Each remembered round's serial. */
+  private readonly seenRound = new Int32Array(ROUND_SLOTS);
   private freshAngle = Number.NaN;
 
   constructor(
@@ -93,8 +95,7 @@ export class StraightShotLayer {
 
   /** Forgets every shot, as at the start of a run. */
   reset(): void {
-    this.roundSerial.fill(0);
-    this.roundSize.fill(0);
+    this.seenRound.fill(0);
     this.freshAngle = Number.NaN;
     this.batch.clear();
   }
@@ -107,10 +108,9 @@ export class StraightShotLayer {
     return this.freshAngle;
   }
 
-  /** Cones of fan round `round` when it was first seen; 0 for a round never seen. */
-  roundCones(round: number): number {
-    const at = round & ROUND_MASK;
-    return this.roundSerial[at] === round ? (this.roundSize[at] as number) : 0;
+  /** Whether an update has seen fan round `round` (serial 1 and up). */
+  seen(round: number): boolean {
+    return this.seenRound[round & ROUND_MASK] === round;
   }
 
   /**
@@ -124,7 +124,7 @@ export class StraightShotLayer {
     alpha: number,
     sources: readonly string[],
   ): void {
-    this.countRounds(shots, count);
+    this.noteRounds(shots, count);
     const batch = this.batch;
     batch.begin();
     for (let s = 0; s < count; s++) {
@@ -142,9 +142,8 @@ export class StraightShotLayer {
       const speed = Math.sqrt(vx * vx + vy * vy);
       const angle = Math.atan2(vy, vx);
       const way = speed * flown;
-      const round = shots.round[s] as number;
-      if (round > 0) {
-        this.cone(x, y, angle, way, this.roundCones(round) === 1);
+      if ((shots.round[s] as number) > 0) {
+        this.cone(x, y, angle, way, shots.form[s] === SINGLE_CONE_FORM);
         continue;
       }
       const look = shotLook(shotTagsAt(shots, s), this.looks.of(sources, shotSourceAt(shots, s)));
@@ -178,10 +177,10 @@ export class StraightShotLayer {
   }
 
   /**
-   * Counts the cones of each fan round first seen this frame (a round's cones lie together), and
-   * notes the way the newest of them flies.
+   * Remembers each fan round first seen this frame (a round's cones lie together), and notes the
+   * way the newest of them flies.
    */
-  private countRounds(shots: Readonly<ShotPoolState>, count: number): void {
+  private noteRounds(shots: Readonly<ShotPoolState>, count: number): void {
     this.freshAngle = Number.NaN;
     let newest = 0;
     let s = 0;
@@ -191,8 +190,8 @@ export class StraightShotLayer {
       while (end < count && shots.round[end] === round) end++;
       if (round > 0) {
         const at = round & ROUND_MASK;
-        if (this.roundSerial[at] !== round) {
-          this.roundSerial[at] = round;
+        if (this.seenRound[at] !== round) {
+          this.seenRound[at] = round;
           let cones = 0;
           let sx = 0;
           let sy = 0;
@@ -202,7 +201,6 @@ export class StraightShotLayer {
             sx += shots.vx[i] as number;
             sy += shots.vy[i] as number;
           }
-          this.roundSize[at] = cones;
           if (cones > 0 && round > newest) {
             newest = round;
             this.freshAngle = Math.atan2(sy, sx);

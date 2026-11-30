@@ -37,6 +37,12 @@ import type { EmitterRuntime, FanSpec, Payload } from './types';
 import { countAttack } from './volley';
 
 /**
+ * A cone's ShotPoolState.form, for drawing only (src/render/straightShots.ts draws it bigger): the
+ * one cone of a round of the icicle payload or under 稜鏡. A fan's other cones keep form 0.
+ */
+export const FAN_FORM_SINGLE = 1;
+
+/**
  * Fires every due round of `em`, a fan, each followed by its barrage rider's shots from the
  * player (src/sim/systems/barrage.ts) and the repeats waiting for it. The accumulator gains the
  * emitter's cadence per tick; a round is due each time it reaches the emitter's interval. Without
@@ -107,8 +113,9 @@ export function fireRound(
   const prism = (ctx.build.signature.fan as FanParams).prism !== null;
   const round = ++ctx.shots.roundSerial;
   // 冰柱's cone and 稜鏡's draw nothing for their count.
+  const single = p === em.alt || prism;
   let cones = 1;
-  if (p !== em.alt && !prism) {
+  if (!single) {
     const rng = p.rng;
     cones = rollCount(ctx.projectileCount, (c) => rng.chance(c));
   }
@@ -143,5 +150,6 @@ export function fireRound(
       null,
     );
     if (s < 0) break;
+    if (single) ctx.shots.form[s] = FAN_FORM_SINGLE;
   }
 }

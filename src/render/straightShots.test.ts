@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { TAG } from '../data/tags';
 import type { PayloadView, ShotPoolState } from '../sim';
 import { PROJECTILE_CAP } from '../sim/caps';
+import { FAN_FORM_SINGLE } from '../sim/emitters/fan';
 import { MOTION_HOMING, MOTION_LOB, MOTION_STRAIGHT } from '../sim/systems/shots';
 import {
   LOOK_BARRAGE,
@@ -14,7 +15,7 @@ import {
   SourceLooks,
 } from './effectLooks';
 import type { LookColors } from './effectLooks';
-import { BIG_CONE_SCALE, STRAIGHT, StraightShotLayer } from './straightShots';
+import { BIG_CONE_SCALE, SINGLE_CONE_FORM, STRAIGHT, StraightShotLayer } from './straightShots';
 
 const glow = new Texture();
 const streak = new Texture();
@@ -27,6 +28,7 @@ interface Shot {
   readonly vy?: number;
   readonly motion?: number;
   readonly round?: number;
+  readonly form?: number;
   readonly launched?: number;
   readonly tags?: number;
   readonly source?: number;
@@ -60,6 +62,7 @@ function pool(shots: readonly Shot[]): ShotPoolState {
     state.vy[s] = shot.vy ?? 0;
     state.launched[s] = shot.launched ?? 0;
     state.round[s] = shot.round ?? -1;
+    state.form[s] = shot.form ?? 0;
     payload[s] =
       shot.ended === true
         ? null
@@ -95,7 +98,7 @@ const colorsOf = (look: number): LookColors => LOOK_COLORS[look] as LookColors;
 
 describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', () => {
   it('reads the sim’s straight shots and fits a full pool', () => {
-    expect(STRAIGHT).toBe(MOTION_STRAIGHT);
+    expect([STRAIGHT, SINGLE_CONE_FORM]).toEqual([MOTION_STRAIGHT, FAN_FORM_SINGLE]);
     const { draw } = setup();
     const full: Shot[] = Array.from({ length: PROJECTILE_CAP }, (_, s) => ({
       round: 1,
@@ -126,31 +129,26 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
     expect(trail?.rotation).toBeCloseTo(Math.atan2(-4, 20), 12);
   });
 
-  it('draws a round of one cone (冰柱, 稜鏡) bigger and in a halo', () => {
-    const { layer, draw } = setup();
+  it('draws 冰柱’s or 稜鏡’s one cone, which the sim marks, bigger and in a halo', () => {
+    const { draw } = setup();
     const fan = draw([
       { round: 7, tags: CONE },
       { round: 7, tags: CONE },
     ]);
     const fanShard = fan[1] as Particle;
     const fanLength = fanShard.scaleY;
-    const icicle = draw([{ round: 8, tags: CONE }]);
-    expect(layer.roundCones(7)).toBe(2);
-    expect(layer.roundCones(8)).toBe(1);
-    expect(layer.roundCones(9)).toBe(0);
+    const icicle = draw([{ round: 8, tags: CONE, form: SINGLE_CONE_FORM }]);
     // A trail, a halo, the shard and its core.
     expect(icicle).toHaveLength(4);
     expect(icicle.map((p) => p.texture)).toEqual([streak, glow, shard, glow]);
     expect((icicle[2] as Particle).scaleY).toBeCloseTo(fanLength * BIG_CONE_SCALE, 12);
   });
 
-  it('keeps a round’s size from the frame it was first seen, as its cones end', () => {
-    const { layer, draw } = setup();
-    draw([{ round: 3 }, { round: 3 }, { round: 3 }]);
-    // Two of its cones hit their enemies and left the pool: the last is no icicle.
-    const last = draw([{ round: 3 }]);
-    expect(layer.roundCones(3)).toBe(3);
-    expect(last).toHaveLength(3);
+  it('draws a fan’s last cone at its size, its round’s others ended before a frame saw them', () => {
+    // At 2× or 4× speed a frame shows several ticks: a round's cones can hit and end within them.
+    const { draw } = setup();
+    const last = draw([{ round: 3, tags: CONE }]);
+    expect(last.map((p) => p.texture)).toEqual([streak, shard, glow]);
   });
 
   it('draws the barrage’s small shots in its amber, whatever they carry', () => {
@@ -227,8 +225,9 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
   it('forgets its rounds and sprites on reset', () => {
     const { layer, draw } = setup();
     draw([{ round: 5 }]);
+    expect([layer.seen(5), layer.seen(6)]).toEqual([true, false]);
     layer.reset();
-    expect([layer.roundCones(5), layer.view.particleChildren.length]).toEqual([0, 0]);
+    expect([layer.seen(5), layer.view.particleChildren.length]).toEqual([false, 0]);
     expect(Number.isNaN(layer.newRoundAngle)).toBe(true);
   });
 });

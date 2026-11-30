@@ -134,7 +134,10 @@ export interface ShotPoolState {
   readonly vy: Float64Array;
   /** The tick it expires; a lobbed shot's landing tick. */
   readonly until: Int32Array;
-  /** A lobbed shot's form, for drawing; 0 for the others. */
+  /**
+   * For drawing only: a lobbed shot's form (src/sim/emitters/lob.ts), or FAN_FORM_SINGLE for the
+   * one cone of 冰柱's round or 稜鏡's (src/sim/emitters/fan.ts); 0 for the others.
+   */
   readonly form: Uint8Array;
   /**
    * The tick it was launched (spawnShot writes ctx.now for every shot). A lobbed shot lands at

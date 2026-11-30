@@ -33,7 +33,7 @@ import {
 import type { PlacedEnemy } from '../testing';
 import { ARENA_HEIGHT, ARENA_WIDTH, NO_INPUT, TICK_RATE } from '../types';
 import type { SimEvent } from '../types';
-import { fireFanRepeat, fireRound, runFan } from './fan';
+import { FAN_FORM_SINGLE, fireFanRepeat, fireRound, runFan } from './fan';
 import { shotsInFlight } from './types';
 import type { EmitterRuntime, Payload } from './types';
 
@@ -618,10 +618,14 @@ describe('冰柱 (icicle; C10, C21)', () => {
       fire(ctx);
       const slots = slotsOf(ctx, r + 1);
       const icicle = slots.every((s) => ctx.shots.payload[s] === em.alt);
-      return [slots.length, icicle];
+      // For drawing only: the icicle's cone is marked so, a fan's cones are not.
+      const forms = [...new Set(slots.map((s) => ctx.shots.form[s]))];
+      return [slots.length, icicle, forms];
     });
     expect(rounds).toEqual(
-      Array.from({ length: 12 }, (_, r) => ((r + 1) % 4 === 0 ? [1, true] : [5, false])),
+      Array.from({ length: 12 }, (_, r) =>
+        (r + 1) % 4 === 0 ? [1, true, [FAN_FORM_SINGLE]] : [5, false, [0]],
+      ),
     );
     const icicle = slotsOf(ctx, 4)[0] as number;
     expect([angleOf(ctx, icicle), ctx.shots.pierce[icicle], ctx.shots.radius[icicle]]).toEqual([
@@ -709,6 +713,8 @@ describe('稜鏡 (prism; C6)', () => {
     expect([ctx.shots.count, angleOf(ctx, 0), ctx.shots.pierce[0], fanOf(ctx).shots]).toEqual([
       1, 0, -1, 1,
     ]);
+    // For drawing only: the one cone is marked so.
+    expect(ctx.shots.form[0]).toBe(FAN_FORM_SINGLE);
     fly(ctx, 30);
     expect(hits.map((hit) => hit.id)).toEqual(LINE.map((_, j) => j + 1));
     expect(hits.map((hit) => hit.primary)).toEqual(LINE.map((_, j) => j === 0));
