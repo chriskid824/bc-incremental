@@ -135,8 +135,10 @@ export interface ShotPoolState {
   /** The tick it expires; a lobbed shot's landing tick. */
   readonly until: Int32Array;
   /**
-   * For drawing only: a lobbed shot's form (src/sim/emitters/lob.ts), or FAN_FORM_SINGLE for the
-   * one cone of 冰柱's round or 稜鏡's (src/sim/emitters/fan.ts); 0 for the others.
+   * A lobbed shot's form (LOB_*, src/sim/emitters/lob.ts; land() reads LOB_VOLCANO for its
+   * blast), or, for drawing only, FAN_FORM_SINGLE on the one cone of 冰柱's round or 稜鏡's
+   * (src/sim/emitters/fan.ts); 0 for the others. Read it with `motion`: 1 is LOB_VOLCANO on a
+   * lobbed shot and FAN_FORM_SINGLE on a straight one.
    */
   readonly form: Uint8Array;
   /**

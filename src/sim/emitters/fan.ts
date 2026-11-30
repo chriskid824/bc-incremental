@@ -38,7 +38,8 @@ import { countAttack } from './volley';
 
 /**
  * A cone's ShotPoolState.form, for drawing only (src/render/straightShots.ts draws it bigger): the
- * one cone of a round of the icicle payload or under 稜鏡. A fan's other cones keep form 0.
+ * one cone of a round of the icicle payload or under 稜鏡. A fan's other cones keep form 0. The
+ * sim never reads a straight shot's form (lob.ts reads a lobbed one's, where 1 is LOB_VOLCANO).
  */
 export const FAN_FORM_SINGLE = 1;
 

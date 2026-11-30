@@ -21,7 +21,10 @@
  * 毒雲) shows them in its own motion instead, so a floor of clouds stays calm. Signature zones are
  * the signature attack's (熔核's 火地, src/render/magma.ts) and are skipped where MagmaLayer draws
  * them. The sprites come from batches allocated up to their caps and reused every frame; the
- * flames, embers and bubbles go through the renderer's capped FX pools.
+ * flames, embers and bubbles go through the renderer's capped FX pools. The many short ticks of
+ * frost ground and slow fields are stroked flat-ended: round caps cost Pixi's per-frame
+ * triangulation about 5.6 ms at ~208 lines (the lead's ruling L1, src/render/segmentLines.ts),
+ * and on lines 2–3 px wide they look the same.
  */
 
 import { Graphics } from 'pixi.js';
@@ -297,7 +300,7 @@ export class ZoneLayer {
         y + sin * (r + len),
       );
     }
-    g.stroke({ width: 2, color: c.main, alpha: 0.75 * fade, cap: 'round' });
+    g.stroke({ width: 2, color: c.main, alpha: 0.75 * fade });
     for (let j = 0; j < GLINTS; j++) {
       const a = hash01(id, 20 + j) * TAU;
       const d = Math.sqrt(hash01(id, 30 + j)) * r * 0.8;
@@ -500,7 +503,7 @@ export class ZoneLayer {
       g.moveTo(x + Math.cos(a) * (rad - 7), y + Math.sin(a) * (rad - 7));
       g.arc(x, y, rad - 7, a, a + 0.12);
     }
-    g.stroke({ width: 3, color: c.light, alpha: 0.4 * fade, cap: 'round' });
+    g.stroke({ width: 3, color: c.light, alpha: 0.4 * fade });
     if (look === LOOK_FIRE && this.chance(FIELD_EMBERS_PER_SEC * fade, dtMs)) {
       const a = this.random() * TAU;
       this.ember(x + Math.cos(a) * rad, y + Math.sin(a) * rad, 4, c);
