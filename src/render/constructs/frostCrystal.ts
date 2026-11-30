@@ -210,6 +210,13 @@ export class FrostCrystalView implements ConstructView {
 
   reset(): void {
     this.shots.fill(null);
+    // A shard still in flight lands nowhere: each is put back as a new view has it.
+    for (const shard of this.shards) {
+      shard.visible = false;
+      shard.position.set(0, 0);
+      shard.rotation = 0;
+      shard.alpha = 1;
+    }
     this.glintMs = GLINT_MS;
     this.hitFlash.reset();
     this.update(0);

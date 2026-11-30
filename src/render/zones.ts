@@ -18,13 +18,19 @@
  * PULSE_TICKS) after its creation (src/sim/systems/zones.ts), whether or not the pulse hits
  * anything, so the wave is read from the tick (pulseAge); a pulse that hit something ('pulse' of
  * kind 'zone', zonePulse) flares the zone and its wave. A zone that only applies its terms (凍土,
- * 毒雲) shows them in its own motion instead, so a floor of clouds stays calm. Signature zones are
- * the signature attack's (熔核's 火地, src/render/magma.ts) and are skipped where MagmaLayer draws
- * them. The sprites come from batches allocated up to their caps and reused every frame; the
- * flames, embers and bubbles go through the renderer's capped FX pools. The many short ticks of
- * frost ground and slow fields are stroked flat-ended: round caps cost Pixi's per-frame
- * triangulation about 5.6 ms at ~208 lines (the lead's ruling L1, src/render/segmentLines.ts),
- * and on lines 2–3 px wide they look the same.
+ * 毒雲) sends no wave, so a floor of clouds stays calm: it beats on each pulse instead, its rim
+ * brightening and settling over BEAT_TICKS, 毒雲 letting most of its bubbles out. Signature
+ * zones are the signature attack's (熔核's 火地, src/render/magma.ts) and are skipped where
+ * MagmaLayer draws them.
+ *
+ * The sprites come from batches allocated up to their caps and reused every frame; the flames,
+ * embers and bubbles go through the renderer's capped FX pools. The floor's patches blend
+ * normally, tinting the floor: where many zones overlap (a blizzard lands on the densest spot,
+ * where 焦痕 and 毒雲 gather too) each keeps its colour instead of the glows adding up to white.
+ * The lines and the air over the crowd add light. The many short ticks of frost ground and slow
+ * fields are stroked flat-ended: round caps cost Pixi's per-frame triangulation about 5.6 ms at
+ * ~208 lines (the lead's ruling L1, src/render/segmentLines.ts), and on lines 2–3 px wide they
+ * look the same.
  */
 
 import { Graphics } from 'pixi.js';
@@ -91,6 +97,8 @@ const FIELD_TICKS = 18;
 
 /** A pulse's wave runs out from the zone's middle to its edge over this many ticks. */
 export const WAVE_TICKS = 12;
+/** A term-only zone's rim brightens on each pulse and settles over this many ticks. */
+export const BEAT_TICKS = 5;
 /** A pulse that hit something flares its zone, decaying over this. */
 const FLARE_MS = 220;
 const MAX_FLARES = 32;
@@ -99,6 +107,12 @@ const MAX_FLARES = 32;
 const FLAMES_PER_SEC = 12;
 const EMBERS_PER_SEC = 4;
 const BUBBLES_PER_SEC = 5;
+/**
+ * A poison cloud lets its bubbles out mostly on its pulses: this much of the rate while it beats
+ * (BEAT_TICKS of every PULSE_TICKS, a third), the rest between, the same on average.
+ */
+const BEAT_BUBBLES = 2.4;
+const CALM_BUBBLES = 0.3;
 /** Embers a slow field sheds a second along its ring. */
 const FIELD_EMBERS_PER_SEC = 5;
 
@@ -113,6 +127,11 @@ export function pulseAge(id: number, created: number, shown: number): number {
   const last = tick - since;
   if (last <= created) return -1;
   return shown - last;
+}
+
+/** A term-only zone's beat `age` ticks after its last pulse (pulseAge): 1 on it, settling to 0. */
+export function pulseBeat(age: number): number {
+  return age >= 0 && age < BEAT_TICKS ? 1 - age / BEAT_TICKS : 0;
 }
 
 /**
@@ -162,7 +181,8 @@ export class ZoneLayer {
     private readonly options: ZoneLayerOptions,
     private readonly random: RenderRandom = defaultRandom,
   ) {
-    this.patches = new SpriteBatch('zone-patches', tex.glow, 'add', MAX_ZONES * PATCH_SPRITES);
+    // Normal blending: overlapping patches keep their colours rather than adding up to white.
+    this.patches = new SpriteBatch('zone-patches', tex.glow, 'normal', MAX_ZONES * PATCH_SPRITES);
     this.air = new SpriteBatch('zone-air', tex.glow, 'add', AIR_SPRITES);
     this.lines.blendMode = 'add';
   }
@@ -254,15 +274,17 @@ export class ZoneLayer {
         continue;
       }
       const age = pulseAge(id, created, shown);
+      // A zone that only applies its terms beats on its pulses instead of sending a wave.
+      const beat = scale > 0 ? 0 : pulseBeat(age);
       if (look === LOOK_ICE) {
         if (scale > 0 && r >= STORM_RADIUS) this.storm(g, x, y, r, id, fade, flare, colors);
-        else this.frostGround(g, x, y, r, id, fade, flare, colors);
+        else this.frostGround(g, x, y, r, id, fade, flare, beat, colors);
       } else if (look === LOOK_FIRE) {
-        this.burning(g, x, y, r, id, fade, flare, colors, dtMs);
+        this.burning(g, x, y, r, id, fade, flare, beat, colors, dtMs);
       } else if (look === LOOK_POISON) {
-        this.cloud(g, x, y, r, id, fade, flare, colors, dtMs);
+        this.cloud(g, x, y, r, id, fade, flare, beat, colors, dtMs);
       } else {
-        this.patch(g, x, y, r, id, fade, flare, colors, look);
+        this.patch(g, x, y, r, id, fade, flare, beat, colors, look);
       }
       // A zone that hits sends its wave out; one that only applies its terms does not, so a
       // floor of clouds stays calm.
@@ -274,7 +296,10 @@ export class ZoneLayer {
     this.air.end();
   }
 
-  /** 凍土: a pale patch, a frosted rim with crystal ticks, and glints twinkling over it. */
+  /**
+   * 凍土: a pale patch, a frosted rim with crystal ticks, and glints twinkling over it; the rim
+   * and its ticks brighten on each pulse (`beat`).
+   */
   private frostGround(
     g: Graphics,
     x: number,
@@ -283,12 +308,17 @@ export class ZoneLayer {
     id: number,
     fade: number,
     flare: number,
+    beat: number,
     c: LookColors,
   ): void {
     const k = fade * (1 + 0.6 * flare);
     this.glow(this.patches, x, y, r * 2.6, c.main, 0.3 * k);
     this.glow(this.patches, x, y, r * 1.5, c.light, 0.22 * k);
-    g.circle(x, y, r).stroke({ width: 2.5, color: c.light, alpha: 0.6 * fade });
+    g.circle(x, y, r).stroke({
+      width: 2.5 + 1.5 * beat,
+      color: c.light,
+      alpha: (0.6 + 0.4 * beat) * fade,
+    });
     const turn = hash01(id, 11) * TAU;
     for (let j = 0; j < FROST_TICKS; j++) {
       const a = turn + (j / FROST_TICKS) * TAU;
@@ -300,7 +330,7 @@ export class ZoneLayer {
         y + sin * (r + len),
       );
     }
-    g.stroke({ width: 2, color: c.main, alpha: 0.75 * fade });
+    g.stroke({ width: 2, color: c.main, alpha: (0.75 + 0.25 * beat) * fade });
     for (let j = 0; j < GLINTS; j++) {
       const a = hash01(id, 20 + j) * TAU;
       const d = Math.sqrt(hash01(id, 30 + j)) * r * 0.8;
@@ -394,6 +424,7 @@ export class ZoneLayer {
     id: number,
     fade: number,
     flare: number,
+    beat: number,
     c: LookColors,
     dtMs: number,
   ): void {
@@ -410,13 +441,20 @@ export class ZoneLayer {
       c.light,
       0.45 * k,
     );
-    g.circle(x, y, r).stroke({ width: 2.5, color: c.main, alpha: 0.55 * fade });
+    g.circle(x, y, r).stroke({
+      width: 2.5 + 1.5 * beat,
+      color: c.main,
+      alpha: (0.55 + 0.35 * beat) * fade,
+    });
     const area = Math.max(1, r / 40);
     if (this.chance(FLAMES_PER_SEC * area * fade, dtMs)) this.lick(x, y, r, c);
     if (this.chance(EMBERS_PER_SEC * area * fade, dtMs)) this.ember(x, y, r, c);
   }
 
-  /** 毒雲: green puffs drifting round its middle, and bubbles rising out of it. */
+  /**
+   * 毒雲: green puffs drifting round its middle, and bubbles rising out of it, most of them as its
+   * rim brightens on a pulse (`beat`).
+   */
   private cloud(
     g: Graphics,
     x: number,
@@ -425,6 +463,7 @@ export class ZoneLayer {
     id: number,
     fade: number,
     flare: number,
+    beat: number,
     c: LookColors,
     dtMs: number,
   ): void {
@@ -437,11 +476,16 @@ export class ZoneLayer {
       const size = r * (1.3 + 0.4 * Math.sin(t * 1.7 + j));
       this.glow(this.patches, x + Math.cos(a) * d, y + Math.sin(a) * d, size, c.main, 0.3 * k);
     }
-    g.circle(x, y, r).stroke({ width: 2, color: c.main, alpha: 0.4 * fade });
-    if (this.chance(BUBBLES_PER_SEC * Math.max(1, r / 60) * fade, dtMs)) this.bubble(x, y, r, c);
+    g.circle(x, y, r).stroke({
+      width: 2 + 1.5 * beat,
+      color: c.main,
+      alpha: (0.4 + 0.4 * beat) * fade,
+    });
+    const bubbles = BUBBLES_PER_SEC * (beat > 0 ? BEAT_BUBBLES : CALM_BUBBLES);
+    if (this.chance(bubbles * Math.max(1, r / 60) * fade, dtMs)) this.bubble(x, y, r, c);
   }
 
-  /** Any other look: a patch in its colour and a rim; a shock zone crackles. */
+  /** Any other look: a patch in its colour and a rim, beating on its pulses; a shock zone crackles. */
   private patch(
     g: Graphics,
     x: number,
@@ -450,6 +494,7 @@ export class ZoneLayer {
     id: number,
     fade: number,
     flare: number,
+    beat: number,
     c: LookColors,
     look: number,
   ): void {
@@ -457,12 +502,16 @@ export class ZoneLayer {
     const deep = look === LOOK_BLEED ? 0.55 : 0.3;
     this.glow(this.patches, x, y, r * 2.4, c.deep, deep * k);
     this.glow(this.patches, x, y, r * 1.4, c.main, 0.25 * k);
-    g.circle(x, y, r).stroke({ width: 2, color: c.main, alpha: 0.45 * fade });
+    g.circle(x, y, r).stroke({
+      width: 2 + 1.5 * beat,
+      color: c.main,
+      alpha: (0.45 + 0.4 * beat) * fade,
+    });
     if (look !== LOOK_LIGHTNING) return;
     // Crackle: a few jagged sparks from the middle out, redrawn every 80 ms.
-    const beat = Math.floor(this.timeMs / 80);
+    const frame = Math.floor(this.timeMs / 80);
     for (let j = 0; j < 3; j++) {
-      const seed = beat * 7 + j;
+      const seed = frame * 7 + j;
       let px = x;
       let py = y;
       const a = hash01(id + seed, 13) * TAU;

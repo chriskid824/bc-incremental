@@ -7,7 +7,7 @@
 import { Texture } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { TAG } from '../data/tags';
-import { BURST_HIT_SLACK, MAX_PENDING_BURSTS, PendingBursts } from './burstLooks';
+import { BURST_HIT_SLACK, MAX_PENDING_BURSTS, PendingBursts, REMEMBERED_LOOKS } from './burstLooks';
 import {
   LOOK_COLORS,
   LOOK_FIRE,
@@ -88,12 +88,49 @@ describe('PendingBursts (a burst’s look from its first hit)', () => {
     ]);
   });
 
-  it('holds at most MAX_PENDING_BURSTS a tick, and forgets them on clear', () => {
+  it('gives a burst no hit named the look last named for its kind and radius, else the fallback', () => {
+    const pending = new PendingBursts();
+    const looks = (fallback: number): number[] => flushed(pending, fallback).map((b) => b[4]);
+    // 蜂巢's 焰蜂: a blast of radius 79 that hit is named fire, its source's look.
+    pending.queue(false, 500, 500, 79);
+    pending.name(510, 500, AREA, LOOK_FIRE);
+    expect(looks(LOOK_SUMMON)).toEqual([LOOK_FIRE]);
+    // Its next blasts hit no one: still fire. Another radius, or a nova of that radius, falls back.
+    pending.queue(false, 900, 300, 79);
+    pending.queue(false, 900, 300, 60);
+    pending.queue(true, 960, 540, 79);
+    expect(looks(LOOK_SUMMON)).toEqual([LOOK_FIRE, LOOK_SUMMON, LOOK_SUMMON]);
+    // In one tick an unnamed blast takes the look named for its radius, even one queued later.
+    pending.queue(false, 100, 100, 40);
+    pending.queue(false, 1500, 800, 40);
+    pending.name(1510, 800, AREA | TAG.cold, LOOK_SUMMON);
+    expect(looks(LOOK_SUMMON)).toEqual([LOOK_ICE, LOOK_ICE]);
+    // The newest named look wins; the oldest radii are forgotten past REMEMBERED_LOOKS.
+    pending.queue(false, 500, 500, 79);
+    pending.name(500, 500, AREA | TAG.lightning, LOOK_SUMMON);
+    looks(LOOK_SUMMON);
+    for (let i = 0; i < REMEMBERED_LOOKS; i++) {
+      pending.queue(false, 0, 0, 200 + i);
+      pending.name(0, 0, AREA, LOOK_PLAIN);
+      looks(LOOK_SUMMON);
+    }
+    pending.queue(false, 0, 0, 79);
+    pending.queue(false, 0, 0, 200 + REMEMBERED_LOOKS - 1);
+    expect(looks(LOOK_SUMMON)).toEqual([LOOK_SUMMON, LOOK_PLAIN]);
+  });
+
+  it('holds at most MAX_PENDING_BURSTS a tick, and forgets them and their looks on clear', () => {
     const pending = new PendingBursts();
     for (let i = 0; i < MAX_PENDING_BURSTS + 5; i++) pending.queue(false, i, 0, 10);
     expect(pending.size).toBe(MAX_PENDING_BURSTS);
     pending.clear();
     expect(flushed(pending, LOOK_PLAIN)).toEqual([]);
+    pending.queue(false, 0, 0, 10);
+    pending.name(0, 0, AREA | TAG.cold, LOOK_PLAIN);
+    flushed(pending, LOOK_PLAIN);
+    pending.clear();
+    pending.queue(false, 0, 0, 10);
+    expect(flushed(pending, LOOK_FIRE).map((b) => b[4])).toEqual([LOOK_FIRE]);
   });
 });
 

@@ -9,7 +9,15 @@ import { PULSE_TICKS, SIGNATURE_ZONE_CAP, ZONE_CAP } from '../sim/caps';
 import { LOOK_COLORS, LOOK_FIRE, LOOK_ICE, LOOK_POISON, SourceLooks } from './effectLooks';
 import type { LookColors } from './effectLooks';
 import { FX_BUBBLE, FX_FLAME, FX_SPARK, FxParticles } from './fx';
-import { fieldFade, pulseAge, STORM_RADIUS, WAVE_TICKS, ZoneLayer } from './zones';
+import {
+  BEAT_TICKS,
+  fieldFade,
+  pulseAge,
+  pulseBeat,
+  STORM_RADIUS,
+  WAVE_TICKS,
+  ZoneLayer,
+} from './zones';
 
 const tex = Texture.WHITE;
 const TEXTURES = { glow: tex, streak: tex, flame: tex, bubble: tex };
@@ -106,18 +114,30 @@ const rgbOf = (packed: number): number =>
 const colors = (view: ParticleContainer): Set<number> =>
   new Set(view.particleChildren.map((p) => rgbOf(p.color)));
 
-/** The radii and colours of the circles the lines draw, in order. */
-function circles(g: Graphics): { radius: number; color: number }[] {
-  const out: { radius: number; color: number }[] = [];
+interface Circle {
+  readonly radius: number;
+  readonly color: number;
+  readonly alpha: number;
+  readonly width: number;
+}
+
+/** The radii, colours, alphas and widths of the circles the lines draw, in order. */
+function circles(g: Graphics): Circle[] {
+  const out: Circle[] = [];
   for (const instruction of g.context.instructions) {
     const { path, style } = instruction.data as unknown as {
       path?: { shapePath: { shapePrimitives: { shape: { type?: string; radius?: number } }[] } };
-      style?: { color: number };
+      style?: { color: number; alpha: number; width: number };
     };
     for (const primitive of path?.shapePath.shapePrimitives ?? []) {
       const shape = primitive.shape;
       if (shape.type === 'circle' && shape.radius !== undefined) {
-        out.push({ radius: shape.radius, color: style?.color ?? -1 });
+        out.push({
+          radius: shape.radius,
+          color: style?.color ?? -1,
+          alpha: style?.alpha ?? -1,
+          width: style?.width ?? -1,
+        });
       }
     }
   }
@@ -136,6 +156,12 @@ describe('pulseAge (the sim’s pulse ticks, src/sim/systems/zones.ts)', () => {
     // An id past PULSE_TICKS, or a tick before it, wraps the same way.
     expect(pulseAge(37, 0, 52)).toBe(0);
     expect(pulseAge(37, 0, 53.5)).toBe(1.5);
+  });
+});
+
+describe('pulseBeat (a term-only zone’s pulse)', () => {
+  it('is 1 on a pulse, settling to 0 over BEAT_TICKS, and 0 before the first', () => {
+    expect([-1, 0, BEAT_TICKS / 2, BEAT_TICKS, 14].map(pulseBeat)).toEqual([0, 1, 0.5, 0, 0]);
   });
 });
 
@@ -229,6 +255,55 @@ describe('ZoneLayer (V2: the effect zones on every character run)', () => {
     expect(rims(burn, 500 + WAVE_TICKS)).toHaveLength(1);
     // 毒雲 hits nothing itself (its poison is its terms): no wave, so a floor of clouds is calm.
     expect(rims({ id: 5, radius: 100, ailment: 'poison' }, 500)).toHaveLength(1);
+  });
+
+  it('beats a zone that only applies its terms on each pulse: its rim brightens, then settles', () => {
+    const { lines, draw } = setup();
+    // Zone 5 made on tick 0 pulses on ticks 500, 515 …
+    const rim = (zone: Zone, tick: number): Circle => {
+      draw([zone], tick);
+      return circles(lines)[0] as Circle;
+    };
+    for (const zone of [
+      { id: 5, radius: 60, frost: 0.05 },
+      { id: 5, radius: 60, ailment: 'poison' },
+      { id: 5, radius: 60, ailment: 'bleed' },
+    ] satisfies Zone[]) {
+      const onPulse = rim(zone, 500);
+      const settled = rim(zone, 500 + BEAT_TICKS);
+      expect(onPulse.alpha).toBeGreaterThan(settled.alpha);
+      expect(onPulse.width).toBeGreaterThan(settled.width);
+      expect(rim(zone, 500 + 10)).toEqual(settled);
+    }
+    // A zone that hits sends its wave instead: its rim holds.
+    const burn: Zone = { id: 5, radius: 60, scale: 0.2, ailment: 'burn' };
+    expect(rim(burn, 500)).toEqual(rim(burn, 500 + BEAT_TICKS));
+  });
+
+  it('lets a poison cloud’s bubbles out mostly on its pulses', () => {
+    const { fx, draw } = setup();
+    const rise = vi.spyOn(fx, 'spawn');
+    const bubbles = (from: number, to: number): number => {
+      rise.mockClear();
+      // Frames of 16 ms through ticks from..to, 4 a tick, several cycles over.
+      for (let cycle = 0; cycle < 40; cycle++) {
+        for (let tick = from; tick < to; tick++) {
+          for (let f = 0; f < 4; f++) draw([{ id: 5, radius: 60, ailment: 'poison' }], tick, 16);
+        }
+      }
+      return rise.mock.calls.length / (to - from);
+    };
+    // Zone 5 pulses on tick 500: the ticks of its beat against the calm ones after.
+    expect(bubbles(500, 500 + BEAT_TICKS)).toBeGreaterThan(4 * bubbles(500 + BEAT_TICKS, 515));
+  });
+
+  it('blends the floor’s patches normally, so overlapping zones keep their colours', () => {
+    const { patches, lines, layer } = setup();
+    expect([patches.blendMode, lines.blendMode, layer.airView.blendMode]).toEqual([
+      'normal',
+      'add',
+      'add',
+    ]);
   });
 
   it('flares a zone whose pulse hit something, decaying over a few frames', () => {

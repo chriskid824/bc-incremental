@@ -58,10 +58,19 @@ const PLAYER = { x: 960, y: 540, life: 100, maxLife: 100, shield: 0 };
 const FRAME_MS = 16;
 const PLAYED_FRAMES = 50;
 
-/** Every part's rotation, scale, alpha and tint, depth first: what the clocks move. */
+/** Every part's visibility, place, rotation, scale, alpha and tint, depth first. */
 function pose(view: Container): number[][] {
   return [
-    [view.rotation, view.scale.x, view.scale.y, view.alpha, view.tint],
+    [
+      view.visible ? 1 : 0,
+      view.x,
+      view.y,
+      view.rotation,
+      view.scale.x,
+      view.scale.y,
+      view.alpha,
+      view.tint,
+    ],
     ...view.children.flatMap((child) => pose(child)),
   ];
 }
@@ -89,11 +98,14 @@ describe('Renderer.restart (docs/v3 C10 design §1.7, C10.5a)', () => {
   });
 
   it.each(['frostCrystal', 'magmaCore', 'teslaTower'] as const)(
-    'rewinds %s posed as a new one: an attack before the next frame reads its pose at clock zero',
+    'rewinds %s posed as a new one: no shard left in flight, the next attack reading clock zero',
     (id) => {
       const played = (rewind: boolean): ConstructCoreView => {
         const core = new ConstructCoreView(id);
         for (let f = 0; f < PLAYED_FRAMES; f++) core.update(PLAYER, FRAME_MS);
+        // An attack still playing when the run restarts: 霜晶's shards in flight.
+        core.attack(2.5);
+        for (let f = 0; f < 3; f++) core.update(PLAYER, FRAME_MS);
         core.reset();
         if (rewind) core.rewind();
         return core;
