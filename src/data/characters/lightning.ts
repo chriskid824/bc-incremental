@@ -82,9 +82,6 @@ const DEFAULT_ORDER: readonly string[] = [
   ...ranks('hub.might.might', 2),
   'outer.crit.heavy.execute',
   ...ranks('hub.might.might', 2),
-  'fusion.lightning.crit.core',
-  ...ranks('hub.might.might', 2),
-  ...ranks('fusion.lightning.crit.r1', 3),
   ...ranks('hub.might.might', 2),
   ...ranks(`${C}amplify.r6`, 2),
   `${C}amplify.overcharge`,
@@ -92,6 +89,15 @@ const DEFAULT_ORDER: readonly string[] = [
   ...ranks('hub.defense.r2', 3),
   'hub.defense.wave-shield',
   ...ranks('hub.might.might', 2),
+  `${C}main.threshold`,
+  ...ranks('hub.might.might', 2),
+  ...ranks(`${C}storm.r5`, 3),
+  ...ranks(`${C}storm.r6`, 3),
+  `${C}storm.thunderbolt`,
+  ...ranks('hub.might.might', 2),
+  'fusion.lightning.crit.core',
+  ...ranks('hub.might.might', 2),
+  ...ranks('fusion.lightning.crit.r1', 3),
   'outer.fire.main.entry',
   ...ranks('outer.fire.blaze.r1', 4),
   ...ranks('outer.fire.blaze.r2', 4),
@@ -101,12 +107,6 @@ const DEFAULT_ORDER: readonly string[] = [
   'fusion.lightning.fire.core',
   ...ranks('hub.might.might', 2),
   ...ranks('fusion.lightning.fire.r1', 3),
-  ...ranks('hub.might.might', 2),
-  `${C}main.threshold`,
-  ...ranks('hub.might.might', 2),
-  ...ranks(`${C}storm.r5`, 3),
-  ...ranks(`${C}storm.r6`, 3),
-  `${C}storm.thunderbolt`,
   ...ranks('hub.might.might', 2),
   ...ranks('hub.might.might', 20),
 ];
@@ -119,16 +119,16 @@ export const LIGHTNING = defineCharacter({
     branches: [
       // 分岔: the chain's jumps and reach. A fractional chain count is a chance of one more jump.
       centerBranch('fork', {
-        r1: ranked('chainCount', 0.15, 4, 'flat'),
+        r1: ranked('chainCount', 0.1, 4, 'flat'),
         r2: ranked('chainRange', 0.08, 4),
         // 分岔: every jump splits in 2 (ruling 3: every level forks).
         a: notable('fork', { rules: [{ id: 'chainFork', branches: 2 }] }),
-        r3: ranked('chainCount', 0.15, 3, 'flat'),
+        r3: ranked('chainCount', 0.1, 3, 'flat'),
         r4: ranked('chainRange', 0.08, 3),
         // 回彈: with no other enemy in reach the chain jumps back to the same one, twice at most
         // (答案：Boss).
         b: answers(notable('rebound', { rules: [{ id: 'chainRebound', bounces: 2 }] }), 'boss'),
-        r5: ranked('chainCount', 0.15, 3, 'flat'),
+        r5: ranked('chainCount', 0.1, 3, 'flat'),
         r6: ranked('chainRange', 0.08, 3),
         // 長弧: chain range +60%.
         c: notable('long-arc', { modifiers: [inc('chainRange', 0.6)] }),
@@ -136,19 +136,19 @@ export const LIGHTNING = defineCharacter({
       }),
       // 增幅: retention and the arc's damage.
       centerBranch('amplify', {
-        r1: ranked('damage', 0.15, 4, 'increased', ARCS),
+        r1: ranked('damage', 0.12, 4, 'increased', ARCS),
         r2: ranked('chainRetention', 0.02, 4, 'flat'),
         // 蓄電: from the 3rd jump on, each jump deals +15% instead of decaying (Hoshi's item 2,
         // default A: ×1.15 a level, compounding).
         a: notable('capacitor', { rules: [{ id: 'capacitor', fromJump: 3, factor: 1.15 }] }),
-        r3: ranked('damage', 0.15, 3, 'increased', ARCS),
+        r3: ranked('damage', 0.12, 3, 'increased', ARCS),
         r4: ranked('chainRetention', 0.02, 3, 'flat'),
         // 破盾電弧: chain hits ignore shields, the primary included (答案：盾兵; ruling 4).
         b: answers(
           notable('shield-arc', { modifiers: [flat('ignoreShield', 1, CHAIN)] }),
           'shielder',
         ),
-        r5: ranked('damage', 0.15, 3, 'increased', ARCS),
+        r5: ranked('damage', 0.12, 3, 'increased', ARCS),
         r6: ranked('chainRetention', 0.02, 3, 'flat'),
         // 過電: a fully shocked enemy that the arc hits takes one more hit of 50% (Hoshi's item
         // 1, default A; ruling 1: only the signature's hits count).

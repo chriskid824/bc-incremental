@@ -42,6 +42,12 @@ export const ACCEPTED_CHECK_FAILS: Readonly<Record<string, string>> = acceptedFa
   // With 霜晶 the median front at 30 min is 24 (霜晶 and 蜂巢), and 熔核's 27 sits 12.5 % above it.
   'newbie:all @ 30 min':
     'B3: 熔核 runs 12.5 % ahead of 霜晶 and 蜂巢 at 30 min; re-tune with the late game',
+  // B4 adds 雷塔. Its signature arc reaches the back rows from the first wave, so its first run,
+  // with no node, lasts to wave 5-6 (as 霜晶's faster fan), and its 60-min front reads the
+  // post-prestige climb back, as 熔核's and 霜晶's.
+  'pacing:lightning @ 0 min':
+    'B4: the arc reaches the back rows from wave 1; first run reaches wave 5-6, as ice @ 0 min',
+  'pacing:lightning @ 60 min': 'B4: post-prestige climb back, as fire @ 60 min',
   // bfb07af's bot fix: default shares greedy's memory, so once the preset order runs out it keeps
   // buying instead of stalling, and 蜂巢's sessions reach a median of about wave 84-87 at 180 min
   // (66.5-70.5 before). The game did not change. Hoshi's 11-05 answer keeps the numbers until the
