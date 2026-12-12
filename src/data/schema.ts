@@ -356,6 +356,7 @@ export const EffectSpecSchema = exact<EffectSpec>()(
         radius: finite.exactOptional(),
         maxTargets: finite.exactOptional(),
         order,
+        at: z.literal('player').exactOptional(),
       })
       .readonly(),
     z.strictObject({ kind: z.literal('heal'), lifePct: finite }).readonly(),

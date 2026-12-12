@@ -659,7 +659,11 @@ const EFFECTS: { readonly [K in CompiledEffectKind]: Executor<K> } = {
     const targets = ctx.effectTargets;
     const max = spec.maxTargets ?? Infinity;
     const nearest = spec.order === 'nearest';
-    const count = inArea(ctx, fx, centerX(ctx, fx, entry), centerY(ctx, fx, entry), max, nearest);
+    // At the player (冰霜新星's chill, beside its nova): the selector that fired it only said when.
+    const player = spec.at === 'player' ? ctx.player : null;
+    const x = player === null ? centerX(ctx, fx, entry) : player.x;
+    const y = player === null ? centerY(ctx, fx, entry) : player.y;
+    const count = inArea(ctx, fx, x, y, max, nearest);
     const { source, depth, origin } = entry;
     for (let i = 0; i < count; i++) {
       frostOne(ctx, targets[i] as Enemy, spec.amount, source, depth, origin);

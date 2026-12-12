@@ -1398,6 +1398,7 @@ describe('trigger validation', () => {
           { kind: 'push', distance: 0, radius: 100 },
           { kind: 'addFrost', amount: 0, maxTargets: 2 },
           { kind: 'addFrost', amount: 0.2, radius: -5, maxTargets: 1.5 },
+          { kind: 'addFrost', amount: 0.3, at: 'player' },
         ],
       }),
     ).toEqual([
@@ -1412,6 +1413,7 @@ describe('trigger validation', () => {
       `${at} do[4] maxTargets needs a radius`,
       `${at} do[5] radius must be > 0 (got -5)`,
       `${at} do[5] maxTargets must be a positive integer (got 1.5)`,
+      `${at} do[6] at needs a radius`,
     ]);
     expect(triggerIssues({ on: 'hit', do: [] })).toEqual([`${at} needs at least one effect`]);
     expect(

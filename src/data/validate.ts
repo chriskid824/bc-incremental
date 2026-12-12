@@ -1636,6 +1636,9 @@ function effectIssues(
       if (effect.order !== undefined && effect.radius === undefined) {
         issues.push(orderIssue(effect.order));
       }
+      if (effect.at !== undefined && effect.radius === undefined) {
+        issues.push('at needs a radius');
+      }
       break;
     case 'heal':
       positive('lifePct', effect.lifePct);

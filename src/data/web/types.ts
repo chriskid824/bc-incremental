@@ -255,12 +255,13 @@ export interface Skin {
 export type PayloadType = 'status' | 'placement' | 'self';
 
 /** The fields a center event decides (§4.1 place()): an author never writes them (merge row 20). */
-type Placed = 'slashLine' | 'projectiles' | 'nova';
+type Placed = 'slashLine' | 'projectiles' | 'nova' | 'addFrost';
 export type PayloadEffect =
   | Exclude<EffectSpec, { readonly kind: Placed }>
   | Omit<Extract<EffectSpec, { readonly kind: 'slashLine' }>, 'from' | 'toward'>
   | Omit<Extract<EffectSpec, { readonly kind: 'projectiles' }>, 'from'>
-  | Omit<Extract<EffectSpec, { readonly kind: 'nova' }>, 'at'>;
+  | Omit<Extract<EffectSpec, { readonly kind: 'nova' }>, 'at'>
+  | Omit<Extract<EffectSpec, { readonly kind: 'addFrost' }>, 'at'>;
 
 /** The bonus a template fusion adds beside its payload (impl:320; D13). */
 export type BonusSpec =

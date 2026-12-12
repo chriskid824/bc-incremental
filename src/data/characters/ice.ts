@@ -177,7 +177,8 @@ export const ICE = defineCharacter({
         r1: ranked('maxLife', 0.1, 4),
         r2: ranked('lifeRegen', 0.003, 4, 'flat'),
         // 冰霜新星: an enemy within 120 sets off a frost nova (4 s cooldown): a presence poll
-        // every 0.25 s (lead ruling A5), the nova at you, damage and chill (Hoshi's A5 default).
+        // every 0.25 s (lead ruling A5), the nova at you, damage and chill (Hoshi's A5 default),
+        // the chill at you too, on the nova's ring, not round the enemy that set it off.
         a: notable('frost-nova', {
           triggers: [
             {
@@ -187,7 +188,7 @@ export const ICE = defineCharacter({
               target: { pick: 'nearest', from: 'player', range: 120 },
               do: [
                 { kind: 'nova', radius: 120, damagePct: 0.5, element: 'cold', at: 'player' },
-                { kind: 'addFrost', amount: 0.3, radius: 120, maxTargets: 64 },
+                { kind: 'addFrost', amount: 0.3, radius: 120, maxTargets: 64, at: 'player' },
               ],
             },
           ],
