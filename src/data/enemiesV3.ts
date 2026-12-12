@@ -9,7 +9,7 @@
 
 import type { EnemyDef, EnemyId } from './types';
 
-/** 「中性的白灰輪廓」 (game-design-v3 §6): every v3 type but the treasure. */
+/** 「v3 的新敵人維持中性白灰」 (game-design-v3 §11.6): every v3 type but the treasure. */
 const NEUTRAL = 0xe8ecf2;
 
 export const V3_ENEMIES = {

@@ -4,10 +4,10 @@
  * (盾兵's half-circle shield, 召喚者's orbiting triangles, 寶藏怪's glow, 洋蔥's shells, 稜鏡's
  * mirror outline, an elite's 元素護盾 shell and 守護 ring) and a symbol for every affix. Hulls are white and take the type's
  * color by tint (src/render/enemyView.ts). M1's polygons and the v3 types share one style, a
- * dark backing, a soft halo and a white outline over a translucent fill (gd §6 「中性的白灰輪廓＋
- * 半透明填色」), since 2026-12-12 with a near-opaque backing, a heavier outline and a fainter
- * inner mark, so each body reads as solid against the effects (the slice image's 「暗填色＋亮邊」);
- * EnemyLayer lays a soft glow in each body's colour under the crowd. Affix symbols are white with no color (gd:703: color is the
+ * near-opaque dark backing, a soft halo and a heavy white outline over a translucent fill, with a
+ * faint inner mark (gd §11.6 「深色填色＋亮邊＋同色淡光暈」, the slice-image pass of 2026-12-12),
+ * so each body reads as solid against the effects; EnemyLayer lays the soft glow in each body's
+ * colour under the crowd. Affix symbols are white with no color (gd:703: color is the
  * characters'). DOM-free, so the tests reach every drawer. Sizes are in arena units, most as a
  * share of the def's radius r; every number below is an initial value (初始值), picked to read at
  * a glance at 1× and to keep each look inside its 200-unit cell of the `?enemies` grid.
