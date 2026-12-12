@@ -257,6 +257,7 @@
   "result.tip.heavy": "One {enemy} hit takes {damage} of your {life} life. Kill it before it arrives with damage and attack speed, or raise your life with nodes like {vitality}.",
   "result.tip.swarm": "{enemies} kept getting through. Kill faster with damage and attack speed, or survive longer with Life nodes like {vitality}.",
   "result.tip.glassCannon": "{glassCannon} sets your life to 1, so any enemy that reaches you ends the run. Kill faster with damage and attack speed, or respec for free with \"Refund all\" in the talent web.",
+  "hud.interestRun": "Interest this run",
   "hud.shardsRun": "Shards this run",
   "hud.coresRun": "Cores this run",
   "hud.timeLeft": "Time left {time}",

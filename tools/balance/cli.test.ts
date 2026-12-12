@@ -219,13 +219,12 @@ describe('balance CLI', () => {
     expect(demo.every((config) => config.scope === 'demoA')).toBe(true);
   });
 
-  it('exits 2 for a character without a center in the registered content', async () => {
+  it('exits 2 for a character without a center in its content', async () => {
     expect(characterOptions(['--character', 'lightning']).content).toBe('registered');
+    // From B4 every registered character has a center; B3's fixture has no 雷塔 center yet.
     const one = capture();
-    expect(await main(['--character', 'lightning'], one)).toBe(2);
-    expect(one.lines.join('\n')).toMatch(
-      /lightning has no center in the registered content \(built: fire, ice, summon\).*--content fixture/s,
-    );
+    expect(await main(['--character', 'lightning', '--content', 'fixture:B3'], one)).toBe(2);
+    expect(one.lines.join('\n')).toMatch(/lightning has no center in the .*content/s);
   });
 
   it('refuses what character sessions cannot run', async () => {

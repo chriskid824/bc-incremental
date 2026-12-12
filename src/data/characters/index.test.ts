@@ -90,16 +90,15 @@ describe('the characters (D14, F44)', () => {
     expect(CharacterDefSchema.safeParse(def).success).toBe(true);
   });
 
-  it.each(CHARACTER_IDS.filter((c) => c === 'lightning'))(
-    'builds %s as 「製作中」: no center, no ascendancies, no 預設 build',
-    (c) => {
-      const def = CHARACTERS[c];
-      expect([def.center, def.ascendancies, def.defaultOrder]).toEqual([null, null, []]);
-      expect(def.archetype).toBe(c);
-      expect(def.arena).toBe(c);
-      expect(CharacterDefSchema.safeParse(def).success).toBe(true);
-    },
-  );
+  it('builds lightning (B4) with its center and its 預設 build; its ascendancies are B5s', () => {
+    const def = CHARACTERS.lightning;
+    expect(def.center?.nodes).toHaveLength(40);
+    expect(def.ascendancies).toBeNull();
+    expect(def.defaultOrder.length).toBeGreaterThan(0);
+    expect(def.archetype).toBe('lightning');
+    expect(def.arena).toBe('lightning');
+    expect(CharacterDefSchema.safeParse(def).success).toBe(true);
+  });
 
   it('gives each character its own construct, in CONSTRUCT_IDS order', () => {
     expect(CHARACTER_IDS.map((c) => CHARACTERS[c].construct)).toEqual([...CONSTRUCT_IDS]);

@@ -155,6 +155,7 @@ function setStacks(ctx: RunContext, stacks: number): void {
   const cs = ctx.sys.combo;
   if (stacks === cs.stacks) return;
   cs.stacks = stacks;
+  ctx.state.comboStacks = stacks;
   const ev = ctx.evalInput;
   ev.comboStacks = stacks;
   const scaled = cs.scaled;

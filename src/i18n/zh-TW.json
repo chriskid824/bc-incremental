@@ -257,6 +257,7 @@
   "result.tip.heavy": "{enemy}撞一下就扣 {damage} 生命，你的生命上限是 {life}。用傷害和攻擊速度在它靠近前打死它，或點「{vitality}」這類生命節點撐過這一下。",
   "result.tip.swarm": "{enemies}一直衝到你身邊。用傷害和攻擊速度清得更快，或點「{vitality}」這類生命節點撐得更久。",
   "result.tip.glassCannon": "「{glassCannon}」讓你的生命變成 1，任何敵人碰到你這局就結束。用傷害和攻擊速度清得更快，或到天賦網用「全部退回」免費洗點。",
+  "hud.interestRun": "本局利息",
   "hud.shardsRun": "本局碎片",
   "hud.coresRun": "本局核心",
   "hud.timeLeft": "時限倒數 {time}",

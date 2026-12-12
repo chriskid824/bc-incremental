@@ -23,6 +23,7 @@ import type { EnemyState } from '../sim';
 import { frostMeter, holdsFrozen } from '../sim/ailments/frost';
 import { liveBurnStacks } from '../sim/ailments/records';
 import { livePoisonStacks } from '../sim/ailments/rings';
+import { activeShockStacks } from '../sim/ailments/shock';
 import type { Enemy } from '../sim/systems/context';
 import type { Bursts } from './bursts';
 import type { EnemySpot } from './drones';
@@ -49,6 +50,14 @@ const BURN_TINT_FLICKER = 0.06;
 /** Poison visuals stop growing at this many stacks. */
 const POISON_VISUAL_STACKS = 6;
 /** How far a poisoned enemy's tint leans toward the poison green: base, at full stacks, pulse. */
+/**
+ * How far a shocked enemy's tint leans toward the shock purple: base, more with its stacks up to
+ * SHOCK_VISUAL_STACKS, and a crackle that flickers on for a few frames at a time.
+ */
+const SHOCK_TINT = 0.22;
+const SHOCK_TINT_STACKS = 0.18;
+const SHOCK_TINT_CRACKLE = 0.3;
+const SHOCK_VISUAL_STACKS = 10;
 const POISON_TINT = 0.2;
 const POISON_TINT_STACKS = 0.14;
 const POISON_TINT_PULSE = 0.08;
@@ -195,6 +204,17 @@ export class EnemyLayer {
           tint,
           COLORS.poison,
           POISON_TINT + POISON_TINT_STACKS * k + POISON_TINT_PULSE * pulse,
+        );
+      }
+      const shock = activeShockStacks(record, tick);
+      if (shock > 0) {
+        // On for about a third of the time, in short bursts, like an arc catching.
+        const crackle = Math.sin(seconds * 41 + enemy.id * 2.3) > 0.45 ? 1 : 0;
+        const k = Math.min(shock, SHOCK_VISUAL_STACKS) / SHOCK_VISUAL_STACKS;
+        tint = mixColor(
+          tint,
+          COLORS.shock,
+          SHOCK_TINT + SHOCK_TINT_STACKS * k + SHOCK_TINT_CRACKLE * crackle,
         );
       }
       // SimState.enemies are the run's Enemy records (src/sim/systems/context.ts). One scan of its

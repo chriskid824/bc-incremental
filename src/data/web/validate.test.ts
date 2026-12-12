@@ -32,6 +32,9 @@ vi.mock('../rules', async (importOriginal) => {
 
 const BATCHES: readonly Batch[] = ['B1', 'B2', 'B3', 'B4', 'B5'];
 
+/** src/data/rules.ts' POLICY_RULES as landed (rules.test.ts pins the real list). */
+const POLICY_RULES_LANDED = ['chainFork', 'chainRebound', 'capacitor'];
+
 /** Writes `value` at `key` of `target`, whatever their types: a planted fault. */
 function set(target: object, key: string, value: unknown): void {
   Reflect.set(target, key, value);
@@ -94,7 +97,14 @@ describe('the fixture under the load-time checks (§4.8)', () => {
 
   it('parses B1 without FIRST_PICK, and loads the registered content', () => {
     expect(parseContent(fixtureContent('B1')).hub).not.toBeNull();
-    expect(Object.keys(loadContent().characters)).toEqual(['fire', 'ice', 'lightning', 'summon']);
+    // 雷塔's center holds the landed chain-policy rules (B4), which the mock above leaves out.
+    const saved = [...rules.policy];
+    rules.policy.splice(0, rules.policy.length, ...POLICY_RULES_LANDED);
+    try {
+      expect(Object.keys(loadContent().characters)).toEqual(['fire', 'ice', 'lightning', 'summon']);
+    } finally {
+      rules.policy.splice(0, rules.policy.length, ...saved);
+    }
   });
 });
 

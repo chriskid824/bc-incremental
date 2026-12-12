@@ -863,6 +863,86 @@ function ruleIssues(rule: RuleSpec): string[] {
     case 'bulletHell':
     case 'frozenNoSplit':
       break;
+    case 'endlessCombo':
+    case 'compoundInterest':
+      break;
+    case 'chainFork':
+      if (!(isPositiveInt(rule.branches) && rule.branches >= 2 && rule.branches <= 4)) {
+        issues.push(`chainFork.branches must be an integer in [2, 4] (got ${rule.branches})`);
+      }
+      break;
+    case 'chainRebound':
+      if (!isPositiveInt(rule.bounces)) {
+        issues.push(`chainRebound.bounces must be a positive integer (got ${rule.bounces})`);
+      }
+      break;
+    case 'capacitor':
+      if (!isPositiveInt(rule.fromJump)) {
+        issues.push(`capacitor.fromJump must be a positive integer (got ${rule.fromJump})`);
+      }
+      if (!(Number.isFinite(rule.factor) && rule.factor > 0 && rule.factor <= 2)) {
+        issues.push(`capacitor.factor must be in (0, 2] (got ${rule.factor})`);
+      }
+      break;
+    case 'comboInertia':
+      if (!(rule.idleKeep > 0 && rule.idleKeep < 1)) {
+        issues.push(`comboInertia.idleKeep must be in (0, 1) (got ${rule.idleKeep})`);
+      }
+      break;
+    case 'afterimage':
+      if (!(rule.delaySec > 0 && Number.isFinite(rule.delaySec))) {
+        issues.push(`afterimage.delaySec must be finite and > 0 (got ${rule.delaySec})`);
+      }
+      if (!(rule.damagePct > 0 && Number.isFinite(rule.damagePct))) {
+        issues.push(`afterimage.damagePct must be finite and > 0 (got ${rule.damagePct})`);
+      }
+      break;
+    case 'fuse':
+      if (!isPositiveInt(rule.burnStacks)) {
+        issues.push(`fuse.burnStacks must be a positive integer (got ${rule.burnStacks})`);
+      }
+      if (!(rule.fraction > 0 && rule.fraction <= 1)) {
+        issues.push(`fuse.fraction must be in (0, 1] (got ${rule.fraction})`);
+      }
+      break;
+    case 'iceChain':
+      if (!(rule.frostPct > 0 && rule.frostPct <= 1)) {
+        issues.push(`iceChain.frostPct must be in (0, 1] (got ${rule.frostPct})`);
+      }
+      if (!(rule.frozenMore >= 0 && Number.isFinite(rule.frozenMore))) {
+        issues.push(`iceChain.frozenMore must be finite and >= 0 (got ${rule.frozenMore})`);
+      }
+      break;
+    case 'voltBee':
+      for (const field of ['every', 'maxLive', 'jumps'] as const) {
+        if (!(Number.isInteger(rule[field]) && rule[field] >= (field === 'jumps' ? 0 : 1))) {
+          issues.push(`voltBee.${field} must be a whole number (got ${rule[field]})`);
+        }
+      }
+      for (const field of ['lifeSec', 'everySec', 'damagePct'] as const) {
+        if (!(rule[field] > 0 && Number.isFinite(rule[field]))) {
+          issues.push(`voltBee.${field} must be finite and > 0 (got ${rule[field]})`);
+        }
+      }
+      break;
+    case 'thunderZone':
+      if (!(rule.everySec > 0 && Number.isFinite(rule.everySec))) {
+        issues.push(`thunderZone.everySec must be finite and > 0 (got ${rule.everySec})`);
+      }
+      if (!(rule.damagePct > 0 && Number.isFinite(rule.damagePct))) {
+        issues.push(`thunderZone.damagePct must be finite and > 0 (got ${rule.damagePct})`);
+      }
+      break;
+    case 'permafrostGrowth':
+      if (!(rule.growth > 0 && Number.isFinite(rule.growth))) {
+        issues.push(`permafrostGrowth.growth must be finite and > 0 (got ${rule.growth})`);
+      }
+      if (!(rule.maxGrowth >= rule.growth && Number.isFinite(rule.maxGrowth))) {
+        issues.push(
+          `permafrostGrowth.maxGrowth must be finite and >= growth (got ${rule.maxGrowth})`,
+        );
+      }
+      break;
     case 'cannon':
       // The engine refuses a turret rate factor that is not finite and above 0, and a negative splash.
       if (!(Number.isFinite(rule.rateMult) && rule.rateMult > 0)) {
@@ -2143,6 +2223,18 @@ function ruleDamageModifiers(rule: RuleSpec): Modifier[] {
     case 'shatterChain':
     case 'bulletHell':
     case 'frozenNoSplit':
+    case 'chainFork':
+    case 'chainRebound':
+    case 'capacitor':
+    case 'comboInertia':
+    case 'endlessCombo':
+    case 'afterimage':
+    case 'compoundInterest':
+    case 'fuse':
+    case 'iceChain':
+    case 'voltBee':
+    case 'thunderZone':
+    case 'permafrostGrowth':
       return [];
   }
 }

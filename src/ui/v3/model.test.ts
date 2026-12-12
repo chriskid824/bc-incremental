@@ -91,7 +91,7 @@ describe('outerStates (gd §2.4)', () => {
     expect(outerStates(web, start(0), new Set(['greed'])).get('greed')).toBe('hidden');
   });
 
-  it('marks the outers the registered content has not written as absent', () => {
+  it('marks no outer absent once every outer is written (B4)', () => {
     const fire = assembleWeb(loadContent(), 'fire', FULL_SCOPE);
     const states = outerStates(fire, start(15), new Set());
     expect(states.get('crit')).toBe('collapsed');
@@ -99,7 +99,7 @@ describe('outerStates (gd §2.4)', () => {
     expect(states.get('ice')).toBe('collapsed');
     expect(states.get('summon')).toBe('collapsed');
     expect(states.get('lightning')).toBe('collapsed');
-    expect(states.get('thorns')).toBe('absent');
+    expect([...states.values()]).not.toContain('absent');
     expect(states.get('greed')).toBe('hidden');
   });
 });

@@ -337,7 +337,7 @@ describe('SegmentLineLayer', () => {
       [POOL_STYLE.glow, POOL_STYLE.glowWidth, poolLinks],
       [POOL_STYLE.core, POOL_STYLE.coreWidth, poolLinks],
     ]);
-    // The chain lightning's cyan for shocked links, a cooler blue for the pool's.
+    // The chain lightning's purple for shocked links, a cooler blue for the pool's.
     expect([SHOCK_STYLE.glow, POOL_STYLE.glow]).toEqual([COLORS.chain, COLORS.droneLink]);
     for (const s of drawn) {
       expect(s.alpha).toBeGreaterThan(0);

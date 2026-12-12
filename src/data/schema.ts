@@ -731,6 +731,32 @@ export const RuleSpecSchema = exact<RuleSpec>()(
     z.strictObject({ id: z.literal('shatterChain') }).readonly(),
     z.strictObject({ id: z.literal('bulletHell') }).readonly(),
     z.strictObject({ id: z.literal('frozenNoSplit') }).readonly(),
+    z.strictObject({ id: z.literal('chainFork'), branches: finite }).readonly(),
+    z.strictObject({ id: z.literal('chainRebound'), bounces: finite }).readonly(),
+    z.strictObject({ id: z.literal('capacitor'), fromJump: finite, factor: finite }).readonly(),
+    z.strictObject({ id: z.literal('comboInertia'), idleKeep: finite }).readonly(),
+    z.strictObject({ id: z.literal('endlessCombo') }).readonly(),
+    z.strictObject({ id: z.literal('afterimage'), delaySec: finite, damagePct: finite }).readonly(),
+    z.strictObject({ id: z.literal('compoundInterest') }).readonly(),
+    z.strictObject({ id: z.literal('fuse'), burnStacks: finite, fraction: finite }).readonly(),
+    z.strictObject({ id: z.literal('iceChain'), frostPct: finite, frozenMore: finite }).readonly(),
+    z
+      .strictObject({
+        id: z.literal('voltBee'),
+        every: finite,
+        lifeSec: finite,
+        maxLive: finite,
+        everySec: finite,
+        jumps: finite,
+        damagePct: finite,
+      })
+      .readonly(),
+    z
+      .strictObject({ id: z.literal('thunderZone'), everySec: finite, damagePct: finite })
+      .readonly(),
+    z
+      .strictObject({ id: z.literal('permafrostGrowth'), growth: finite, maxGrowth: finite })
+      .readonly(),
     z
       .strictObject({
         id: z.literal('bulletRain'),

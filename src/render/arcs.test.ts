@@ -56,7 +56,20 @@ describe('the renderer’s hit arcs', () => {
   it('draws a bolt for every hit that comes from a point, a jump’s or a chainBolt’s arc’d first hit, as wide as a first jump’s (E7)', () => {
     // Planted bug: the arc kept to the jumps (chainIndex > 0), so an arc'd first hit draws none.
     expect(source).toMatch(
-      /if \(event\.fromX !== null && event\.fromY !== null\) \{\s*this\.arcs\.add\(event\.fromX, event\.fromY, x, y, Math\.max\(1, event\.chainIndex\)\);\s*this\.bursts\.chain\(x, y\);\s*\} else if \(!crit\) \{/,
+      /if \(event\.fromX !== null && event\.fromY !== null\) \{\s*this\.arcs\.add\(event\.fromX, event\.fromY, x, y, Math\.max\(1, event\.chainIndex\)\);\s*this\.circuitLights\?\.add\(event\.fromX, event\.fromY, x, y\);\s*this\.bursts\.chain\(x, y\);\s*\} else if \(!crit\) \{/,
     );
+  });
+
+  it('draws 三相雷’s discharge as a first jump’s bolt from the coils to its target’s hit', () => {
+    // Planted bugs: the discharge event dropped (雷塔's attack draws nothing); its list never
+    // cleared, so a later hit on the same enemy draws a discharge.
+    expect(source).toMatch(
+      /case 'discharge':\s*(\/\/[^\n]*\s*)*this\.discharges\.push\(event\.targetId\);/,
+    );
+    expect(source).toMatch(
+      /const discharge = event\.chainIndex === 0 \? this\.discharges\.indexOf\(event\.targetId\) : -1;/,
+    );
+    expect(source).toMatch(/this\.arcs\.add\(fromX, fromY, x, y, 1\);/);
+    expect(source).toMatch(/this\.discharges\.length = 0;\s*\}\n/);
   });
 });

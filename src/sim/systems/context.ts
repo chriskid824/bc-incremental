@@ -22,7 +22,7 @@ import { statAt, staticInput } from '../build/eval';
 import type { EvalInput } from '../build/eval';
 import type { ModTable } from '../build/modTable';
 import { SCOPED_INDEX } from '../build/modTable';
-import { countOf, sizeOf } from '../build/size';
+import { auraReach, countOf, goldRingRadius, sizeOf } from '../build/size';
 import {
   ailmentCredit,
   jumpCredit,
@@ -63,7 +63,7 @@ import {
   shotsInFlight,
   slotRow,
 } from '../emitters/types';
-import type { ChainBudget, EmitterRuntime, Payload } from '../emitters/types';
+import type { ChainBudget, EmitterRuntime, OrbitSpec, Payload } from '../emitters/types';
 import type { SpatialGrid } from '../grid';
 import type {
   CenterEventScratch,
@@ -84,6 +84,8 @@ import {
 import type {
   CounterId,
   EnemyState,
+  OrbitView,
+  PlayerRingsView,
   PlayerState,
   ProjectileState,
   RunConfig,
@@ -841,6 +843,34 @@ function comboLayout(
  * Builds the context of one run; the config must already be validated. testModules are for
  * tests only (src/sim/rules/module.ts).
  */
+/**
+ * The run's rings round the player (SimState.rings, E19) for `build` with `emitters`: the aura's
+ * reach while an aura emitter is there, the gold ring, the full combo while the combo counts,
+ * and each orbit emitter's ring with its orbs (OrbMemory.n), none of 0 orbs.
+ */
+function playerRings(build: CompiledBuild, emitters: readonly EmitterRuntime[]): PlayerRingsView {
+  const orbits: OrbitView[] = [];
+  let aura = false;
+  for (const em of emitters) {
+    if (em.spec.kind === 'aura') aura = true;
+    if (em.spec.kind !== 'orbit' || em.orbs === null || em.orbs.n <= 0) continue;
+    const spec = em.spec as OrbitSpec;
+    orbits.push({
+      radius: spec.radius,
+      count: em.orbs.n,
+      revPerSec: spec.revPerSec,
+      orbRadius: spec.orbRadius,
+    });
+  }
+  const flags = build.flags;
+  return {
+    auraRadius: aura ? auraReach(build) : 0,
+    goldRingRadius: goldRingRadius(build),
+    comboFull: flags.combo ? (flags.comboFull ?? flags.comboCap) : 0,
+    orbits,
+  };
+}
+
 export function createRunContext(
   config: RunConfig,
   data: GameData,
@@ -983,6 +1013,8 @@ export function createRunContext(
     shardsSpent: ZERO,
     interestShards: ZERO,
     interestPayouts: 0,
+    comboStacks: 0,
+    rings: playerRings(build, emitters),
     cores: 0,
     finished: false,
     sources: sources.names,

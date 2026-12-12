@@ -1,7 +1,7 @@
 /**
  * Chain lightning: jagged bolts between chain hits, redrawn into one additive Graphics each
  * frame. A bolt re-rolls its zigzag every few frames while it lives, so it flickers like an
- * electric arc; it is a wide cyan glow with a white-hot core, thinner on later jumps. Pooled
+ * electric arc; it is a wide purple glow (COLORS.chain) with a white-hot core, thinner on later jumps. Pooled
  * and capped; when full, the oldest bolt is replaced.
  */
 
