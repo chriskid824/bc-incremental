@@ -26,6 +26,7 @@ import {
   recordSeenEnemies,
   selectCharacter,
   serializeProfile,
+  setLoadout,
   setProgress,
   setSpeed,
   setStartWave,
@@ -458,6 +459,16 @@ describe('derived values (T7; F7)', () => {
       p = withProgress(p, c, { bestWave, cycleBest: 0 });
     }
     expect(legacyMilestones(p).waves).toEqual({ fire: 0, ice: 30, lightning: 60, summon: 100 });
+  });
+
+  it('saves a loadout to a slot, copied, and empties it with null (setLoadout)', () => {
+    const ranks = { 'fire.center.a': 2 };
+    const p = setLoadout(FRESH, 'ice', 1, ranks);
+    expect(p.characters.ice.loadouts).toEqual([null, ranks, null]);
+    expect(p.characters.ice.loadouts[1]).not.toBe(ranks);
+    expect(p.characters.fire.loadouts).toEqual([null, null, null]);
+    expect(setLoadout(p, 'ice', 1, null).characters.ice.loadouts).toEqual([null, null, null]);
+    expect(() => setLoadout(FRESH, 'ice', 3, ranks)).toThrow(RangeError);
   });
 
   it('turns the milestones into every run’s bonus (legacyOf)', () => {

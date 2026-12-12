@@ -31,6 +31,7 @@ export const PALETTE = {
   ready: '#7ee08a',
   /** 建議節點 (gd §8 item 8): the death review's marks. */
   suggested: '#ffd166',
+  found: '#7fe7ff',
 } as const;
 
 export interface RenderOptions {
@@ -42,6 +43,11 @@ export interface RenderOptions {
   readonly path?: ReadonlySet<string>;
   /** The death review's suggested nodes (gd §8 item 8), ringed. */
   readonly suggested?: ReadonlySet<string>;
+  /**
+   * 搜尋 and 外盤篩選 (gd §8 items 3, 4): the nodes they find, ringed, every other node and edge
+   * faded; null or absent for none.
+   */
+  readonly highlight?: ReadonlySet<string> | null;
 }
 
 const esc = (text: string): string =>
@@ -230,6 +236,9 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
   const shows = LEVEL_SHOWS[level];
   const path = options.path ?? new Set<string>();
   const suggested = options.suggested ?? new Set<string>();
+  const highlight = options.highlight ?? null;
+  /** A faded element's opacity attribute while a filter is on, else nothing. */
+  const fade = (lit: boolean): string => (highlight === null || lit ? '' : ' opacity="0.16"');
   const parts: string[] = [];
   const front: string[] = [];
   const owned = new Set(model.nodes.filter((v) => v.rank > 0).map((v) => v.id));
@@ -247,7 +256,7 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
           : PALETTE.edge;
     const width = edge.lit || onPath ? 8 : 5;
     parts.push(
-      `<line class="v3p-edge" x1="${n(edge.from.x)}" y1="${n(edge.from.y)}" x2="${n(edge.to.x)}" y2="${n(edge.to.y)}" stroke="${color}" stroke-width="${width}"/>`,
+      `<line class="v3p-edge" x1="${n(edge.from.x)}" y1="${n(edge.from.y)}" x2="${n(edge.to.x)}" y2="${n(edge.to.y)}" stroke="${color}" stroke-width="${width}"${fade(highlight !== null && highlight.has(edge.a) && highlight.has(edge.b))}/>`,
     );
   }
 
@@ -274,9 +283,13 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
       onPath ? PALETTE.path : stroke,
       PALETTE.fillDark,
     );
+    const found = highlight !== null && highlight.has(node.id);
+    const ring = found
+      ? `<circle class="v3p-found" r="42" fill="none" stroke="${PALETTE.found}" stroke-width="6"/>`
+      : '';
     parts.push(
-      `<g class="v3p-node" data-id="${esc(node.id)}" data-state="${node.state}" data-kind="${node.kind}"${onPath ? ' data-path="true"' : ''}${mark === '' ? '' : ' data-suggested="true"'} transform="translate(${n(node.at.x)} ${n(node.at.y)})">` +
-        `<circle class="v3p-hit" r="40" fill="transparent"/>${mark}${halo}${shape}</g>`,
+      `<g class="v3p-node" data-id="${esc(node.id)}" data-state="${node.state}" data-kind="${node.kind}"${onPath ? ' data-path="true"' : ''}${mark === '' ? '' : ' data-suggested="true"'}${found ? ' data-found="true"' : ''}${fade(found || node.kind === 'signature')} transform="translate(${n(node.at.x)} ${n(node.at.y)})">` +
+        `<circle class="v3p-hit" r="40" fill="transparent"/>${ring}${mark}${halo}${shape}</g>`,
     );
     if (shows.nodeLabels) {
       const below = { x: node.at.x, y: node.at.y };

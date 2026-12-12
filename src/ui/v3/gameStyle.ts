@@ -8,6 +8,15 @@ const STYLE_ID = 'bc-game-game-style';
 
 const CSS = `
 /* 傷害分佈 on the result card. */
+.bc-game-clear {
+  margin: 4px 0 10px;
+  padding: 12px 14px;
+  border: 1px solid #ffd23f;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(255, 210, 63, 0.16), rgba(255, 210, 63, 0.04));
+}
+.bc-game-clear-title { font-size: 36px; font-weight: 900; color: #ffd23f; letter-spacing: 0.04em; }
+.bc-game-clear-line { margin-top: 4px; }
 .bc-game-damage { margin-top: 14px; }
 .bc-game-damage-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
 .bc-game-damage-heading { margin: 8px 0 4px; }
@@ -56,6 +65,59 @@ const CSS = `
 .bc-game-select-title { font-size: 34px; font-weight: 800; }
 .bc-game-select-sub { font-size: 15px; color: #8e98b3; margin-top: 4px; }
 .bc-game-select-hint { font-size: 14px; color: #8e98b3; }
+.bc-game-select-codex {
+  margin-top: 10px;
+  padding: 6px 16px;
+  font: inherit;
+  font-size: 14px;
+  color: #e8c46a;
+  background: #1a1d28;
+  border: 1px solid #6b5a2a;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.bc-game-select-codex:hover { border-color: #e8c46a; }
+.bc-codex {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 6, 10, 0.78);
+  z-index: 5;
+}
+.bc-codex-panel {
+  max-width: min(1180px, 96vw);
+  max-height: 92vh;
+  overflow: auto;
+  padding: 18px 22px;
+  background: #11141d;
+  border: 1px solid #2a3042;
+  border-radius: 10px;
+}
+.bc-codex-head { display: flex; align-items: baseline; gap: 16px; }
+.bc-codex-title { font-size: 24px; font-weight: 800; }
+.bc-codex-count { font-size: 15px; color: #8e98b3; flex: 1; }
+.bc-codex-close { font: inherit; font-size: 14px; padding: 4px 12px; color: #d6dbe8; background: #1d2130; border: 1px solid #39405a; border-radius: 6px; cursor: pointer; }
+.bc-codex-hint { font-size: 13px; color: #8e98b3; margin: 6px 0 12px; }
+.bc-codex-row { margin-bottom: 12px; }
+.bc-codex-char { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.bc-codex-cells { display: grid; grid-template-columns: repeat(11, minmax(88px, 1fr)); gap: 6px; }
+.bc-codex-cell {
+  padding: 6px 6px 5px;
+  min-height: 52px;
+  background: #181c28;
+  border: 1px solid #343b52;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.bc-codex-hand { border-color: #b8923a; box-shadow: inset 0 0 0 1px rgba(232, 196, 106, 0.25); }
+.bc-codex-unknown { opacity: 0.55; }
+.bc-codex-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-codex-unknown .bc-codex-name { color: #6d7590; }
+.bc-codex-pair { color: #8e98b3; margin-top: 2px; }
+.bc-codex-best { color: #7fe7ff; margin-top: 2px; }
 .bc-game-select-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; padding: 0 16px; }
 .bc-game-card {
   --c: #b6bfd6;

@@ -43,6 +43,11 @@ export interface V3ResultInfo extends V3RunEndFacts {
   readonly control: ControlCounts;
   /** 建議 (gd §8 items 8 and 14, A.4), after a death: null otherwise. */
   readonly suggestions?: V3Suggestions | null;
+  /**
+   * 破關 (gd:727): the run killed 奇點; `firstClear` when it is the account's first, which also
+   * opens the third fusion slot (gd:788).
+   */
+  readonly cleared?: { readonly firstClear: boolean } | null;
 }
 
 /** The death review's suggestions, named: the web rings the nodes. */
@@ -131,7 +136,19 @@ export class V3ResultPanel {
       rows.append(el(doc, 'dt', '', label), el(doc, 'dd', '', value));
     }
 
-    const parts: HTMLElement[] = [head, title, cause, rows];
+    const parts: HTMLElement[] = [head];
+    if (info.cleared !== undefined && info.cleared !== null) {
+      const clear = el(doc, 'div', 'bc-game-clear');
+      clear.append(
+        el(doc, 'div', 'bc-game-clear-title', t('v3.result.clear.title')),
+        el(doc, 'div', 'bc-game-clear-line', t('v3.result.clear.line')),
+      );
+      if (info.cleared.firstClear) {
+        clear.append(el(doc, 'div', 'bc-game-clear-line', t('v3.result.clear.slot')));
+      }
+      parts.push(clear);
+    }
+    parts.push(title, cause, rows);
     if (info.damage.sources.length > 0) parts.push(this.damageSection(info.damage));
     if (info.control.freezes > 0 || info.control.slowedShare > 0) {
       parts.push(this.controlSection(info.control));

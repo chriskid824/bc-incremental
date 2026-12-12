@@ -33,6 +33,7 @@ import {
   recordRun,
   recordSeenEnemies,
   selectCharacter,
+  setLoadout,
   setProgress,
   setSpeed,
   setStartWave,
@@ -48,6 +49,7 @@ import { V3ResultPanel } from '../../ui/v3/result';
 import type { V3ResultInfo } from '../../ui/v3/result';
 import { damageBreakdown } from '../../ui/v3/damageBreakdown';
 import { ControlTally } from './controlTally';
+import { codexModel } from '../../ui/v3/codexModel';
 import { SelectScreen } from '../../ui/v3/select';
 import { WebPanel } from '../../ui/v3/webPanel';
 import { nodeName } from '../../ui/web/names';
@@ -271,6 +273,7 @@ export class GamePage {
       firstPick: FIRST_PICK,
       mountPreview: mountCardPreview(this.stills),
       onPick: (c) => this.pick(c),
+      codex: () => codexModel(this.profile.account.codex, this.scope),
     });
     this.root.append(this.select.root);
   }
@@ -296,6 +299,13 @@ export class GamePage {
       web,
       account: accountProgress(this.profile),
       legacy: () => legacyOf(this.profile),
+      loadouts: {
+        slots: () => this.profile.characters[c].loadouts,
+        onSave: (slot, loadout) => {
+          this.update(setLoadout(this.profile, c, slot, loadout));
+          this.save();
+        },
+      },
       locale: this.locale,
       initial: this.progressOf(c),
       onChange: (progress) => {
@@ -410,6 +420,8 @@ export class GamePage {
   private finishRun(run: CharacterRunState): void {
     const { c, web } = this.current();
     const finished = run.finish();
+    const firstClear =
+      finished.result.beatSingularity === true && !accountProgress(this.profile).singularityBeaten;
     let profile = setProgress(this.profile, c, finished.progress);
     profile = recordRun(profile, c, {
       highestWave: finished.result.highestWaveReached,
@@ -426,7 +438,10 @@ export class GamePage {
         : null;
     this.suggested =
       suggestions === null ? null : { character: c, ids: suggestions.nodes.map((s) => s.id) };
-    this.results.show(this.resultInfo(run, finished, web, suggestions));
+    this.results.show({
+      ...this.resultInfo(run, finished, web, suggestions),
+      cleared: finished.result.beatSingularity === true ? { firstClear } : null,
+    });
   }
 
   private resultInfo(

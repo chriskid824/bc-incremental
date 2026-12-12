@@ -17,8 +17,10 @@ import type { AssembledWeb, WebNode } from '../../data/web';
 import { fixtureLookups } from '../web/testing';
 import {
   ascendancyLine,
+  highlightOf,
   legacyLine,
   nodeState,
+  outerMatches,
   nodeTip,
   outerStates,
   planClick,
@@ -26,6 +28,7 @@ import {
   prestigeOffer,
   priceText,
   refusalText,
+  searchMatches,
   slotBar,
   spokeText,
   webModel,
@@ -418,5 +421,32 @@ describe('legacyLine (傳承)', () => {
     expect(legacyLine({ shardMore: 0.1, damageMore: 0.155, startWaveFloor: 10 }, zh)).toBe(
       '傳承：傷害 +16%・碎片 +10%・可從第 10 波開始',
     );
+  });
+});
+
+describe('搜尋 and 外盤篩選 (searchMatches, outerMatches, highlightOf)', () => {
+  const real = assembleWeb(loadContent(), 'fire', FULL_SCOPE);
+  const enReal = fixtureLookups().en;
+
+  it('finds nothing for a blank query, and only nodes whose text holds every word', () => {
+    expect(searchMatches(real, '   ', enReal)).toBeNull();
+    const found = searchMatches(real, 'damage', enReal);
+    expect(found).not.toBeNull();
+    expect(found?.size).toBeGreaterThan(0);
+    expect(searchMatches(real, 'zzzz-no-such-word', enReal)?.size).toBe(0);
+  });
+
+  it('lights an outer board and its fusion, and intersects the two filters', () => {
+    const poison = outerMatches(real, 'poison');
+    expect(poison.size).toBeGreaterThan(0);
+    for (const id of poison) {
+      const board = real.byId.get(id)?.board ?? '';
+      expect(board === 'outer.poison' || /^fusion\..+\.poison$/.test(board), id).toBe(true);
+    }
+    const some = new Set([...poison].slice(0, 2));
+    expect(highlightOf(null, null)).toBeNull();
+    expect(highlightOf(some, null)).toBe(some);
+    expect(highlightOf(null, poison)).toBe(poison);
+    expect(highlightOf(new Set(['nope', ...some]), poison)).toEqual(some);
   });
 });

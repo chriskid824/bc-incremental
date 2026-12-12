@@ -175,6 +175,29 @@ export function setStartWave(p: SaveProfile, c: CharacterId, wave: number | null
   return { ...p, characters: { ...p.characters, [c]: { ...slot, startWave: wave } } };
 }
 
+/**
+ * c's loadout slot `slot` (0, 1 or 2) set to `ranks` (配置, gd:808), copied; null empties it.
+ * Throws for another slot.
+ */
+export function setLoadout(
+  p: SaveProfile,
+  c: CharacterId,
+  slot: number,
+  ranks: Readonly<Record<string, number>> | null,
+): SaveProfile {
+  if (slot !== 0 && slot !== 1 && slot !== 2) {
+    throw new RangeError(`setLoadout: slot ${slot} is not 0, 1 or 2`);
+  }
+  const current = p.characters[c];
+  const loadouts = [...current.loadouts] as [
+    (typeof current.loadouts)[0],
+    (typeof current.loadouts)[1],
+    (typeof current.loadouts)[2],
+  ];
+  loadouts[slot] = ranks === null ? null : { ...ranks };
+  return { ...p, characters: { ...p.characters, [c]: { ...current, loadouts } } };
+}
+
 /** The game speed: 1, 2 or 4. */
 export function setSpeed(p: SaveProfile, speed: Speed): SaveProfile {
   if (speed !== 1 && speed !== 2 && speed !== 4) {

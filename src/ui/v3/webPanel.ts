@@ -14,6 +14,7 @@
  */
 
 import { formatNum } from '../../core/format';
+import { OUTER_IDS } from '../../data/sources';
 import type { OuterId } from '../../data/sources';
 import { layoutWeb } from '../../data/web';
 import type { AssembledWeb, WebLayout } from '../../data/web';
@@ -22,6 +23,8 @@ import type { Locale, MessageKey } from '../../i18n';
 import { buy, buyPath, outerView, prestige, refundAll, refundNode } from '../../meta/web';
 import type { AccountProgress, CharacterProgress, LegacyBonus } from '../../meta/web';
 import { readDps, withRanks } from '../../meta/web/dps';
+import { applyLoadout, loadoutOf, loadoutSummary } from '../../meta/web/loadout';
+import type { Loadout } from '../../meta/web/loadout';
 import type { DpsReading } from '../../meta/web/dps';
 import type { GameData } from '../../data/types';
 import { previewCard } from '../web/card';
@@ -31,7 +34,10 @@ import type { TextLookup } from '../web/text';
 import type { ClickPlan, WebModel } from './model';
 import {
   ascendancyLine,
+  highlightOf,
   legacyLine,
+  outerMatches,
+  searchMatches,
   maxRankOf,
   nodeTip,
   planClick,
@@ -70,6 +76,14 @@ export interface WebPanelOptions {
   readonly suggested?: readonly string[];
   /** The run's game data: with it the tooltip previews the node's DPS change (gd §8 item 7). */
   readonly data?: GameData;
+  /**
+   * 配置 (gd §8 item 6): the character's 3 saved loadouts, read fresh each draw, and the host's
+   * save of a slot. Without it the panel shows no loadout buttons.
+   */
+  readonly loadouts?: {
+    readonly slots: () => readonly (Loadout | null)[];
+    readonly onSave: (slot: number, loadout: Loadout) => void;
+  };
   /** 傳承's bonus, written over the web with the ascendancy line (gd §7). */
   readonly legacy?: () => LegacyBonus;
 }
@@ -143,6 +157,12 @@ export class WebPanel {
     readonly after: Map<string, DpsReading>;
   } | null = null;
   private dpsTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 搜尋's and 外盤篩選's finds (gd §8 items 3, 4); null while each is off. */
+  private searchFound: ReadonlySet<string> | null = null;
+  private outerFound: ReadonlySet<string> | null = null;
+  private readonly tools: HTMLDivElement;
+  private readonly loadoutRow: HTMLDivElement;
+  private readonly toolNote: HTMLSpanElement;
 
   constructor(parent: HTMLElement, options: WebPanelOptions) {
     this.options = options;
@@ -185,6 +205,36 @@ export class WebPanel {
     );
 
     this.slots = el(doc, 'div', 'v3p-slots');
+
+    // 搜尋, 外盤篩選 and 配置 (gd §8 items 3, 4, 6).
+    this.tools = el(doc, 'div', 'v3p-tools');
+    const search = el(doc, 'input', 'v3p-search');
+    search.type = 'search';
+    search.placeholder = t('panel.search.placeholder');
+    search.setAttribute('aria-label', t('panel.search.placeholder'));
+    search.oninput = () => {
+      this.searchFound = searchMatches(this.web, search.value, this.lookup);
+      this.draw();
+    };
+    const filter = el(doc, 'select', 'v3p-filter');
+    filter.setAttribute('aria-label', t('panel.filter.all'));
+    const all = el(doc, 'option', '', t('panel.filter.all'));
+    all.value = '';
+    filter.append(all);
+    for (const outer of OUTER_IDS) {
+      if (!this.web.boards.some((board) => board.id === `outer.${outer}`)) continue;
+      const option = el(doc, 'option', '', t(`web.outer.${outer}.name` as MessageKey));
+      option.value = outer;
+      filter.append(option);
+    }
+    filter.onchange = () => {
+      const outer = filter.value as OuterId | '';
+      this.outerFound = outer === '' ? null : outerMatches(this.web, outer);
+      this.draw();
+    };
+    this.loadoutRow = el(doc, 'div', 'v3p-loadouts');
+    this.toolNote = el(doc, 'span', 'v3p-tools-note');
+    this.tools.append(search, filter, this.loadoutRow, this.toolNote);
 
     this.stage = el(doc, 'div', 'v3p-stage');
     this.svg = doc.createElementNS(SVG_NS, 'svg');
@@ -232,7 +282,7 @@ export class WebPanel {
       this.tip,
       this.prestigeDialog,
     );
-    this.root.append(top, this.slots, this.stage);
+    this.root.append(top, this.tools, this.slots, this.stage);
     parent.append(this.root);
 
     this.camera = homeCamera(this.layout.bounds);
@@ -294,7 +344,9 @@ export class WebPanel {
       lookup: this.lookup,
       path: new Set(this.pending?.ids ?? []),
       suggested: new Set(this.options.suggested ?? []),
+      highlight: highlightOf(this.searchFound, this.outerFound),
     });
+    this.drawLoadouts();
     this.applyCamera();
     this.drawWallet();
     this.drawSlots();
@@ -666,6 +718,60 @@ export class WebPanel {
     const rank = this.progress.ranks[id];
     if (rank === undefined || rank < 1) return;
     this.apply(refundNode(this.web, this.progress, this.options.account, id));
+  }
+
+  /** 配置's three slots: each its summary, a 讀 button when it holds one, and a 存 button. */
+  private drawLoadouts(): void {
+    const loadouts = this.options.loadouts;
+    this.loadoutRow.hidden = loadouts === undefined;
+    if (loadouts === undefined) return;
+    const doc = this.doc;
+    const slots = loadouts.slots();
+    const rows: HTMLElement[] = [
+      el(doc, 'span', 'v3p-loadouts-label', this.t('panel.loadout.label')),
+    ];
+    for (let i = 0; i < 3; i++) {
+      const saved = slots[i] ?? null;
+      const box = el(doc, 'span', 'v3p-loadout');
+      const summary = saved === null ? null : loadoutSummary(saved);
+      box.append(
+        el(
+          doc,
+          'span',
+          'v3p-loadout-name',
+          summary === null
+            ? this.t('panel.loadout.empty', { slot: i + 1 })
+            : this.t('panel.loadout.summary', { slot: i + 1, nodes: summary.nodes }),
+        ),
+      );
+      const save = el(doc, 'button', 'v3p-loadout-save', this.t('panel.loadout.save'));
+      save.type = 'button';
+      save.onclick = () => {
+        loadouts.onSave(i, loadoutOf(this.progress));
+        this.toolNote.textContent = this.t('panel.loadout.saved', { slot: i + 1 });
+        this.drawLoadouts();
+      };
+      box.append(save);
+      if (saved !== null) {
+        const load = el(doc, 'button', 'v3p-loadout-load', this.t('panel.loadout.load'));
+        load.type = 'button';
+        load.onclick = () => this.loadLoadout(i, saved);
+        box.append(load);
+      }
+      rows.push(box);
+    }
+    this.loadoutRow.replaceChildren(...rows);
+  }
+
+  /** 讀: a free respec into slot `slot`'s loadout; the note says what it could not buy back. */
+  private loadLoadout(slot: number, loadout: Loadout): void {
+    const loaded = applyLoadout(this.web, this.progress, this.options.account, loadout);
+    const missing = Object.keys(loaded.missing).length;
+    this.toolNote.textContent =
+      missing === 0
+        ? this.t('panel.loadout.loaded', { slot: slot + 1 })
+        : this.t('panel.loadout.partial', { slot: slot + 1, count: missing });
+    this.apply(loaded.progress);
   }
 
   private onRefundAll(): void {
