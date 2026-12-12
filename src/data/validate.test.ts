@@ -697,6 +697,8 @@ describe('validateGameData: v3 enemies and waves (docs/v3 C7 design §1.2)', () 
       d.waves.rules.push({ enemy: 'treasure', fromWave: 1, base: 1, perWave: 0, maxCount: 1 });
     });
     expect(issues).toEqual([
+      // 奇點's summons must stay plain types.
+      "enemies.singularity: behaviour.summon.pool 'square' must be neither tough nor a boss",
       "waves.rules[1] (square): 'square' is added by eliteEvery/bossEvery, not spawn rules",
     ]);
   });

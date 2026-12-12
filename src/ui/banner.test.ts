@@ -205,6 +205,7 @@ describe('EnemyBanner (§2.9 with the lead’s rulings L7 and P5)', () => {
       'hexagon',
       'brood',
       'prism',
+      'singularity',
     ]);
     while (grid.started < 2) loop.tick(TICK_MS);
     for (let f = 0; f < 60; f++) loop.tick(TICK_MS);
@@ -222,6 +223,7 @@ describe('EnemyBanner (§2.9 with the lead’s rulings L7 and P5)', () => {
         'onion',
         'brood',
         'prism',
+        'singularity',
       ),
     );
   });

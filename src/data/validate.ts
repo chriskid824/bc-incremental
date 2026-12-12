@@ -208,6 +208,27 @@ function behaviourIssues(
       plain('burst.enemy', behaviour.burst.enemy);
       whole('burst.count', behaviour.burst.count);
       break;
+    case 'singularity': {
+      whole('layers', behaviour.layers);
+      if (behaviour.layers !== 3) {
+        issues.push(
+          `behaviour.layers of a singularity must be 3, one a phase (got ${behaviour.layers})`,
+        );
+      }
+      positive('summon.periodSec', behaviour.summon.periodSec);
+      whole('summon.count', behaviour.summon.count);
+      if (behaviour.summon.pool.length === 0)
+        issues.push('behaviour.summon.pool must not be empty');
+      for (const enemy of behaviour.summon.pool) plain('summon.pool', enemy);
+      positive('rage.speedMult', behaviour.rage.speedMult);
+      for (const name of ['lifePctPerHit', 'maxLifePctPerSec'] as const) {
+        const value = behaviour.rage[name];
+        if (!(value > 0 && value <= 1)) {
+          issues.push(`behaviour.rage.${name} must be in (0, 1] (got ${value})`);
+        }
+      }
+      break;
+    }
     case 'reflect':
       positive('periodSec', behaviour.periodSec);
       positive('activeSec', behaviour.activeSec);
@@ -302,6 +323,15 @@ function v3WaveIssues(
   }
   if (!isPositiveInt(every)) {
     issues.push(`waves.v3.treasure: every must be a positive integer (got ${every})`);
+  }
+  const final = v3.finalBoss;
+  if (final !== undefined) {
+    if (enemies[final.enemy]?.boss !== true) {
+      issues.push(`waves.v3.finalBoss: '${final.enemy}' must be a boss-flagged enemy`);
+    }
+    if (!isPositiveInt(final.wave)) {
+      issues.push(`waves.v3.finalBoss: wave must be a positive integer (got ${final.wave})`);
+    }
   }
   return issues;
 }

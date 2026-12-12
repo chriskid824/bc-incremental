@@ -17,6 +17,8 @@ export const isEliteWave = (wave: number, table: WaveTable): boolean =>
  */
 export function bossOf(wave: number, table: WaveTable): EnemyId {
   if (table.v3 === undefined) return 'boss';
+  const final = table.v3.finalBoss;
+  if (final !== undefined && wave === final.wave) return final.enemy;
   const rotation = table.v3.bossRotation;
   return rotation[(wave / table.bossEvery - 1) % rotation.length] ?? 'boss';
 }
@@ -54,6 +56,7 @@ export function reachableEnemies(data: GameData): EnemyId[] {
   else {
     for (const id of waves.v3.bossRotation) reached.add(id);
     reached.add(waves.v3.treasure.enemy);
+    if (waves.v3.finalBoss !== undefined) reached.add(waves.v3.finalBoss.enemy);
   }
   // The set grows while it is walked; each type added is visited in turn.
   for (const id of reached) {
@@ -69,5 +72,6 @@ function spawnsOf(def: EnemyDef): EnemyId[] {
   const behaviour = def.behaviour;
   if (behaviour?.kind === 'summon') spawns.push(behaviour.enemy);
   else if (behaviour?.kind === 'layers') spawns.push(behaviour.burst.enemy);
+  else if (behaviour?.kind === 'singularity') spawns.push(...behaviour.summon.pool);
   return spawns;
 }

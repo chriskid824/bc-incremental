@@ -24,10 +24,12 @@ export const V3_WAVES = {
     enemyCap: 400,
     /**
      * game-design-v3 §6.3: with bossEvery 10, the onion at 10, 40, 70, 母巢 at 20, 50, 80 and 稜鏡
-     * at 30, 60, 90 (bossOf, src/data/compose.ts). Wave 100 takes the rotation's onion until 奇點
-     * (B5) has its own boss.
+     * at 30, 60, 90 (bossOf, src/data/compose.ts); wave 100 is 奇點's (finalBoss), and the
+     * rotation goes on past it.
      */
     bossRotation: ['onion', 'brood', 'prism'],
+    /** gd:725: 奇點 at wave 100, whose kill clears the game (gd:727). */
+    finalBoss: { wave: 100, enemy: 'singularity' },
     /** game-design-v3 §6.2: one affix from wave 5, two from 25, three from 60. */
     affixes: [
       { fromWave: 5, count: 1 },

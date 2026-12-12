@@ -413,7 +413,7 @@ export class GamePage {
     let profile = setProgress(this.profile, c, finished.progress);
     profile = recordRun(profile, c, {
       highestWave: finished.result.highestWaveReached,
-      beatSingularity: false,
+      beatSingularity: finished.result.beatSingularity === true,
     });
     this.update(profile);
     this.save();

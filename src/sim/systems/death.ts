@@ -74,6 +74,7 @@ export function killEnemy(ctx: RunContext, enemy: Enemy, origin: number, hitFlag
   removeEnemy(ctx, enemy);
   ctx.kills++;
   const def = enemy.def;
+  if (def.behaviour?.kind === 'singularity') ctx.singularityKilled = true;
   let shards = mul(mul(num(def.dropMult), enemy.rec.shardsPerStd), ctx.shardGain);
   let expectedCores = def.cores * ctx.coreGain;
   const v3 = enemy.v3;

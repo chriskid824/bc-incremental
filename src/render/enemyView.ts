@@ -19,7 +19,14 @@ import type { Graphics } from 'pixi.js';
 import { AFFIX_GUARDIAN } from '../data/affixes';
 import type { EnemyDef } from '../data/types';
 import type { EnemyState } from '../sim';
-import { CHARGING, FLEEING, REFLECTING, SHIELDED, WARDED } from '../sim/systems/enemyRecord';
+import {
+  ARMOURED,
+  CHARGING,
+  FLEEING,
+  REFLECTING,
+  SHIELDED,
+  WARDED,
+} from '../sim/systems/enemyRecord';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../sim/types';
 import {
   bossRing,
@@ -27,6 +34,8 @@ import {
   guardRing,
   HULLS,
   mirrorOutline,
+  singularityRage,
+  singularityShards,
   ONION_CORE,
   ONION_SHELLS,
   onionShells,
@@ -65,6 +74,8 @@ export const GLOW_REST_ALPHA = 1 / (GLOW_FLEE_ALPHA * (1 + GLOW_SHIMMER));
 /** 稜鏡's mirror while it reflects: its alpha swings between 1 − MIRROR_PULSE and 1, this often. */
 export const MIRROR_PULSE = 0.35;
 const MIRROR_PULSE_HZ = 4;
+/** 奇點's shield shards: radians a second they turn. */
+const SHARD_SPIN = 0.9;
 /** The gap between the hp bar and the affix symbols above it, in screen units. */
 const SYMBOL_GAP = 5;
 
@@ -91,6 +102,10 @@ export class EnemyView {
   readonly glow: Graphics | null;
   /** 稜鏡's reflect cue, turned with its body, shown while REFLECTING; null for any other shape. */
   readonly mirror: Graphics | null;
+  /** 奇點's shield shards, shown while it is armoured (its first phase). */
+  readonly shards: Container | null;
+  /** 奇點's rage, pulsing while it reflects (its last phase). */
+  readonly rage: Graphics | null;
   /** The radius it draws at, the enemy's (EnemyState.radius); set by place(). */
   radius: number;
   /** enemy.radius / def.radius: 1 but for 增殖's children. */
@@ -127,6 +142,13 @@ export class EnemyView {
     if (this.orbit !== null) this.root.addChild(this.orbit);
     this.glow = def.shape === 'diamond' ? treasureGlow(r, def.color) : null;
     if (this.glow !== null) this.root.addChildAt(this.glow, 0);
+    this.shards = def.shape === 'singularity' ? singularityShards(r) : null;
+    if (this.shards !== null) this.root.addChild(this.shards);
+    this.rage = def.shape === 'singularity' ? singularityRage(r) : null;
+    if (this.rage !== null) {
+      this.rage.visible = false;
+      this.body.addChild(this.rage);
+    }
     this.mirror = def.shape === 'prism' ? mirrorOutline(r) : null;
     if (this.mirror !== null) {
       this.mirror.visible = false;
@@ -205,6 +227,17 @@ export class EnemyView {
     }
     if (v3 === null) return;
     if (this.shells !== null) this.drawShells(v3.layersLeft);
+    if (this.shards !== null) {
+      this.shards.visible = (v3.defence & ARMOURED) !== 0;
+      this.shards.rotation = seconds * SHARD_SPIN;
+    }
+    if (this.rage !== null) {
+      const raging = (v3.state & REFLECTING) !== 0;
+      this.rage.visible = raging;
+      if (raging) {
+        this.rage.alpha = 1 - MIRROR_PULSE * (0.5 + 0.5 * Math.sin(phase * MIRROR_PULSE_HZ * 2));
+      }
+    }
     if (this.mirror !== null) {
       const reflecting = (v3.state & REFLECTING) !== 0;
       this.mirror.visible = reflecting;

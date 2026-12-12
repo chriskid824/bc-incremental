@@ -92,6 +92,7 @@ export const ENEMY_SHAPES = [
   'onion',
   'brood',
   'prism',
+  'singularity',
 ] as const satisfies EnemyShape[];
 export const TALENT_KINDS = [
   'start',
@@ -954,6 +955,22 @@ export const EnemyBehaviourSchema = exact<EnemyBehaviour>()(
         maxLifePctPerSec: finite,
       })
       .readonly(),
+    z
+      .strictObject({
+        kind: z.literal('singularity'),
+        layers: finite,
+        summon: z
+          .strictObject({
+            periodSec: finite,
+            count: finite,
+            pool: z.array(z.enum(ENEMY_IDS)).readonly(),
+          })
+          .readonly(),
+        rage: z
+          .strictObject({ speedMult: finite, lifePctPerHit: finite, maxLifePctPerSec: finite })
+          .readonly(),
+      })
+      .readonly(),
   ]),
 );
 
@@ -1002,6 +1019,10 @@ export const V3WaveRulesSchema = exact<V3WaveRules>()(
       treasure: z
         .strictObject({ enemy: z.enum(ENEMY_IDS), fromWave: finite, every: finite })
         .readonly(),
+      finalBoss: z
+        .strictObject({ wave: finite, enemy: z.enum(ENEMY_IDS) })
+        .readonly()
+        .exactOptional(),
     })
     .readonly(),
 );

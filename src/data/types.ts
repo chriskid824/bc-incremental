@@ -11,7 +11,7 @@ import type { ConversionSpec, TriggerSpec } from './triggers';
 
 /**
  * M1's six types, then v3's (docs/v3 C7 design §1.2): ROW_ENEMIES' six spellings, then the v3
- * bosses, the onion, 母巢 (brood) and 稜鏡 (prism). Appended, so M1's order (mainThreat's ties, RunResult.damageTakenBy) stays.
+ * bosses, the onion, 母巢 (brood) and 稜鏡 (prism), and the final boss 奇點 (singularity). Appended, so M1's order (mainThreat's ties, RunResult.damageTakenBy) stays.
  */
 export const ENEMY_IDS = [
   'triangle',
@@ -29,6 +29,7 @@ export const ENEMY_IDS = [
   'onion',
   'brood',
   'prism',
+  'singularity',
 ] as const;
 /** `shard` is the small triangle a pentagon splits into; `boss` is M1's octagon. */
 export type EnemyId = (typeof ENEMY_IDS)[number];
@@ -47,7 +48,8 @@ export type EnemyShape =
   | 'diamond'
   | 'onion'
   | 'brood'
-  | 'prism';
+  | 'prism'
+  | 'singularity';
 
 /**
  * What a v3 type does beyond walking in (docs/v3 C7 design §1.2). Data only: each kind's numbers
@@ -110,6 +112,27 @@ export type EnemyBehaviour =
       readonly activeSec: number;
       readonly lifePctPerHit: number;
       readonly maxLifePctPerSec: number;
+    }
+  /**
+   * 奇點, the final boss (gd:725): its hpMult split over `layers` shells as the onion's, one phase
+   * a shell. While its first shell holds, its shield shards halve every hit (ARMOURED); the second
+   * walks in summoning `summon.count` enemies drawn from `summon.pool` every summon.periodSec; the
+   * last rages, walking and hitting rage.speedMult × harder, and reflects every hit it takes as
+   * 稜鏡 does (lifePctPerHit, at most maxLifePctPerSec a second).
+   */
+  | {
+      readonly kind: 'singularity';
+      readonly layers: number;
+      readonly summon: {
+        readonly periodSec: number;
+        readonly count: number;
+        readonly pool: readonly EnemyId[];
+      };
+      readonly rage: {
+        readonly speedMult: number;
+        readonly lifePctPerHit: number;
+        readonly maxLifePctPerSec: number;
+      };
     };
 
 export interface EnemyDef {
@@ -185,6 +208,8 @@ export interface V3WaveRules {
   readonly affixes: readonly { readonly fromWave: number; readonly count: number }[];
   /** The treasure's schedule: `enemy` from `fromWave` on, one every `every` waves. */
   readonly treasure: { readonly enemy: EnemyId; readonly fromWave: number; readonly every: number };
+  /** The final boss (奇點): `enemy` in place of the rotation's at boss wave `wave`; none without. */
+  readonly finalBoss?: { readonly wave: number; readonly enemy: EnemyId };
 }
 
 export type TalentKind = 'start' | 'small' | 'notable' | 'keystone' | 'repeatable';

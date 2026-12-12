@@ -65,6 +65,7 @@ const TRIPLE_SPOT = 600;
 const BOSS_SPOTS = {
   brood: [0, -440],
   prism: [820, 0],
+  singularity: [0, 440],
 } as const;
 const LATER_BOSSES = Object.keys(BOSS_SPOTS) as (keyof typeof BOSS_SPOTS)[];
 /** The three-affix elite's: 迅捷, 堅甲 and 元素護盾 (a symbol row and a shell). */

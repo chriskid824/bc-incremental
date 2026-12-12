@@ -32,6 +32,7 @@ const TIERS: Readonly<Record<EnemyId, number>> = {
   onion: TIER_BOSS,
   brood: TIER_BOSS,
   prism: TIER_BOSS,
+  singularity: TIER_BOSS,
 };
 
 describe('killTier (C7.1’s hand-off, the lead’s ruling P4)', () => {

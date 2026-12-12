@@ -23,6 +23,7 @@ const SPEEDS: EnemySpeeds = {
   onion: { speed: 45 },
   brood: { speed: 40 },
   prism: { speed: 45 },
+  singularity: { speed: 40 },
 };
 
 function tallies(hits: Partial<Record<EnemyId, readonly [number, number]>> = {}) {

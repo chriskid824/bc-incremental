@@ -234,13 +234,32 @@ const V3_DEFS: Readonly<Partial<Record<EnemyId, EnemyDef>>> = {
       maxLifePctPerSec: 0.1,
     },
   },
+  singularity: {
+    id: 'singularity',
+    shape: 'singularity',
+    hpMult: 42,
+    speed: 40,
+    radius: 84,
+    contactDamage: 100,
+    dropMult: 30,
+    cores: 5,
+    color: 0xe8ecf2,
+    tough: true,
+    boss: true,
+    behaviour: {
+      kind: 'singularity',
+      layers: 3,
+      summon: { periodSec: 5, count: 6, pool: ['triangle', 'square', 'pentagon'] },
+      rage: { speedMult: 1.5, lifePctPerHit: 0.01, maxLifePctPerSec: 0.05 },
+    },
+  },
 };
 
-/** The v3 bosses (the v3 block's bossRotation). */
-const V3_BOSSES: readonly EnemyId[] = ['onion', 'brood', 'prism'];
+/** The v3 bosses (the v3 block's bossRotation, and its final boss). */
+const V3_BOSSES: readonly EnemyId[] = ['onion', 'brood', 'prism', 'singularity'];
 
 describe('the enemy roster (docs/v3 C7 design §1.2)', () => {
-  it('appends the nine v3 ids to M1’s six, which keep their order', () => {
+  it('appends the ten v3 ids to M1’s six, which keep their order', () => {
     expect(ENEMY_IDS).toEqual([
       ...M1_IDS,
       'shielder',
@@ -252,6 +271,7 @@ describe('the enemy roster (docs/v3 C7 design §1.2)', () => {
       'onion',
       'brood',
       'prism',
+      'singularity',
     ]);
   });
 
@@ -262,7 +282,7 @@ describe('the enemy roster (docs/v3 C7 design §1.2)', () => {
     }
   });
 
-  it('defines the nine v3 types as the design’s table gives them, every field', () => {
+  it('defines the ten v3 types as the design’s table gives them, every field', () => {
     expect(Object.keys(V3_ENEMIES)).toEqual(Object.keys(V3_DEFS));
     for (const id of Object.keys(V3_DEFS) as EnemyId[]) {
       expect(V3_ENEMIES[id as keyof typeof V3_ENEMIES], id).toEqual(V3_DEFS[id]);
@@ -300,6 +320,7 @@ describe('the enemy roster (docs/v3 C7 design §1.2)', () => {
       onion: 'layers',
       brood: 'summon',
       prism: 'reflect',
+      singularity: 'singularity',
     });
     for (const def of Object.values(loadGameData().enemies)) {
       if (!def.tough) expect(def.radius, def.id).toBeLessThanOrEqual(22);
@@ -321,6 +342,7 @@ describe('characterGameData (docs/v3 C7 design §1.1)', () => {
         { fromWave: 60, count: 3 },
       ],
       treasure: { enemy: 'treasure', fromWave: 15, every: 5 },
+      finalBoss: { wave: 100, enemy: 'singularity' },
     });
   });
 

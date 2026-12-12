@@ -23,6 +23,7 @@ import {
   AI_NONE,
   AI_REFLECT,
   AI_SHOOT,
+  AI_SINGULARITY,
   AI_SUMMON,
   AI_TREASURE,
   ARMOURED,
@@ -90,6 +91,7 @@ describe('createEnemyV3 (docs/v3 C7 design §1.3)', () => {
       onion: AI_NONE,
       brood: AI_SUMMON,
       prism: AI_REFLECT,
+      singularity: AI_SINGULARITY,
     });
     expect([AI_NONE, AI_DASH, AI_SHOOT, AI_SUMMON, AI_TREASURE, AI_REFLECT]).toEqual([
       0, 1, 2, 3, 4, 5,
@@ -275,9 +277,13 @@ describe('createEnemyV3 (docs/v3 C7 design §1.3)', () => {
       reflectSecStart: 0,
       reflectSecSum: 0,
     });
-    // Every other v3 behaviour holds none.
+    // Every other v3 behaviour holds none; 奇點 starts armoured (its shards), shieldless.
+    expect(createEnemyV3(V3_ENEMIES.singularity, undefined, 1)).toMatchObject({
+      defence: ARMOURED,
+      blockPct: 0,
+    });
     for (const def of Object.values(V3_ENEMIES)) {
-      if (def.id === 'shielder') continue;
+      if (def.id === 'shielder' || def.id === 'singularity') continue;
       expect(createEnemyV3(def, undefined, 1), def.id).toMatchObject({ defence: 0, blockPct: 0 });
     }
   });

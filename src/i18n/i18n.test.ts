@@ -91,6 +91,7 @@ describe('messages', () => {
         'onion',
         'brood',
         'prism',
+        'singularity',
       ]);
       expect(BANNER_KEYS).toEqual(
         Object.fromEntries(fresh.map((enemy) => [enemy, `banner.enemy.${enemy}`])),

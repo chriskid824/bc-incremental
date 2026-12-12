@@ -783,6 +783,17 @@ export type SimEvent =
       readonly y: number;
     }
   /**
+   * 奇點 `enemyId` broke a shell and began `phase` (2: summons, 3: rage and reflection) at (x, y)
+   * (src/sim/systems/singularity.ts). Never in an M1 run.
+   */
+  | {
+      readonly type: 'singularityPhase';
+      readonly enemyId: number;
+      readonly phase: number;
+      readonly x: number;
+      readonly y: number;
+    }
+  /**
    * 稜鏡 `enemyId` began a reflect window (REFLECTING, src/sim/systems/enemyAi.ts), or ended one.
    * Never in an M1 run.
    */
@@ -914,6 +925,11 @@ export interface RunResult {
   readonly interestShards: Num;
   readonly cores: number;
   readonly kills: number;
+  /**
+   * 奇點 was killed (gd:727 「擊敗奇點＝破關」); absent otherwise, so a run without it reads as
+   * every run did before it.
+   */
+  readonly beatSingularity?: true;
   /** Damage dealt, split by kind of instance. `hit` counts non-crit primary hits only. */
   readonly damage: DamageBreakdown;
   /**

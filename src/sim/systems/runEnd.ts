@@ -70,6 +70,7 @@ function end(ctx: RunContext, reason: EndReason): void {
     interestShards: state.interestShards,
     cores: state.cores,
     kills: ctx.kills,
+    ...(ctx.singularityKilled ? { beatSingularity: true as const } : {}),
     damage: {
       hit: ctx.damageHit,
       crit: ctx.damageCrit,

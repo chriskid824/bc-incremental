@@ -133,7 +133,8 @@ export function addEnemy(
     // A layered def (洋蔥) holds one shell's share of its hpMult, the total over its layers
     // (C7.7); x / 1 is x, so every other def keeps its hp bit for bit.
     const behaviour = def.behaviour;
-    const layers = behaviour?.kind === 'layers' ? behaviour.layers : 1;
+    const layers =
+      behaviour?.kind === 'layers' || behaviour?.kind === 'singularity' ? behaviour.layers : 1;
     hp = mul(num((def.hpMult * (origin?.hpScale ?? 1)) / layers), rec.stdHp);
     radius = def.radius * (origin?.radiusScale ?? 1);
     // Given bits (0 included) are taken as they are, whatever the def; −1, or no origin, draws

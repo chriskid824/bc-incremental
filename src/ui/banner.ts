@@ -37,6 +37,7 @@ export const BANNER_KEYS: Readonly<Partial<Record<EnemyId, MessageKey>>> = {
   onion: 'banner.enemy.onion',
   brood: 'banner.enemy.brood',
   prism: 'banner.enemy.prism',
+  singularity: 'banner.enemy.singularity',
 };
 
 /** Where the banner shows its line: src/ui/bannerView.ts, or a stub in the tests. */
@@ -72,6 +73,12 @@ function valuesOf(def: EnemyDef): MessageValues {
         period: decimal(b.periodSec),
         sec: decimal(b.activeSec),
         pct: percent(b.lifePctPerHit),
+      };
+    case 'singularity':
+      return {
+        sec: decimal(b.summon.periodSec),
+        count: b.summon.count,
+        pct: percent(b.rage.lifePctPerHit),
       };
     case undefined:
       return {};

@@ -564,6 +564,8 @@ export interface RunContext {
 
   // ---- Run tallies (RunResult) ----
   kills: number;
+  /** 奇點 was killed this run (RunResult.beatSingularity; src/sim/systems/singularity.ts). */
+  singularityKilled: boolean;
   overkillTicks: number;
   damageHit: Num;
   damageCrit: Num;
@@ -1332,6 +1334,7 @@ export function createRunContext(
     projectilesDirty: false,
 
     kills: 0,
+    singularityKilled: false,
     overkillTicks: 0,
     damageHit: ZERO,
     damageCrit: ZERO,
