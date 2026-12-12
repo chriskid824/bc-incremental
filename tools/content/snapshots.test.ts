@@ -64,7 +64,7 @@ describe('npm run snapshots (D17, D24)', () => {
     });
   });
 
-  it('keeps the registered set up to date: from B3, the ids and the 熔核, 霜晶 and 蜂巢 layouts', () => {
+  it('keeps the registered set up to date: from B4, the ids and every character’s layout', () => {
     const content = loadContent();
     const stored = storedSet(SNAPSHOTS);
     const texts = Object.fromEntries(snapshotTexts(content));
@@ -72,7 +72,7 @@ describe('npm run snapshots (D17, D24)', () => {
     expect(texts['layout-fire.txt']).not.toBe('');
     expect(texts['layout-ice.txt']).not.toBe('');
     expect(texts['layout-summon.txt']).not.toBe('');
-    expect(texts['layout-lightning.txt']).toBe('');
+    expect(texts['layout-lightning.txt']).not.toBe('');
     expect(snapshotIssues(content, stored)).toEqual([]);
     expect(snapshotWrites(content, stored)).toEqual({ files: new Map(), refused: [] });
   });

@@ -102,6 +102,35 @@ export function quotedNumbers(rule: RuleSpec): string[][] {
     case 'bulletHell':
     case 'frozenNoSplit':
       return [];
+    case 'endlessCombo':
+    case 'compoundInterest':
+      return [];
+    case 'chainFork':
+      return [[String(rule.branches)]];
+    case 'chainRebound':
+      return [[String(rule.bounces)]];
+    case 'capacitor':
+      return [[String(rule.fromJump)], [signedPercent(rule.factor - 1)]];
+    case 'comboInertia':
+      return [[percent(1 - rule.idleKeep)]];
+    case 'afterimage':
+      return [[String(rule.delaySec)], [percent(rule.damagePct)]];
+    case 'fuse':
+      return [[String(rule.burnStacks)], [percent(rule.fraction)]];
+    case 'iceChain':
+      return [[percent(rule.frostPct)], [percent(rule.frozenMore)]];
+    case 'voltBee':
+      return [
+        [String(rule.every)],
+        [String(rule.lifeSec)],
+        [String(rule.everySec)],
+        [String(rule.jumps)],
+        [String(rule.maxLive)],
+      ];
+    case 'thunderZone':
+      return [[String(rule.everySec)]];
+    case 'permafrostGrowth':
+      return [[percent(rule.growth)], [percent(rule.maxGrowth)]];
     case 'outpost':
       return [[String(rule.turretRadius)]];
     case 'selfDestruct':

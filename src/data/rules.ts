@@ -325,6 +325,72 @@ export type RuleSpec =
   /** ◆粉碎 (霜晶's center, E6): an enemy that dies frozen does not split. */
   | { readonly id: 'frozenNoSplit' }
   /**
+   * ◆分岔 (雷塔's center, gd §1.4): every jump of the signature's chain splits in `branches`, at
+   * every level (lead ruling 3), through the chain policy (src/sim/rules/chainShape.ts).
+   */
+  | { readonly id: 'chainFork'; readonly branches: number }
+  /**
+   * ◆回彈 (雷塔's center, gd §1.4): with no other enemy in reach the chain re-hits the enemy it
+   * ends on, `bounces` times at most, sharing the +2 extra-jump cap.
+   */
+  | { readonly id: 'chainRebound'; readonly bounces: number }
+  /**
+   * ◆蓄電 (雷塔's center, gd §1.4; Hoshi's item 2 default A): from jump fromJump on, each jump
+   * keeps `factor` of the jump before instead of chainRetention.
+   */
+  | { readonly id: 'capacitor'; readonly fromJump: number; readonly factor: number }
+  /**
+   * ◆慣性 (the combo outer, gd §4.5): without a target the stacks keep idleKeep of themselves each
+   * idle second instead of clearing, never below 1 (src/sim/rules/comboRules.ts).
+   */
+  | { readonly id: 'comboInertia'; readonly idleKeep: number }
+  /**
+   * ★無盡連擊 (the combo outer, gd §4.5): the stacks have no cap, and a hit on you clears them.
+   */
+  | { readonly id: 'endlessCombo' }
+  /**
+   * 殘影 (the combo outer's threshold, gd §4.5): at full combo each attack leaves an afterimage that
+   * repeats it delaySec later at damagePct (BuildFlags.comboEcho, C6b.4).
+   */
+  | { readonly id: 'afterimage'; readonly delaySec: number; readonly damagePct: number }
+  /** ◆複利 (the greed outer, gd §4.12, E17b): interest counts toward the shards held. */
+  | { readonly id: 'compoundInterest' }
+  /**
+   * 引信 (雷塔's 雷火 hand core, gd:529): each jump hit of the signature's chain burns its enemy
+   * burnStacks stacks; at the end of each of the arc's own discharges whose chain made a jump hit,
+   * a detonate of `fraction` of the burn left on the last jump hit's enemy (onChainEnd, E13).
+   */
+  | { readonly id: 'fuse'; readonly burnStacks: number; readonly fraction: number }
+  /**
+   * 冰鏈 (雷塔's 雷冰 hand core, gd:530): each jump hit of the signature's chain adds frostPct
+   * chill; a jump onto a frozen enemy deals frozenMore more (jumps only, lead ruling 9).
+   */
+  | { readonly id: 'iceChain'; readonly frostPct: number; readonly frozenMore: number }
+  /**
+   * 電蜂 (雷塔's 雷靈 hand core, gd:531): every `every`-th signature jump hit (run-wide, ruling
+   * 10) seats a bee at that jump's enemy for lifeSec, at most maxLive, that every everySec casts
+   * a chain of `jumps` jumps at damagePct (E8's seated row).
+   */
+  | {
+      readonly id: 'voltBee';
+      readonly every: number;
+      readonly lifeSec: number;
+      readonly maxLive: number;
+      readonly everySec: number;
+      readonly jumps: number;
+      readonly damagePct: number;
+    }
+  /**
+   * 雷域's override (雷光, v2 雷暴環, gd:630): every everySec each of the fusion's own zones sends a
+   * bolt of damagePct at the first enemy standing in it (src/sim/rules/auraFusions.ts).
+   */
+  | { readonly id: 'thunderZone'; readonly everySec: number; readonly damagePct: number }
+  /**
+   * 永凍's override (冰光, v2 永凍, gd:614): an enemy that shatters in one of the fusion's own zones
+   * widens the zones the fusion lays this wave by `growth`, at most maxGrowth.
+   */
+  | { readonly id: 'permafrostGrowth'; readonly growth: number; readonly maxGrowth: number }
+  /**
    * 彈雨 (the barrage outer's threshold, gd §4.11, Q12 A): for the first durationSec of every
    * periodSec, the barrage rider's small shots are ×countMult (src/sim/rules/bulletRain.ts).
    */
@@ -408,6 +474,18 @@ export const RULE_IDS: readonly RuleId[] = [
   'bulletHell',
   'shatterChain',
   'frozenNoSplit',
+  'chainFork',
+  'chainRebound',
+  'capacitor',
+  'comboInertia',
+  'endlessCombo',
+  'afterimage',
+  'compoundInterest',
+  'fuse',
+  'iceChain',
+  'voltBee',
+  'thunderZone',
+  'permafrostGrowth',
 ];
 
 /**
@@ -503,6 +581,16 @@ export const RULE_COEF_FIELDS: {
   plasma: { arcDamagePct: 'pct', shockBurnMore: 'pct' },
   // 雷網蜂: the link's hit scales; its timing does not.
   stormWeb: { damagePct: 'pct' },
+  // 引信: the detonate's share scales; the burn stacks are a whole count.
+  fuse: { fraction: 'chance' },
+  // 冰鏈: the chill and the frozen bonus scale.
+  iceChain: { frostPct: 'chance', frozenMore: 'pct' },
+  // 電蜂: the bee's chain scales; its count, life and cap do not.
+  voltBee: { damagePct: 'pct' },
+  // 雷域: the zone bolt scales; its timing does not.
+  thunderZone: { damagePct: 'pct' },
+  // 永凍: the growth scales; its ceiling does not.
+  permafrostGrowth: { growth: 'pct' },
 };
 
 /**
@@ -532,7 +620,7 @@ export function scaleRuleSpec<S extends RuleSpec>(
  * chain policies, which no data member can write, only a rule module through
  * BuildCompiler.chainPolicy. Each chain-policy module adds its id when it lands.
  */
-export const POLICY_RULES: readonly RuleId[] = [];
+export const POLICY_RULES: readonly RuleId[] = ['chainFork', 'chainRebound', 'capacitor'];
 
 /**
  * The other rule ids web validation admits on a ◆ (kind notable or asc): a ◆ whose effect no data
@@ -563,4 +651,7 @@ export const NOTABLE_RULES: readonly RuleId[] = [
   'barrageFocus',
   'shatterChain',
   'frozenNoSplit',
+  'comboInertia',
+  'afterimage',
+  'compoundInterest',
 ];

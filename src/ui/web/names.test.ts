@@ -67,7 +67,9 @@ describe('fusionTitle and nodeName', () => {
   it("reads a fusion's title, the bare key while it is missing", () => {
     expect(fusionTitle('fire.poison', lookups['zh-TW'])).toBe('瘟爆');
     expect(fusionTitle('fire.poison', lookups.en)).toBe('Plague Bomb');
-    expect(fusionTitle('fire.thorns')).toBe('web.fusion.fire.thorns.title');
+    expect(fusionTitle('fire.thorns')).toBe('Fire Thorns');
+    const empty = { has: () => false, get: (key: string) => key, keys: () => [] };
+    expect(fusionTitle('fire.thorns', empty)).toBe('web.fusion.fire.thorns.title');
   });
 
   it('names a node by its kind', () => {

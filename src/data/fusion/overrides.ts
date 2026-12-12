@@ -78,6 +78,64 @@ export const OVERRIDES: Readonly<Partial<Record<FusionKey, FusionOverride>>> = {
   'summon.lightning': {
     rule: { id: 'stormWeb', damagePct: 0.1, periodSec: 0.25, pairPeriodSec: 0.5 },
   },
+  // 雷火「引信」 (gd:529): each jump burns its enemy 1 stack; the last jump detonates 50% of the
+  // burn left on its enemy.
+  'lightning.fire': { rule: { id: 'fuse', burnStacks: 1, fraction: 0.5 } },
+  // 雷冰「冰鏈」 (gd:530): each jump adds 15% chill; a jump onto a frozen enemy deals ×2.
+  'lightning.ice': { rule: { id: 'iceChain', frostPct: 0.15, frozenMore: 1 } },
+  // 雷靈「電蜂」 (gd:531): every 15th jump seats a 5 s bee that casts a 2-jump chain every second,
+  // at most 3. The bee's bolt (50%) is B4's initial value.
+  'lightning.summon': {
+    rule: {
+      id: 'voltBee',
+      every: 15,
+      lifeSec: 5,
+      maxLive: 3,
+      everySec: 1,
+      jumps: 2,
+      damagePct: 0.5,
+    },
+  },
+  // 雷光「雷域」 (gd:630, v2 雷暴環): the jump's 2 s zone shocks the enemies in it, and every 0.5 s
+  // sends a bolt at one enemy in it. The bolt (50%) is B4's initial value.
+  'lightning.aura': {
+    triggers: [
+      {
+        on: 'chainJump',
+        do: [
+          {
+            kind: 'groundZone',
+            radius: 80,
+            durationSec: 2,
+            damagePctPerSec: 0,
+            ailment: 'shock',
+            element: 'lightning',
+          },
+        ],
+      },
+    ],
+    addRules: [{ id: 'thunderZone', everySec: 0.5, damagePct: 0.5 }],
+  },
+  // 冰光「永凍」 (gd:614, v2 永凍): the freeze's 2 s zone chills the enemies in it 15% a second, and
+  // each shatter in it widens this wave's zones 5% (at most +50%).
+  'ice.aura': {
+    triggers: [
+      {
+        on: 'freeze',
+        do: [
+          {
+            kind: 'groundZone',
+            radius: 80,
+            durationSec: 2,
+            damagePctPerSec: 0,
+            addFrostPerSec: 0.15,
+            element: 'cold',
+          },
+        ],
+      },
+    ],
+    addRules: [{ id: 'permafrostGrowth', growth: 0.05, maxGrowth: 0.5 }],
+  },
 };
 
 /** Fusions accepted outside the band, each with the reason the batch PR quotes (F21). */
@@ -135,6 +193,53 @@ export const ACCEPTED_FAILS: Readonly<Partial<Record<FusionKey, string>>> = {
     'B3: insensitive at the probe (wave ~4): drone impacts kill their targets, so 血蛭 has nothing left to bleed; the template keeps coef 1',
   'summon.barrage':
     'B3: weak at coef 10 (median 1.07): the probe is held by leaks, not damage per target; the bullets help a little at any coef',
+  // B4: the probes (8 center nodes at rank 1 + 6 outer) sit at the early waves as B1-B3's do.
+  'fire.aura':
+    "B4: weak at coef 10 (median 1.07, seeds 0.99–1.57): a 2 s zone that deals nothing only lifts the center's damage on what stands in it, and at the probe the signature kills most of it first",
+  'fire.combo':
+    "B4: weak at coef 10 (median 1.16, seeds 1.00–1.85): +1 stack per event moves the combo's per-stack bonus by a few percent at the probe's short runs",
+  'fire.greed':
+    "B4: insensitive at coef 1 (median 1.03, seeds 0.99–1.18): the coin and the held-shard bonus scale with shards held, which the probe's fresh account barely has",
+  'fire.thorns':
+    'B4: spread at coef 0.808 (median 1.02, seeds 0.96–2.61): a radius-90 nova on the event lands on enemies the signature is already killing; seeds that meet a crowd read high',
+  'ice.aura':
+    "B4: insensitive at coef 1 (median 1.00, seeds 0.97–1.00): a 2 s zone that deals nothing only lifts the center's damage on what stands in it, and at the probe the signature kills most of it first",
+  'ice.combo':
+    "B4: weak at coef 10 (median 1.06, seeds 1.04–1.14): +1 stack per event moves the combo's per-stack bonus by a few percent at the probe's short runs",
+  'ice.greed':
+    "B4: spread at coef 1.86 (median 1.16, seeds 1.11–1.62): the coin and the held-shard bonus scale with shards held, which the probe's fresh account barely has",
+  'ice.thorns':
+    'B4: spread at coef 7.5 (median 1.20, seeds 1.05–1.38): a radius-90 nova on the event lands on enemies the signature is already killing; seeds that meet a crowd read high',
+  'lightning.aura':
+    "B4: spread at coef 2.57 (median 1.09, seeds 1.04–2.12): a 2 s zone that deals nothing only lifts the center's damage on what stands in it, and at the probe the signature kills most of it first",
+  'lightning.barrage':
+    'B4: spread at coef 5.37 (median 1.19, seeds 1.14–2.22): 4 radial small shots on 30% of jumps reach the few enemies the arc misses',
+  'lightning.bleed':
+    'B4: weak at coef 10 (median 1.10, seeds 1.07–1.16): a 4 s bleed per jump ticks after the arc has killed its target',
+  'lightning.combo':
+    "B4: spread at coef 1.76 (median 1.19, seeds 0.91–1.55): +1 stack per event moves the combo's per-stack bonus by a few percent at the probe's short runs",
+  'lightning.crit':
+    'B4: spread at coef 2.01 (median 1.16, seeds 1.10–1.94): the slash fires on 30% of jumps, at most 3 an attack, so seeds swing with how many crowds they meet',
+  'lightning.fire':
+    'B4: insensitive at coef 1 (median 1.09, seeds 1.03–1.17): the arc kills most jumped enemies before a burn stack or the last-jump detonate matters; 引信 keeps the gd numbers',
+  'lightning.greed':
+    "B4: spread at coef 1.34 (median 1.13, seeds 1.08–2.96): the coin and the held-shard bonus scale with shards held, which the probe's fresh account barely has",
+  'lightning.ice':
+    'B4: weak at coef 10 (median 1.07, seeds 1.03–1.20): the arc kills most jumped enemies before 15% chill a jump can freeze them, so the ×2 on frozen rarely lands; 冰鏈 keeps the gd numbers',
+  'lightning.poison':
+    'B4: weak at coef 10 (median 1.08, seeds 1.03–1.10): 2 poison stacks per jump tick after the arc has killed its target',
+  'lightning.summon':
+    "B4: spread at coef 8.08 (median 1.25, seeds 1.08–2.15): a bee every 15th jump: the probe's short runs seat a few, so seeds read 0 or several bees",
+  'lightning.thorns':
+    'B4: spread at coef 0.914 (median 1.03, seeds 1.00–2.43): a radius-90 nova on the event lands on enemies the signature is already killing; seeds that meet a crowd read high',
+  'summon.aura':
+    "B4: insensitive at coef 1 (median 1.00, seeds 0.97–1.01): a 2 s zone that deals nothing only lifts the center's damage on what stands in it, and at the probe the signature kills most of it first",
+  'summon.combo':
+    "B4: spread at coef 2.89 (median 1.05, seeds 1.01–1.22): +1 stack per event moves the combo's per-stack bonus by a few percent at the probe's short runs",
+  'summon.greed':
+    "B4: insensitive at coef 1 (median 1.01, seeds 1.01–1.02): the coin and the held-shard bonus scale with shards held, which the probe's fresh account barely has",
+  'summon.thorns':
+    'B4: spread at coef 0.543 (median 1.15, seeds 1.03–1.32): a radius-90 nova on the event lands on enemies the signature is already killing; seeds that meet a crowd read high',
 };
 
 /**

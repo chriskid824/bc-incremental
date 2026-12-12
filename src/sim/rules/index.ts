@@ -44,6 +44,11 @@ import { frostSentry, superconduct, thermalShock } from './frostFusions';
 import { hemorrhage } from './hemorrhage';
 import { bulletRain } from './bulletRain';
 import { frozenNoSplit, shatterChain } from './shatterFlags';
+import { permafrostGrowth, thunderZone } from './auraFusions';
+import { capacitor, chainFork, chainRebound } from './chainShape';
+import { afterimage, comboInertia, endlessCombo } from './comboRules';
+import { compoundInterest } from './greed';
+import { fuse, iceChain, voltBee } from './teslaFusions';
 import { bulletHell } from './bulletHell';
 import { barrageFan, barrageFocus, barrageRing, clusterShot } from './barrageNodes';
 import { flameBee, frostBee } from './hiveFusions';
@@ -122,6 +127,18 @@ export const RULE_MODULES: {
   clusterShot,
   barrageFocus,
   frozenNoSplit,
+  chainFork,
+  chainRebound,
+  capacitor,
+  comboInertia,
+  endlessCombo,
+  afterimage,
+  compoundInterest,
+  fuse,
+  iceChain,
+  voltBee,
+  thunderZone,
+  permafrostGrowth,
 };
 
 export const SIGNATURES: {

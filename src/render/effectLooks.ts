@@ -21,7 +21,11 @@ export const LOOK_BLEED = 5;
 export const LOOK_BARRAGE = 6;
 export const LOOK_SUMMON = 7;
 export const LOOK_CRIT = 8;
-export const LOOK_COUNT = 9;
+export const LOOK_COMBO = 9;
+export const LOOK_AURA = 10;
+export const LOOK_THORNS = 11;
+export const LOOK_GREED = 12;
+export const LOOK_COUNT = 13;
 
 /** A look's colours: its accent, a light tint toward white, and a deep shade under it. */
 export interface LookColors {
@@ -32,8 +36,8 @@ export interface LookColors {
 
 /**
  * Each look's colours: the outers' skin accents (fire #FF7A2F, ice #8FE3FF, poison #3FD08A,
- * lightning #B48CFF, bleed #D7263D, barrage #FFB627, summon #9BF25C, crit #FFF4D6), and a cool
- * white for an effect with none.
+ * lightning #B48CFF, bleed #D7263D, barrage #FFB627, summon #9BF25C, crit #FFF4D6, combo #FF4FB8,
+ * aura #FFD6EC, thorns #8A8F98, greed #FFD23F), and a cool white for an effect with none.
  */
 export const LOOK_COLORS: readonly LookColors[] = [
   { main: 0xd8f1ff, light: 0xffffff, deep: 0x6f8aa8 },
@@ -45,6 +49,10 @@ export const LOOK_COLORS: readonly LookColors[] = [
   { main: 0xffb627, light: 0xfff0c0, deep: 0xc46a00 },
   { main: 0x9bf25c, light: 0xe2ffc4, deep: 0x3f8a2a },
   { main: 0xfff4d6, light: 0xffffff, deep: 0xc8b88a },
+  { main: 0xff4fb8, light: 0xffc2e6, deep: 0xa0206e },
+  { main: 0xffd6ec, light: 0xffffff, deep: 0xc07aa0 },
+  { main: 0x8a8f98, light: 0xff3b3b, deep: 0x4a4e56 },
+  { main: 0xffd23f, light: 0xfff2b0, deep: 0xb88a00 },
 ];
 
 /** The look of each outer with one; the others draw plain. */
@@ -57,6 +65,10 @@ const OUTER_LOOKS: Readonly<Record<string, number>> = {
   barrage: LOOK_BARRAGE,
   summon: LOOK_SUMMON,
   crit: LOOK_CRIT,
+  combo: LOOK_COMBO,
+  aura: LOOK_AURA,
+  thorns: LOOK_THORNS,
+  greed: LOOK_GREED,
 };
 
 /** Each character's own look: its center's, hub's and ascendancy's sources. */

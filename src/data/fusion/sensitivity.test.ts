@@ -237,6 +237,11 @@ describe('coefRange', () => {
         'frostSentry',
         'plasma',
         'stormWeb',
+        'fuse',
+        'iceChain',
+        'voltBee',
+        'thunderZone',
+        'permafrostGrowth',
       ]);
       expect(coefRange(fusion('ice.fire'))).toBeNull();
       expect(

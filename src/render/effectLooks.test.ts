@@ -9,6 +9,10 @@ import {
   LOOK_COLORS,
   LOOK_COUNT,
   LOOK_CRIT,
+  LOOK_COMBO,
+  LOOK_AURA,
+  LOOK_THORNS,
+  LOOK_GREED,
   LOOK_FIRE,
   LOOK_ICE,
   LOOK_LIGHTNING,
@@ -33,6 +37,10 @@ describe('the effect looks (V2)', () => {
       barrage: LOOK_BARRAGE,
       summon: LOOK_SUMMON,
       crit: LOOK_CRIT,
+      combo: LOOK_COMBO,
+      aura: LOOK_AURA,
+      thorns: LOOK_THORNS,
+      greed: LOOK_GREED,
     };
     // Every registered outer has its look, in its accent.
     for (const [id, outer] of Object.entries(OUTERS)) {
@@ -54,8 +62,9 @@ describe('the effect looks (V2)', () => {
       expect(sourceLook(own, 'teslaTower')).toBe(LOOK_LIGHTNING);
       expect(sourceLook(own, null)).toBe(LOOK_PLAIN);
     }
-    // An outer without a look (none shipped) draws plain.
-    expect(sourceLook('outer.greed', 'magmaCore')).toBe(LOOK_PLAIN);
+    // Every outer has its look from B4 on; an unknown one draws plain.
+    expect(sourceLook('outer.greed', 'magmaCore')).toBe(LOOK_GREED);
+    expect(sourceLook('outer.nowhere', 'magmaCore')).toBe(LOOK_PLAIN);
   });
 
   it('draws a zone in its ailment’s look, else frost’s, else its hits’ element’s, else its own', () => {
