@@ -496,7 +496,7 @@
   "web.node.lightning.asc.storm-eye.n1.desc": "The first jump forks into 3",
   "web.node.lightning.asc.storm-eye.n2.name": "Tempest",
   "web.node.lightning.asc.storm-eye.final.name": "Storm's Eye",
-  "web.node.lightning.asc.storm-eye.final.desc": "Every 50 jumps, a bolt strikes every shocked enemy for 300% damage",
+  "web.node.lightning.asc.storm-eye.final.desc": "Every 50 jumps, a bolt strikes every shocked enemy for 100% damage",
   "web.node.lightning.asc.lightning-rod.n1.name": "Lightning Rods",
   "web.node.lightning.asc.lightning-rod.n1.desc": "Rods stand in the arena's four corners. Each discharge has a 25% chance to also chain 3 jumps from the nearest rod",
   "web.node.lightning.asc.lightning-rod.n2.name": "Conduction",

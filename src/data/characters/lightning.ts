@@ -243,7 +243,7 @@ export const LIGHTNING = defineCharacter({
       // 暴風: shock stacks +3.
       n2: ascNode({ modifiers: [flat('shockMaxStacks', 3)] }),
       // 風暴之眼: every 50 jumps, a bolt strikes every shocked enemy (落雷's 300%).
-      final: ascFinal({ rules: [{ id: 'stormEye', every: 50, damagePct: 3 }] }),
+      final: ascFinal({ rules: [{ id: 'stormEye', every: 50, damagePct: 1 }] }),
     }),
     // 避雷塔: rods at the arena's corners as more starting points, and the bosses pay for it.
     ascendancy('lightning-rod', {
