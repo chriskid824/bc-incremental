@@ -3,10 +3,11 @@
  * 特效」), drawn between their last two ticks' positions as additive particles on the effect
  * sprite sheet, rebuilt each frame:
  *
- * - A fan's cones (霜晶's signature, gd §1.3: ShotPoolState.round from 1): ice shards with a
- *   frost trail, pointing where they fly; the one cone of 冰柱's round (its 400% cone) or 稜鏡's
- *   (its piercing one), which the sim marks in ShotPoolState.form, is drawn twice as big, with a
- *   halo.
+ * - A fan's cones (霜晶's signature, gd §1.3: ShotPoolState.round from 1): each a cluster of ice
+ *   shards in a halo with a frost trail, pointing where they fly, so a volley reads as a bundle of
+ *   crystals (2026-12-12, the slice image's 「一整束冰晶」); the one cone of 冰柱's round (its 400%
+ *   cone) or 稜鏡's (its piercing one), which the sim marks in ShotPoolState.form, is drawn twice
+ *   as big, with two more shards round it.
  * - The barrage rider's small shots (彈幕, gd §4.11: its source outer.barrage), its ring's and its
  *   split children: amber bullets, a white-hot core in a halo, with a streak behind.
  * - Every other straight shot (a projectiles effect's): a small bolt in its look
@@ -34,7 +35,7 @@ export const STRAIGHT = 0;
 export const SINGLE_CONE_FORM = 1;
 /** Shots the pool holds at most (PROJECTILE_CAP, src/sim/caps.ts), and sprites a shot draws. */
 const SHOT_SLOTS = 512;
-const SPRITES_PER_SHOT = 4;
+const SPRITES_PER_SHOT = 8;
 
 /** Texture sizes in pixels (src/render/fxTextures.ts). */
 const GLOW_SIZE = 64;
@@ -44,14 +45,29 @@ const SHARD_WIDTH = 16;
 const SHARD_HEIGHT = 28;
 
 /** A cone: its shard's length and width, its trail's, and its white core. */
-const CONE_LENGTH = 30;
-const CONE_WIDTH = 12;
+const CONE_LENGTH = 34;
+const CONE_WIDTH = 13;
 const CONE_TRAIL = 60;
 const CONE_TRAIL_WIDTH = 10;
 const CONE_CORE = 12;
 /** 冰柱's or 稜鏡's one cone is this much bigger, in a halo of CONE_HALO. */
 export const BIG_CONE_SCALE = 2;
 const CONE_HALO = 46;
+/** Every other cone's halo, fainter. */
+const CONE_SMALL_HALO = 30;
+const CONE_SMALL_HALO_ALPHA = 0.4;
+/**
+ * The smaller shards round a cone's own, in its frame (along the flight, then across it, in
+ * units of a cone; turned outward by `turn` radians), with their share of the cone's size and
+ * their alpha. A cone has the first two, 冰柱's or 稜鏡's one cone all four.
+ */
+export const CONE_FLANKS = [
+  { back: 10, side: 6.5, turn: 0.22, size: 0.72, alpha: 0.85 },
+  { back: 10, side: -6.5, turn: -0.22, size: 0.72, alpha: 0.85 },
+  { back: 22, side: 11.5, turn: 0.34, size: 0.52, alpha: 0.7 },
+  { back: 22, side: -11.5, turn: -0.34, size: 0.52, alpha: 0.7 },
+] as const;
+const SMALL_CONE_FLANKS = 2;
 
 /** A barrage bullet: its trail, its halo and its core. */
 const BULLET_TRAIL = 34;
@@ -229,9 +245,35 @@ export class StraightShotLayer {
         packColor(c.main, 0.55),
       );
     }
-    if (big) {
-      const halo = CONE_HALO / GLOW_SIZE;
-      batch.add(this.tex.glow, 0.5, x, y, 0, halo, halo, packColor(c.main, 0.6));
+    const halo = (big ? CONE_HALO : CONE_SMALL_HALO) / GLOW_SIZE;
+    batch.add(
+      this.tex.glow,
+      0.5,
+      x,
+      y,
+      0,
+      halo,
+      halo,
+      packColor(c.main, big ? 0.6 : CONE_SMALL_HALO_ALPHA),
+    );
+    // The smaller shards behind it, either side, turned a little outward.
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const flanks = big ? CONE_FLANKS.length : SMALL_CONE_FLANKS;
+    for (let f = 0; f < flanks; f++) {
+      const flank = CONE_FLANKS[f] as (typeof CONE_FLANKS)[number];
+      const back = flank.back * k;
+      const side = flank.side * k;
+      batch.add(
+        this.tex.shard,
+        0.5,
+        x - cos * back - sin * side,
+        y - sin * back + cos * side,
+        angle + flank.turn + Math.PI / 2,
+        (CONE_WIDTH * k * flank.size) / SHARD_WIDTH,
+        (CONE_LENGTH * k * flank.size) / SHARD_HEIGHT,
+        packColor(c.main, flank.alpha),
+      );
     }
     // The shard's long axis is its texture's y: turned a quarter past the flight.
     batch.add(
