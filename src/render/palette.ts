@@ -114,8 +114,14 @@ export const ARENA_COLORS = {
     edge: 0x2a5784,
     /** The frost that grows in from the arena's edges. */
     frost: 0xbfeaff,
-    /** A faint cold light over the crystal, far dimmer than M1's light pool. */
-    glow: 0x1d4f7a,
+    /**
+     * The cold light pooled on the floor round the crystal, and its brighter core: about twice
+     * the floor's brightness of before by the crystal (2026-12-12, the slice image's 「水晶周圍冷光」).
+     */
+    glow: 0x2a6aa4,
+    glowCore: 0x3f8fd0,
+    /** The lattice's lines lit by that light, fading out with the distance from the crystal. */
+    latticeLit: 0x4a8fd6,
   },
 } as const;
 

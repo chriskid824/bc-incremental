@@ -8,6 +8,7 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../sim';
 import { COMB_CELL, COMB_HOT_EVERY, combCells } from './combLattice';
+import { LATTICE_STEP, litAlpha, litPieces } from './iceLattice';
 import { ARENA_COLORS, COLORS } from './palette';
 
 const GRID_STEP = 80;
@@ -212,19 +213,22 @@ function createHiveBackdrop(): Container {
   return root;
 }
 
-/** The triangle lattice's spacing between parallel lines. */
-const LATTICE_STEP = 72;
 /** Every LATTICE_HOT_EVERY-th line of each family is a little brighter. */
 const LATTICE_HOT_EVERY = 3;
 /** How far the frost rim reaches in from the arena's edges, and its bands. */
 const FROST_REACH = 150;
 const FROST_BANDS = 10;
-const CRYSTAL_GLOW_RADIUS = 380;
+/** The cold light round the crystal: a wide pool and a brighter core, radii and alphas. */
+const CRYSTAL_GLOW_RADIUS = 560;
+const CRYSTAL_GLOW_ALPHA = 1;
+const CRYSTAL_CORE_RADIUS = 240;
+const CRYSTAL_CORE_ALPHA = 0.55;
 
 /**
  * 霜晶's arena ('ice', gd §11.5): deep blue under a triangle lattice (three families of parallel
- * lines, 60° apart, through the center), a cold glow over the crystal, and frost that grows in
- * from the arena's edges as bands of fading white-blue; drawn once.
+ * lines, 60° apart, through the center), a cold light pooled round the crystal that lights the
+ * lattice near it, and frost that grows in from the arena's edges as bands of fading white-blue;
+ * drawn once.
  */
 function createFrostBackdrop(): Container {
   const A = ARENA_COLORS.ice;
@@ -239,9 +243,17 @@ function createFrostBackdrop(): Container {
   glow.width = CRYSTAL_GLOW_RADIUS * 2;
   glow.height = CRYSTAL_GLOW_RADIUS * 2;
   glow.tint = A.glow;
-  glow.alpha = 0.6;
+  glow.alpha = CRYSTAL_GLOW_ALPHA;
   glow.blendMode = 'add';
-  root.addChild(glow);
+  const core = new Sprite(glow.texture);
+  core.anchor.set(0.5);
+  core.position.set(cx, cy);
+  core.width = CRYSTAL_CORE_RADIUS * 2;
+  core.height = CRYSTAL_CORE_RADIUS * 2;
+  core.tint = A.glowCore;
+  core.alpha = CRYSTAL_CORE_ALPHA;
+  core.blendMode = 'add';
+  root.addChild(glow, core);
 
   const lattice = new Graphics();
   const hot = new Graphics();
@@ -263,7 +275,7 @@ function createFrostBackdrop(): Container {
   hot.stroke({ width: 1.5, color: A.latticeHot, alpha: 0.8 });
   const clip = new Graphics().rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(0xffffff);
   const lines = new Container();
-  lines.addChild(lattice, hot);
+  lines.addChild(lattice, hot, ...litLattice(cx, cy, A.latticeLit));
   lines.mask = clip;
   root.addChild(clip, lines);
 
@@ -288,6 +300,19 @@ function createFrostBackdrop(): Container {
   vignette.height = ARENA_HEIGHT;
   root.addChild(vignette);
   return root;
+}
+
+/**
+ * The triangle lattice's lines near (cx, cy), the crystal, drawn again in `color` (litPieces,
+ * src/render/iceLattice.ts): one Graphics a ring, so the lines glow by the crystal and fade out
+ * with the distance.
+ */
+function litLattice(cx: number, cy: number, color: number): Graphics[] {
+  return litPieces(cx, cy).map((pieces, band) => {
+    const g = new Graphics();
+    for (const p of pieces) g.moveTo(p.x0, p.y0).lineTo(p.x1, p.y1);
+    return g.stroke({ width: 1.2, color, alpha: litAlpha(band) });
+  });
 }
 
 /** The parts of the circle of `radius` around (cx, cy) inside the arena, as open paths on `g`. */
