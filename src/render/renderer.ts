@@ -324,6 +324,8 @@ export class Renderer {
       ...(this.swarm === null ? [] : this.swarm.groundViews),
       // The effect zones' patches, rims and pulse waves, on the floor.
       ...(this.zones === null ? [] : this.zones.groundViews),
+      // Each enemy's soft glow in its colour, then the fire glows of the burning ones.
+      this.enemies.bodyGlow,
       this.enemies.burnGlow,
       this.flames.view,
       this.enemies.view,

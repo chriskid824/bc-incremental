@@ -3,9 +3,11 @@
  * (CLAUDE.md: no generated art): a hull for every EnemyShape, the parts some looks add around it
  * (盾兵's half-circle shield, 召喚者's orbiting triangles, 寶藏怪's glow, 洋蔥's shells, 稜鏡's
  * mirror outline, an elite's 元素護盾 shell and 守護 ring) and a symbol for every affix. Hulls are white and take the type's
- * color by tint (src/render/enemyView.ts), M1's polygons exactly as before; the v3 types keep
- * M1's style, a dark backing, a soft halo and a white outline over a translucent fill (gd §6
- * 「中性的白灰輪廓＋半透明填色」). Affix symbols are white with no color (gd:703: color is the
+ * color by tint (src/render/enemyView.ts). M1's polygons and the v3 types share one style, a
+ * dark backing, a soft halo and a white outline over a translucent fill (gd §6 「中性的白灰輪廓＋
+ * 半透明填色」), since 2026-12-12 with a near-opaque backing, a heavier outline and a fainter
+ * inner mark, so each body reads as solid against the effects (the slice image's 「暗填色＋亮邊」);
+ * EnemyLayer lays a soft glow in each body's colour under the crowd. Affix symbols are white with no color (gd:703: color is the
  * characters'). DOM-free, so the tests reach every drawer. Sizes are in arena units, most as a
  * share of the def's radius r; every number below is an initial value (初始值), picked to read at
  * a glance at 1× and to keep each look inside its 200-unit cell of the `?enemies` grid.
@@ -25,6 +27,13 @@ const POLYGON_SIDES = { triangle: 3, square: 4, pentagon: 5, hexagon: 6, octagon
 
 /** The inner mark of a non-boss hull: a filled copy of its outline at this share of r (M1's). */
 const MARK_SCALE = 0.38;
+/** The mark's fill: fainter than M1's 0.6, so a body reads as solid rather than as a target. */
+const MARK_ALPHA = 0.45;
+/** A hull's dark backing under its fill: near opaque (M1's 0.6), so a body stays solid over fire. */
+const HULL_BACKING_ALPHA = 0.82;
+/** Its outline: at least HULL_LINE_MIN wide, else this share of r (M1's 3 and 0.14). */
+const HULL_LINE_MIN = 3.5;
+const HULL_LINE = 0.16;
 /** 再生者's cross: each arm's half-width as a share of r, wide enough to read as a plus. */
 const CROSS_ARM = 0.36;
 /** 衝刺者's 「細長菱形」: its half-length and half-width as shares of r, pointing along +x. */
@@ -207,31 +216,31 @@ const prismOutline: Outline = (g, size) =>
 const invertedTriangle: Outline = (g, size) => g.regularPoly(0, 0, size, 3, Math.PI);
 
 /**
- * A hull in M1's style around `outline`, M1's numbers as they were: a dark backing (tinting
- * leaves black black, so the shape stays solid over fire), a soft halo, then the translucent
- * fill and the white outline.
+ * A hull in M1's style around `outline`: a dark backing (tinting leaves black black, so the shape
+ * stays solid over fire), a soft halo, then the translucent fill and the white outline. The fill
+ * over the backing is a deep shade of the tint and the outline its full colour.
  */
 function outlined(g: Graphics, outline: Outline, r: number): Graphics {
   outline(g, r);
-  g.fill({ color: 0x000000, alpha: 0.6 });
+  g.fill({ color: 0x000000, alpha: HULL_BACKING_ALPHA });
   outline(g, r * 1.1);
   g.stroke({ width: 10, color: 0xffffff, alpha: 0.16 });
   outline(g, r);
   return g
     .fill({ color: 0xffffff, alpha: 0.28 })
-    .stroke({ width: Math.max(3, r * 0.14), color: 0xffffff, alpha: 1 });
+    .stroke({ width: Math.max(HULL_LINE_MIN, r * HULL_LINE), color: 0xffffff, alpha: 1 });
 }
 
 /** Draws the hull of a type of radius `r`; a boss's leaves out the inner mark (its ring is apart). */
 export type HullDrawer = (r: number, boss: boolean) => Graphics;
 
-/** A solid hull with the bright inner mark of every non-boss type (M1's alpha). */
+/** A solid hull with the inner mark of every non-boss type. */
 function marked(outline: Outline): HullDrawer {
   return (r, boss) => {
     const g = outlined(new Graphics(), outline, r);
     if (!boss) {
       outline(g, r * MARK_SCALE);
-      g.fill({ color: 0xffffff, alpha: 0.6 });
+      g.fill({ color: 0xffffff, alpha: MARK_ALPHA });
     }
     return g;
   };
