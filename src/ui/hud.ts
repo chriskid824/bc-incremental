@@ -6,6 +6,7 @@
 
 import { formatNum } from '../core/format';
 import type { Num } from '../core/num';
+import { gt, ZERO } from '../core/num';
 import { t } from '../i18n';
 import { formatClock } from './strings';
 import { el } from './style';
@@ -17,6 +18,11 @@ export interface HudInfo {
   readonly life: number;
   readonly maxLife: number;
   readonly shards: Num;
+  /**
+   * The run's interest pool (SimState.interestShards, E17), shown on a line of its own while it
+   * is above 0 (lead ruling 23c; E19); left out: never shown (the M1 page).
+   */
+  readonly interest?: Num;
   readonly cores: number;
   readonly elapsedSec: number;
   readonly limitSec: number;
@@ -39,6 +45,8 @@ export class Hud<S extends number> {
   private readonly lifeFill: HTMLElement;
   private readonly shards: HTMLElement;
   private readonly cores: HTMLElement;
+  private readonly interestLabel: HTMLElement;
+  private readonly interest: HTMLElement;
   private readonly speedButtons = new Map<S, HTMLButtonElement>();
   private readonly speedBox: HTMLElement;
   private readonly shown = new Map<HTMLElement, string>();
@@ -74,9 +82,15 @@ export class Hud<S extends number> {
     const currency = el(doc, 'div', 'bc-hud-currency');
     this.shards = el(doc, 'span', 'bc-hud-currency-value');
     this.cores = el(doc, 'span', 'bc-hud-currency-value');
+    this.interestLabel = el(doc, 'span', 'bc-label', t('hud.interestRun'));
+    this.interest = el(doc, 'span', 'bc-hud-currency-value');
+    this.interestLabel.hidden = true;
+    this.interest.hidden = true;
     currency.append(
       el(doc, 'span', 'bc-label', t('hud.shardsRun')),
       this.shards,
+      this.interestLabel,
+      this.interest,
       el(doc, 'span', 'bc-label', t('hud.coresRun')),
       this.cores,
     );
@@ -129,6 +143,11 @@ export class Hud<S extends number> {
       this.lifeFill.style.transform = `scaleX(${ratio})`;
     }
     this.set(this.shards, formatNum(info.shards, FORMAT));
+    const interest = info.interest;
+    const showInterest = interest !== undefined && gt(interest, ZERO);
+    this.interestLabel.hidden = !showInterest;
+    this.interest.hidden = !showInterest;
+    if (showInterest) this.set(this.interest, formatNum(interest, FORMAT));
     this.set(this.cores, String(info.cores));
     if (info.speed !== this.speed) {
       this.speed = info.speed;

@@ -493,6 +493,7 @@ export class GamePage {
       life: state.player.life,
       maxLife: state.player.maxLife,
       shards: state.shards,
+      interest: state.interestShards,
       cores: state.cores,
       elapsedSec: state.tick / TICK_RATE,
       limitSec: (run.config.maxTicks ?? MAX_RUN_SECONDS * TICK_RATE) / TICK_RATE,

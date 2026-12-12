@@ -389,6 +389,13 @@ export interface SimState {
   interestShards: Num;
   /** The interest payouts so far this run (E17): n, which each payout's rate rises with. */
   interestPayouts: number;
+  /**
+   * The run's combo stacks now (ComboState.stacks, E19): what the renderer and the HUD read; 0
+   * while BuildFlags.combo is off.
+   */
+  comboStacks: number;
+  /** What the renderer draws round the player that no event carries (E19), fixed for the run. */
+  readonly rings: PlayerRingsView;
   cores: number;
   finished: boolean;
   /**
@@ -396,6 +403,29 @@ export interface SimState {
    * them; index 0 is 'center'. A run may number more sources as it goes.
    */
   readonly sources: readonly string[];
+}
+
+/**
+ * The run's rings round the player (E19), set once when the run starts, as the build sizes
+ * them: the aura's reach (auraReach, src/sim/build/size.ts) while the build has an aura emitter,
+ * 金山's gold ring (goldRingRadius), the combo's full stacks (BuildFlags.comboFull, Infinity
+ * never), and each orbit emitter's ring, whose orb o of count sits at the angle
+ * 2π × (revPerSec × tick / TICK_RATE + o / count) (src/sim/emitters/orbit.ts). 0, 0, 0 and []
+ * when the build has none of them.
+ */
+export interface PlayerRingsView {
+  readonly auraRadius: number;
+  readonly goldRingRadius: number;
+  readonly comboFull: number;
+  readonly orbits: readonly OrbitView[];
+}
+
+/** One orbit emitter's ring (PlayerRingsView.orbits). */
+export interface OrbitView {
+  readonly radius: number;
+  readonly count: number;
+  readonly revPerSec: number;
+  readonly orbRadius: number;
 }
 
 export type EndReason = 'death' | 'timeout' | 'waveCap';

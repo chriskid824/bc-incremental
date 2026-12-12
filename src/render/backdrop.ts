@@ -7,6 +7,7 @@
 
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../sim';
+import { CIRCUIT_STEP, circuitTraces } from './circuit';
 import { COMB_CELL, COMB_HOT_EVERY, combCells } from './combLattice';
 import { LATTICE_STEP, litAlpha, litPieces } from './iceLattice';
 import { ARENA_COLORS, COLORS } from './palette';
@@ -77,11 +78,12 @@ const HEAT_RADIUS = 520;
  * The arena of a v3 character run (CharacterDef.arena): 熔核's ('fire') is charcoal with a forge
  * grate, concentric rings and spokes around the player, and a faint heat at its center; the
  * scorch marks are a layer of their own (src/render/magma.ts). 蜂巢's ('summon') is its comb
- * (createHiveBackdrop), 霜晶's ('ice') its frozen lattice (createFrostBackdrop). Any other arena
- * is M1's backdrop until its batch draws it.
+ * (createHiveBackdrop), 霜晶's ('ice') its frozen lattice (createFrostBackdrop), 雷塔's
+ * ('lightning') its circuit board (createCircuitBackdrop). Any other arena is M1's backdrop.
  */
 export function createArenaBackdrop(arena: string): Container {
   if (arena === 'summon') return createHiveBackdrop();
+  if (arena === 'lightning') return createCircuitBackdrop();
   if (arena === 'ice') return createFrostBackdrop();
   if (arena !== 'fire') return createBackdrop();
   const A = ARENA_COLORS.fire;
@@ -295,6 +297,68 @@ function createFrostBackdrop(): Container {
   });
   root.addChild(frost);
 
+  const vignette = new Sprite(createVignetteTexture());
+  vignette.width = ARENA_WIDTH;
+  vignette.height = ARENA_HEIGHT;
+  root.addChild(vignette);
+  return root;
+}
+
+/** The light pooled round the tower: radius and alpha. */
+const TOWER_GLOW_RADIUS = 520;
+const TOWER_GLOW_ALPHA = 0.8;
+
+/**
+ * 雷塔's arena ('lightning', gd §11.5): black-purple under a faint grid of CIRCUIT_STEP cells and
+ * the circuit's traces (circuitTraces, src/render/circuit.ts), each with a pad at both ends, and
+ * a dim violet light round the tower; drawn once. A chain's jumps light the traces' grid on a
+ * layer of their own (CircuitTraceLayer).
+ */
+function createCircuitBackdrop(): Container {
+  const A = ARENA_COLORS.lightning;
+  const root = new Container({ label: 'backdrop-lightning' });
+  const cx = ARENA_WIDTH / 2;
+  const cy = ARENA_HEIGHT / 2;
+  root.addChild(new Graphics().rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(A.floor));
+
+  const glow = new Sprite(createGlowTexture());
+  glow.anchor.set(0.5);
+  glow.position.set(cx, cy);
+  glow.width = TOWER_GLOW_RADIUS * 2;
+  glow.height = TOWER_GLOW_RADIUS * 2;
+  glow.tint = A.glow;
+  glow.alpha = TOWER_GLOW_ALPHA;
+  glow.blendMode = 'add';
+  root.addChild(glow);
+
+  const grid = new Graphics();
+  for (let x = cx % CIRCUIT_STEP; x <= ARENA_WIDTH; x += CIRCUIT_STEP) {
+    grid.moveTo(x, 0).lineTo(x, ARENA_HEIGHT);
+  }
+  for (let y = cy % CIRCUIT_STEP; y <= ARENA_HEIGHT; y += CIRCUIT_STEP) {
+    grid.moveTo(0, y).lineTo(ARENA_WIDTH, y);
+  }
+  grid.stroke({ width: 1, color: A.grid, alpha: 0.5 });
+  root.addChild(grid);
+
+  const traces = new Graphics();
+  const pads = new Graphics();
+  for (const t of circuitTraces()) {
+    traces.moveTo(t.x0, t.y0).lineTo(t.x1, t.y1);
+    pads.rect(t.x0 - 3, t.y0 - 3, 6, 6).rect(t.x1 - 3, t.y1 - 3, 6, 6);
+  }
+  traces.stroke({ width: 2, color: A.trace, alpha: 0.9 });
+  pads.fill({ color: A.pad, alpha: 0.9 });
+  root.addChild(traces, pads);
+
+  root.addChild(
+    new Graphics().rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).stroke({
+      width: 2,
+      color: A.edge,
+      alpha: 0.9,
+      alignment: 1,
+    }),
+  );
   const vignette = new Sprite(createVignetteTexture());
   vignette.width = ARENA_WIDTH;
   vignette.height = ARENA_HEIGHT;

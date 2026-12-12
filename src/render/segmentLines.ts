@@ -136,7 +136,7 @@ interface LinkStyle {
 }
 
 /**
- * Shocked links: 雷網's, a glow in the chain lightning's cyan (COLORS.chain, arcs.ts) under a
+ * Shocked links: 雷網's, a glow in the chain lightning's purple (COLORS.chain, arcs.ts) under a
  * core in the damage numbers' chain colour (COLORS.damageChain).
  */
 export const SHOCK_STYLE: LinkStyle = {

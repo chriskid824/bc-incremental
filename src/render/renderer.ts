@@ -42,6 +42,9 @@ import type { GameData } from '../data/types';
 import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS } from '../sim';
 import type { SimEvent, SimState } from '../sim';
 import { ArcLayer } from './arcs';
+import { CircuitTraceLayer } from './circuit';
+import { FORMATION_RADIUS } from './constructs/teslaTower';
+import { PlayerRingsLayer } from './playerRings';
 import { createArenaBackdrop, createBackdrop } from './backdrop';
 import { BurnTally } from './burnTally';
 import { Bursts } from './bursts';
@@ -62,7 +65,7 @@ import { createFxTextures } from './fxTextures';
 import { killTier, TIER_BOSS, TIER_ELITE } from './killTier';
 import { DEFAULT_MAGMA_LOOKS, MagmaLayer } from './magma';
 import { hudSafeArea } from './numberLayout';
-import { COLORS, MAGMA_COLORS } from './palette';
+import { ARENA_COLORS, COLORS, MAGMA_COLORS } from './palette';
 import { ShardParticles } from './particles';
 import { PlayerView } from './player';
 import { CoreHitFilter } from './playerHits';
@@ -125,6 +128,8 @@ const EMBERS_PER_NOVA = 8;
 const MAX_PENDING_NOVAS = 8;
 /** Frame time cap for effects, so a long pause does not fast-forward them in one jump. */
 const MAX_EFFECT_DT_MS = 100;
+/** A discharge's bolt starts this far from the center, at the coils' tips (FORMATION_RADIUS). */
+const DISCHARGE_FROM = FORMATION_RADIUS;
 /** A ward's break: a small ring this much wider than the enemy, white as the shell it was. */
 const WARD_BREAK_SCALE = 1.5;
 const WARD_BREAK_WIDTH = 3;
@@ -145,6 +150,12 @@ export class Renderer {
   private readonly enemies: EnemyLayer;
   private readonly projectiles: ProjectileLayer;
   private readonly arcs: ArcLayer;
+  /** The aura, gold ring, orbs and combo arc round the player (E19); only on a character run. */
+  private readonly playerRings: PlayerRingsLayer | null;
+  /** 雷塔's circuit lights along each chain jump; only on its arena. */
+  private readonly circuitLights: CircuitTraceLayer | null;
+  /** This tick's discharges' targets whose hits are still to come (handleEvents). */
+  private readonly discharges: number[] = [];
   private readonly rings = new RingLayer();
   private readonly fx: FxParticles;
   /** Flames of burning enemies, drawn under the crowd. */
@@ -240,6 +251,11 @@ export class Renderer {
     this.bursts = new Bursts(this.fx, this.flames, textures, this.rings, random);
     this.shards = new ShardParticles(app.renderer, random);
     const look = options.character ?? null;
+    this.playerRings = look === null ? null : new PlayerRingsLayer();
+    this.circuitLights =
+      look?.arena === 'lightning'
+        ? new CircuitTraceLayer(ARENA_COLORS.lightning.lit, ARENA_COLORS.lightning.litCore)
+        : null;
     const hive = options.construct === 'hive' || look?.construct === 'hive';
     const spirits = look !== null && !hive && fusionSkin(look, 'summon') !== null;
     // The summon outer's drones and turrets on another construct; one skin for every row, so a
@@ -318,12 +334,15 @@ export class Renderer {
     backdrop.cacheAsTexture({ resolution: Math.min(2, app.renderer.resolution), antialias: true });
     this.world.addChild(
       backdrop,
+      ...(this.circuitLights === null ? [] : [this.circuitLights.view]),
       // The floor's scorch marks, fire zones and the bombs' shadows, under the crowd.
       ...(this.magma === null ? [] : this.magma.groundViews),
       // 蜂巢's wakes, dock ring and turret seats, on the floor.
       ...(this.swarm === null ? [] : this.swarm.groundViews),
       // The effect zones' patches, rims and pulse waves, on the floor.
       ...(this.zones === null ? [] : this.zones.groundViews),
+      // The aura's disc and the gold ring, on the floor.
+      ...(this.playerRings === null ? [] : [this.playerRings.floorView]),
       // Each enemy's soft glow in its colour, then the fire glows of the burning ones.
       this.enemies.bodyGlow,
       this.enemies.burnGlow,
@@ -333,6 +352,8 @@ export class Renderer {
       // A blizzard's snow and the frost glints, over the crowd.
       ...(this.zones === null ? [] : [this.zones.airView]),
       this.core.view,
+      // The orbs and the combo arc, over the core.
+      ...(this.playerRings === null ? [] : [this.playerRings.airView]),
       ...(this.playerShield === null ? [] : [this.playerShield.view]),
       // The drones fly over the core and under the shots (docs/v3 C5 design §13.2).
       ...(this.drones === null ? [] : [this.drones.view]),
@@ -357,6 +378,8 @@ export class Renderer {
   beginRun(typicalHit: number): void {
     this.enemies.clear();
     this.arcs.clear();
+    this.playerRings?.clear();
+    this.circuitLights?.clear();
     this.rings.clear();
     this.fx.clear();
     this.flames.clear();
@@ -499,6 +522,8 @@ export class Renderer {
           if (event.kind === 'zone' && event.hits > 0) {
             this.magma?.zonePulse(event.id);
             this.zones?.zonePulse(event.id);
+          } else if (event.kind === 'aura') {
+            this.playerRings?.pulse();
           }
           break;
         case 'ailmentApplied':
@@ -518,6 +543,10 @@ export class Renderer {
         case 'waveCleared':
           this.magma?.waveCleared();
           break;
+        case 'discharge':
+          // Its hit comes next, with the target's position: drawn there (onHit).
+          this.discharges.push(event.targetId);
+          break;
         default:
           break;
       }
@@ -527,6 +556,7 @@ export class Renderer {
       // A burst no hit named (a nova that reached no one) takes the character's own look.
       this.pendingBursts.flush(this.drawBurst, this.sourceLooks.of(this.sources, 0));
     }
+    this.discharges.length = 0;
   }
 
   /**
@@ -581,6 +611,7 @@ export class Renderer {
       dt,
     );
     this.zones?.update(state.zones, state.zoneCount, state.tick, alpha, dt, state.sources);
+    this.playerRings?.update(state, alpha, dt);
     this.swarm?.update(
       state.drones,
       state.droneCount,
@@ -593,6 +624,7 @@ export class Renderer {
     this.slashes?.update(dt);
     this.bloodTrails?.update(dt);
     this.arcs.update(dt);
+    this.circuitLights?.update(dt);
     this.rings.update(dt);
     this.flames.update(dt);
     this.fx.update(dt);
@@ -631,8 +663,21 @@ export class Renderer {
     this.enemies.flash(event.targetId, crit ? CRIT_PUNCH : HIT_PUNCH_STRONG);
     // A jump's hit comes from the enemy it jumped from, and a chainBolt's first hit with arc
     // from its event's point (E7), drawn as a first jump's bolt; no other hit carries one.
-    if (event.fromX !== null && event.fromY !== null) {
+    const discharge = event.chainIndex === 0 ? this.discharges.indexOf(event.targetId) : -1;
+    if (discharge >= 0) {
+      // 三相雷's discharge (the signature arc): the facing coil fires, a bolt from the tower's
+      // edge to the target, lighting the circuit on the way.
+      this.discharges.splice(discharge, 1);
+      const angle = Math.atan2(y - CENTER_Y, x - CENTER_X);
+      this.construct?.attack(angle);
+      const fromX = CENTER_X + Math.cos(angle) * DISCHARGE_FROM;
+      const fromY = CENTER_Y + Math.sin(angle) * DISCHARGE_FROM;
+      this.arcs.add(fromX, fromY, x, y, 1);
+      this.circuitLights?.add(fromX, fromY, x, y);
+      this.bursts.chain(x, y);
+    } else if (event.fromX !== null && event.fromY !== null) {
       this.arcs.add(event.fromX, event.fromY, x, y, Math.max(1, event.chainIndex));
+      this.circuitLights?.add(event.fromX, event.fromY, x, y);
       this.bursts.chain(x, y);
     } else if (!crit) {
       this.bursts.hit(x, y, x - CENTER_X, y - CENTER_Y);

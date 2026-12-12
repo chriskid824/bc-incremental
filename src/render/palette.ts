@@ -1,6 +1,6 @@
 /**
  * Render colors. Effect colors follow the archetype palette reserved in src/data/enemies.ts:
- * crit yellow/white, burn orange-red, chain cyan, poison green, frost icy blue.
+ * crit yellow/white, burn orange-red, chain purple, poison green, frost icy blue.
  */
 
 export const COLORS = {
@@ -23,7 +23,13 @@ export const COLORS = {
   /** Flame core, shading to burnDeep as it rises and cools. */
   burnHot: 0xffc44a,
   burnDeep: 0xe0301a,
-  chain: 0x5ff4ff,
+  /**
+   * Chain lightning, 雷's 紫電 (gd §4.4, #B48CFF, with a white core): v3 moved it off M1's cyan
+   * so it reads apart from 霜晶's blue (gd §11.6).
+   */
+  chain: 0xb48cff,
+  /** Shocked enemies' cast (src/render/enemies.ts): the chain's purple, a little lighter. */
+  shock: 0xc8a8ff,
   /**
    * Poisoned enemies' cast (src/render/enemies.ts): 熔核's 瘟爆 green (DEFAULT_MAGMA_LOOKS.poison),
    * bluer than 蜂巢's lime so a poisoned enemy does not read as the hive's colour.
@@ -37,7 +43,7 @@ export const COLORS = {
   damageHit: 0xeef2ff,
   damageCrit: 0xffe066,
   damageBurn: 0xff8a3d,
-  damageChain: 0x7ff6ff,
+  damageChain: 0xd2b8ff,
   /** Cold-tagged hits (碎冰, 霜蜂): a deeper frost blue than the chain's cyan. */
   damageCold: 0x5aa9ff,
   /** Poison ticks: a mint green, apart from 蜂巢's lime hit numbers (hitNumberColor). */
@@ -54,7 +60,7 @@ export const COLORS = {
   playerShield: 0xcff6ff,
   /**
    * A segment's links between drones or summons (src/render/segmentLines.ts): a cooler blue than
-   * the chain cyan of shocked links, so a laser fence reads apart from 雷網.
+   * the chain purple of shocked links, so a laser fence reads apart from 雷網.
    */
   droneLink: 0x86a8ff,
 } as const;
@@ -78,8 +84,7 @@ export const MAGMA_COLORS = {
 } as const;
 
 /**
- * The arenas (docs/v3/game-design-v3.md §11.5), by CharacterDef.arena. 熔核's and 蜂巢's are drawn
- * so far; the others fall back to M1's backdrop until their batches.
+ * The arenas (docs/v3/game-design-v3.md §11.5), by CharacterDef.arena: all four characters'.
  */
 export const ARENA_COLORS = {
   fire: {
@@ -122,6 +127,20 @@ export const ARENA_COLORS = {
     glowCore: 0x3f8fd0,
     /** The lattice's lines lit by that light, fading out with the distance from the crystal. */
     latticeLit: 0x4a8fd6,
+  },
+  lightning: {
+    /** Black-purple. */
+    floor: 0x0a0612,
+    /** The faint grid every trace runs on, the traces, and their pads. */
+    grid: 0x1a1030,
+    trace: 0x2e1d52,
+    pad: 0x4a3480,
+    edge: 0x4a3480,
+    /** A dim violet light round the tower. */
+    glow: 0x3a2470,
+    /** The traces a chain's jump lights (CircuitTraceLayer): the chain purple, its core white. */
+    lit: 0xb48cff,
+    litCore: 0xf0e6ff,
   },
 } as const;
 
