@@ -260,6 +260,11 @@ export interface Enemy extends EnemyState {
   inbound: number;
   /** Serial of the last volley that targeted this enemy. */
   volleyMark: number;
+  /**
+   * The tick a fan round's cones aimed at this enemy can reach it (fanTarget,
+   * src/sim/emitters/fan.ts); 0 before any.
+   */
+  fanCoverUntil: number;
   /** An elite or boss: a focus target once within FOCUS_RANGE (src/sim/targeting.ts). */
   readonly tough: boolean;
   /** A boss (targetKind); `tough` without it is an elite. */

@@ -348,10 +348,10 @@ describe('addEnemy: the v3 record (docs/v3 C7 design §1.3)', () => {
     ]);
   });
 
-  it('adds the record as the literal’s 58th key in either run', () => {
+  it('adds the record as the literal’s 59th key in either run', () => {
     for (const data of [makeTestData(), v3TestData()]) {
       const keys = Object.keys(placedEnemies([{ x: 1400, y: 540 }], { data }).enemies[0] as Enemy);
-      expect(keys).toHaveLength(58);
+      expect(keys).toHaveLength(59);
       expect(keys).toContain('v3');
     }
   });

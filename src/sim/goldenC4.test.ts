@@ -3482,6 +3482,8 @@ const ENTRIES: readonly GoldenC4Entry[] = [
     expected: ['2164cf2e374eae13', '9eee8e2dc745d1d0'],
   },
   {
+    // B5: re-recorded for fanTarget (a round skips an enemy a cone in flight will kill) and the
+    // fan's base rate 3.75 → 3.4.
     name: 'iceFan',
     config: {
       stats: ICE_FAN_STATS,
@@ -3492,7 +3494,7 @@ const ENTRIES: readonly GoldenC4Entry[] = [
       signature: { id: 'iceFan' },
       startWave: 12,
     },
-    expected: ['14dedd6f169ceb48', '7829cf2f26697092'],
+    expected: ['886b8405813fbb83', '4c7e04f8395a43ea'],
   },
   {
     name: 'triphaseArc',
@@ -3584,7 +3586,7 @@ const ENTRIES: readonly GoldenC4Entry[] = [
       },
       startWave: 12,
     },
-    expected: ['4a34a2934cc00d99', '643e54b1517f13ef'],
+    expected: ['984e4d8f986c85b9', 'f91bdec3abe30363'],
   },
   {
     name: 'v3lightning',

@@ -213,6 +213,7 @@ export function addEnemy(
     segMark: 0,
     inbound: 0,
     volleyMark: 0,
+    fanCoverUntil: 0,
     tough: def.tough,
     boss: def.boss,
     ailDepth: MAX_DEPTH,

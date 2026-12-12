@@ -29,6 +29,7 @@ import type { FanParams } from '../build/compile';
 import { drainRepeatCharges } from '../effects/execute';
 import { pickTargetInGrid } from '../targeting';
 import { fireBarrage } from '../systems/barrage';
+import { lte } from '../../core/num';
 import { focused, rollCount } from '../systems/context';
 import type { Enemy, RunContext } from '../systems/context';
 import { MOTION_STRAIGHT, spawnShot } from '../systems/shots';
@@ -44,6 +45,30 @@ import { countAttack } from './volley';
 export const FAN_FORM_SINGLE = 1;
 
 /**
+ * A fan round's target: the nearest shootable enemy that no round already in flight will kill
+ * (Enemy.fanCoverUntil, its hp within one cone's projectileEstimate), so the rounds fired while a
+ * cone flies spread over the crowd instead of all chasing the enemy it is about to kill. Straight
+ * cones mark no Enemy.inbound, so without this every round in flight aimed at the same enemy and
+ * a faster fan only wasted cones (B5: 霜晶's late waves took ~7 s whatever its rate). A focus
+ * target is never skipped; with every enemy covered, the nearest shootable one, as before.
+ */
+export function fanTarget(ctx: RunContext): Enemy | null {
+  const player = ctx.player;
+  const now = ctx.now;
+  const estimate = ctx.projectileEstimate;
+  const fresh = pickTargetInGrid(
+    ctx.grid,
+    player.x,
+    player.y,
+    (enemy: Enemy) =>
+      ctx.shootable(enemy) &&
+      (enemy.fanCoverUntil <= now || focused(enemy) || !lte(enemy.hp, estimate)),
+    focused,
+  );
+  return fresh ?? pickTargetInGrid(ctx.grid, player.x, player.y, ctx.shootable, focused);
+}
+
+/**
  * Fires every due round of `em`, a fan, each followed by its barrage rider's shots from the
  * player (src/sim/systems/barrage.ts) and the repeats waiting for it. The accumulator gains the
  * emitter's cadence per tick; a round is due each time it reaches the emitter's interval. Without
@@ -52,13 +77,12 @@ export const FAN_FORM_SINGLE = 1;
  * fires the icicle cone.
  */
 export function runFan(ctx: RunContext, em: EmitterRuntime): void {
-  const grid = ctx.grid;
   const player = ctx.player;
   const every = (ctx.build.signature.fan as FanParams).icicleEvery;
   const interval = em.interval;
   em.acc += em.cadence;
   while (em.acc >= interval) {
-    const target = pickTargetInGrid(grid, player.x, player.y, ctx.shootable, focused);
+    const target = fanTarget(ctx);
     if (target === null) {
       em.acc = interval - em.cadence;
       return;
@@ -86,8 +110,7 @@ export function fireFanRepeat(
   depth: number,
   origin: number,
 ): void {
-  const player = ctx.player;
-  const target = pickTargetInGrid(ctx.grid, player.x, player.y, ctx.shootable, focused);
+  const target = fanTarget(ctx);
   if (target !== null) fireRound(ctx, em, target, p, false, depth, origin);
 }
 
@@ -128,6 +151,10 @@ export function fireRound(
   const step = ctx.projectileStep;
   const until = ctx.now + spec.lifeTicks;
   const hits = prism ? -1 : spec.pierce + 1;
+  // The round's cones fly at its target: it counts as covered until they can reach it (fanTarget).
+  const dist = Math.hypot(target.x - x, target.y - y);
+  const reach = ctx.now + Math.ceil(dist / Math.max(1, step)) + 1;
+  target.fanCoverUntil = Math.max(target.fanCoverUntil, reach);
   for (let i = 0; i < cones; i++) {
     const steady = counted && nextShotSteady(ctx, em);
     const angle = cones === 1 ? theta : theta - half + (2 * half * i) / (cones - 1);
