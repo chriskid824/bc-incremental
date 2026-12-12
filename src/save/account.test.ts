@@ -21,6 +21,7 @@ import {
   freshProfile,
   LEGACY_WAVES,
   legacyMilestones,
+  legacyOf,
   recordRun,
   recordSeenEnemies,
   selectCharacter,
@@ -457,6 +458,16 @@ describe('derived values (T7; F7)', () => {
       p = withProgress(p, c, { bestWave, cycleBest: 0 });
     }
     expect(legacyMilestones(p).waves).toEqual({ fire: 0, ice: 30, lightning: 60, summon: 100 });
+  });
+
+  it('turns the milestones into every run’s bonus (legacyOf)', () => {
+    expect(legacyOf(FRESH)).toEqual({ shardMore: 0, damageMore: 0, startWaveFloor: 1 });
+    let p = withProgress(FRESH, 'fire', { prestiges: 1, bestWave: 60 });
+    p = withProgress(p, 'ice', { bestWave: 30 });
+    const bonus = legacyOf(p);
+    expect(bonus.shardMore).toBe(0.1);
+    expect(bonus.startWaveFloor).toBe(10);
+    expect(bonus.damageMore).toBeCloseTo(1.1 * 1.05 - 1, 12);
   });
 
   it('counts a first prestige from 1, on any character', () => {

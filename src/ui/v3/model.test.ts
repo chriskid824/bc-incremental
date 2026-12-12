@@ -17,6 +17,7 @@ import type { AssembledWeb, WebNode } from '../../data/web';
 import { fixtureLookups } from '../web/testing';
 import {
   ascendancyLine,
+  legacyLine,
   nodeState,
   nodeTip,
   outerStates,
@@ -408,5 +409,14 @@ describe('the prestige', () => {
       ok: false,
       reason: 'otherAscendancy',
     });
+  });
+});
+
+describe('legacyLine (傳承)', () => {
+  it('writes the parts held, and nothing without any', () => {
+    expect(legacyLine({ shardMore: 0, damageMore: 0, startWaveFloor: 1 }, zh)).toBeNull();
+    expect(legacyLine({ shardMore: 0.1, damageMore: 0.155, startWaveFloor: 10 }, zh)).toBe(
+      '傳承：傷害 +16%・碎片 +10%・可從第 10 波開始',
+    );
   });
 });

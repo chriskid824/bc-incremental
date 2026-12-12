@@ -16,13 +16,21 @@ import type { AssembledWeb, RowEnemy, WebScope } from '../../../src/data/web';
 import {
   boardCounts,
   emptyProgress,
+  legacyBonus,
+  legacyWaveMark,
   nextPrice,
   PRESTIGE_RULES,
   settleWebRun,
   webBuild,
   webStartWave,
 } from '../../../src/meta/web';
-import type { AccountProgress, CharacterProgress, Price, WebEconomy } from '../../../src/meta/web';
+import type {
+  AccountProgress,
+  CharacterProgress,
+  LegacyBonus,
+  Price,
+  WebEconomy,
+} from '../../../src/meta/web';
 import { createSimulation, NO_INPUT, TICK_RATE } from '../../../src/sim';
 import type { ContactTally, EndReason, RunResult, Simulation } from '../../../src/sim';
 import { compressIds, runSeed } from '../session';
@@ -247,6 +255,17 @@ export function sessionClearWave(
 }
 
 /**
+ * 傳承 in a session, which plays one character on a fresh account: its own first prestige and
+ * wave milestones only (gd:786-787).
+ */
+export function sessionLegacy(progress: CharacterProgress): LegacyBonus {
+  return legacyBonus({
+    firstPrestige: progress.prestiges >= 1,
+    waves: [legacyWaveMark(progress.bestWave)],
+  });
+}
+
+/**
  * The start wave of a run (§1.2 step 1): max is webStartWave; ratio:x is
  * min(allowed, max(1, ⌊cycleBest × x⌋)); 1 is 1; then capped at the scope's wave cap.
  */
@@ -256,7 +275,7 @@ export function characterStartWave(
   economy: WebEconomy,
   waveCap: number | null,
 ): number {
-  const allowed = webStartWave(progress, economy);
+  const allowed = webStartWave(progress, economy, sessionLegacy(progress));
   const wave =
     policy.kind === 'max'
       ? allowed
@@ -494,7 +513,7 @@ export function runCharacterSession(
     let result: RunResult;
     let minutes: number;
     try {
-      const wr = webBuild(web, progress);
+      const wr = webBuild(web, progress, sessionLegacy(progress));
       const runConfig = cappedRunConfig(
         web,
         wr,

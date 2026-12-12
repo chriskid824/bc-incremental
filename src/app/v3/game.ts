@@ -28,6 +28,7 @@ import { Renderer } from '../../render';
 import { killTier } from '../../render/killTier';
 import {
   accountProgress,
+  legacyOf,
   addPlaySeconds,
   recordRun,
   recordSeenEnemies,
@@ -294,6 +295,7 @@ export class GamePage {
     this.panel = new WebPanel(this.root, {
       web,
       account: accountProgress(this.profile),
+      legacy: () => legacyOf(this.profile),
       locale: this.locale,
       initial: this.progressOf(c),
       onChange: (progress) => {
@@ -316,15 +318,21 @@ export class GamePage {
     const { c, web } = this.current();
     const progress = this.progressOf(c);
     this.picker.set(
-      startWaveOf(web, progress, this.profile.characters[c].startWave),
-      maxStartWave(web, progress),
+      startWaveOf(web, progress, this.profile.characters[c].startWave, legacyOf(this.profile)),
+      maxStartWave(web, progress, legacyOf(this.profile)),
     );
     this.picker.root.hidden = false;
   }
 
   private pickStartWave(wave: number): void {
     const { c, web } = this.current();
-    this.update(setStartWave(this.profile, c, storedPick(web, this.progressOf(c), wave)));
+    this.update(
+      setStartWave(
+        this.profile,
+        c,
+        storedPick(web, this.progressOf(c), wave, legacyOf(this.profile)),
+      ),
+    );
     this.showPicker();
     this.save();
   }
@@ -365,10 +373,11 @@ export class GamePage {
     if (this.screen !== 'web' && this.screen !== 'result') return;
     const { c, web } = this.current();
     const progress = this.progressOf(c);
-    const startWave = startWaveOf(web, progress, this.profile.characters[c].startWave);
+    const legacy = legacyOf(this.profile);
+    const startWave = startWaveOf(web, progress, this.profile.characters[c].startWave, legacy);
     this.leaveScreens();
     this.screen = 'run';
-    const run = new CharacterRunState(web, progress, startWave, this.data);
+    const run = new CharacterRunState(web, progress, startWave, this.data, legacy);
     this.run = run;
     this.rendererFor(web, progress).beginRun(run.typicalHit);
     this.simAudio.reset();
@@ -434,7 +443,12 @@ export class GamePage {
       endReason: result.endReason,
       startWave: result.startWave,
       clearedStartWave: result.clearedStartWave,
-      nextStartWave: startWaveOf(web, progress, this.profile.characters[web.character].startWave),
+      nextStartWave: startWaveOf(
+        web,
+        progress,
+        this.profile.characters[web.character].startWave,
+        legacyOf(this.profile),
+      ),
       highestWave: result.highestWaveReached,
       limitSec: (run.config.maxTicks ?? MAX_RUN_SECONDS * TICK_RATE) / TICK_RATE,
       maxLife: run.sim.state.player.maxLife,

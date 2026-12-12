@@ -20,7 +20,7 @@ import type { AssembledWeb, WebLayout } from '../../data/web';
 import { MESSAGES } from '../../i18n';
 import type { Locale, MessageKey } from '../../i18n';
 import { buy, buyPath, outerView, prestige, refundAll, refundNode } from '../../meta/web';
-import type { AccountProgress, CharacterProgress } from '../../meta/web';
+import type { AccountProgress, CharacterProgress, LegacyBonus } from '../../meta/web';
 import { readDps, withRanks } from '../../meta/web/dps';
 import type { DpsReading } from '../../meta/web/dps';
 import type { GameData } from '../../data/types';
@@ -31,6 +31,7 @@ import type { TextLookup } from '../web/text';
 import type { ClickPlan, WebModel } from './model';
 import {
   ascendancyLine,
+  legacyLine,
   maxRankOf,
   nodeTip,
   planClick,
@@ -69,6 +70,8 @@ export interface WebPanelOptions {
   readonly suggested?: readonly string[];
   /** The run's game data: with it the tooltip previews the node's DPS change (gd §8 item 7). */
   readonly data?: GameData;
+  /** 傳承's bonus, written over the web with the ascendancy line (gd §7). */
+  readonly legacy?: () => LegacyBonus;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -389,9 +392,12 @@ export class WebPanel {
     const offer = prestigeOffer(this.progress);
     this.prestigeButton.hidden = offer === null;
     if (offer === null) this.prestigeOpen = false;
-    const line = ascendancyLine(this.web, this.progress, this.lookup);
-    this.ascLine.hidden = line === null;
-    this.ascLine.textContent = line ?? '';
+    const lines = [
+      ascendancyLine(this.web, this.progress, this.lookup),
+      this.options.legacy === undefined ? null : legacyLine(this.options.legacy(), this.lookup),
+    ].filter((line): line is string => line !== null);
+    this.ascLine.hidden = lines.length === 0;
+    this.ascLine.textContent = lines.join('　｜　');
     this.prestigeDialog.hidden = !this.prestigeOpen || offer === null;
     if (this.prestigeDialog.hidden || offer === null) return;
     const rows: HTMLElement[] = [

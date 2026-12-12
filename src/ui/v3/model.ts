@@ -43,6 +43,7 @@ import type {
   BuyReason,
   CharacterProgress,
   GateProgress,
+  LegacyBonus,
   OuterView,
   Price,
   RefundPreview,
@@ -384,6 +385,24 @@ export function ascendancyLine(
   }
   const name = contentText(lookup, `web.asc.${chosen.id.replace('.asc.', '.')}.name`);
   return say(lookup, 'panel.asc.chosen', { name });
+}
+
+/**
+ * 傳承's line over the web (gd §7): 「傳承：傷害 +16%・碎片 +10%・可從第 10 波開始」, the parts
+ * held only; null on an account without any.
+ */
+export function legacyLine(legacy: LegacyBonus, lookup: TextLookup): string | null {
+  const parts: string[] = [];
+  if (legacy.damageMore > 0) {
+    parts.push(say(lookup, 'panel.legacy.damage', { pct: Math.round(legacy.damageMore * 100) }));
+  }
+  if (legacy.shardMore > 0) {
+    parts.push(say(lookup, 'panel.legacy.shards', { pct: Math.round(legacy.shardMore * 100) }));
+  }
+  if (legacy.startWaveFloor > 1) {
+    parts.push(say(lookup, 'panel.legacy.start', { wave: legacy.startWaveFloor }));
+  }
+  return parts.length === 0 ? null : say(lookup, 'panel.legacy', { parts: parts.join('・') });
 }
 
 // Prices and the click plan (§8 item 5).

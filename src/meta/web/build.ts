@@ -26,6 +26,8 @@ import type { SettleTarget } from '../settle';
 import { computeStatBlock } from '../stats';
 import type { Settlement } from '../types';
 import { outerOfBoard, storedRank } from './counts';
+import { NO_LEGACY } from './legacy';
+import type { LegacyBonus } from './legacy';
 import { resonanceDamageMore } from './prestige';
 import { DEFAULT_WEB_ECONOMY } from './price';
 import type { CharacterProgress, WebEconomy } from './types';
@@ -61,10 +63,15 @@ function merged(mod: Modifier, rank: number): Modifier {
  * fusion board's triggers with the fusion's coef. Rules go in once each, as
  * { source, spec, coef }, coef 1 off fusion boards (D9, D10). The 迴響 ever earned adds one
  * independent all-damage more of 5 % per point (gd:778, GDD:174), last and only when above 0, so
- * a build before its first prestige compiles as it did. The wallet's shards, as settleWebRun
- * reads them, go to the run's config (webRunConfig).
+ * a build before its first prestige compiles as it did. 傳承's bonus (legacy.ts) adds its damage
+ * and shard mores after it, each only when above 0. The wallet's shards, as settleWebRun reads
+ * them, go to the run's config (webRunConfig).
  */
-export function webBuild(web: AssembledWeb, progress: CharacterProgress): WebRun {
+export function webBuild(
+  web: AssembledWeb,
+  progress: CharacterProgress,
+  legacy: LegacyBonus = NO_LEGACY,
+): WebRun {
   const modifiers: Modifier[] = [];
   const triggers: SourcedTrigger[] = [];
   const conversions: SourcedConversion[] = [];
@@ -99,6 +106,12 @@ export function webBuild(web: AssembledWeb, progress: CharacterProgress): WebRun
   }
   const resonance = resonanceDamageMore(progress.resonanceEarned);
   if (resonance > 0) modifiers.push({ stat: 'damage', kind: 'more', value: resonance });
+  if (legacy.damageMore > 0) {
+    modifiers.push({ stat: 'damage', kind: 'more', value: legacy.damageMore });
+  }
+  if (legacy.shardMore > 0) {
+    modifiers.push({ stat: 'shardGain', kind: 'more', value: legacy.shardMore });
+  }
   return {
     stats: computeStatBlock(modifiers, { triggers, conversions, emitters }),
     signature: web.def.signature,
@@ -130,12 +143,19 @@ export function webRunConfig(
   };
 }
 
-/** The highest start wave allowed: M1's rule on this prestige cycle's best (F43). */
+/**
+ * The highest start wave allowed: M1's rule on this prestige cycle's best (F43), raised to
+ * 傳承's floor (gd:786).
+ */
 export function webStartWave(
   progress: CharacterProgress,
   economy: WebEconomy = DEFAULT_WEB_ECONOMY,
+  legacy: LegacyBonus = NO_LEGACY,
 ): number {
-  return allowedStartWave({ maxWave: progress.cycleBest }, economy);
+  return Math.max(
+    allowedStartWave({ maxWave: progress.cycleBest }, economy),
+    legacy.startWaveFloor,
+  );
 }
 
 /**

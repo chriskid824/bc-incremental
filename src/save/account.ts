@@ -16,6 +16,8 @@ import { ENEMY_IDS } from '../data/types';
 import type { EnemyId } from '../data/types';
 import { parseNodeId } from '../data/web/ids';
 import type { FusionKey } from '../data/web/types';
+import { legacyBonus } from '../meta/web/legacy';
+import type { LegacyBonus } from '../meta/web/legacy';
 import type { AccountProgress, CharacterProgress } from '../meta/web/types';
 import type { AccountSave, CodexEntry, PendingV1, SaveProfile, Speed } from './profile';
 
@@ -222,7 +224,7 @@ function legacyWave(bestWave: number): LegacyWave {
   return reached;
 }
 
-/** The legacy milestones reached (B5 gives them their effects). */
+/** The legacy milestones reached; legacyOf gives their effects. */
 export function legacyMilestones(p: SaveProfile): LegacyMilestones {
   const { characters, account } = p;
   return {
@@ -233,6 +235,15 @@ export function legacyMilestones(p: SaveProfile): LegacyMilestones {
     anySingularity: accountProgress(p).singularityBeaten,
     singularity: account.singularity,
   };
+}
+
+/** 傳承's bonus for every character's run now (legacy.ts in src/meta/web). */
+export function legacyOf(p: SaveProfile): LegacyBonus {
+  const m = legacyMilestones(p);
+  return legacyBonus({
+    firstPrestige: m.firstPrestige,
+    waves: CHARACTER_IDS.map((c) => m.waves[c]),
+  });
 }
 
 /** c's challenge mode is unlocked once c has beaten 奇點 (gd:789; F7). */
