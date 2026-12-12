@@ -182,8 +182,8 @@ describe('ZoneLayer (V2: the effect zones on every character run)', () => {
     // hits nothing, so it is no blizzard.
     expect(count({ radius: 60, frost: 0.1 })).toEqual([2, 4]);
     expect(count({ radius: 160, frost: 0.1 })).toEqual([2, 4]);
-    // 暴風雪: a deep glow, six fog glows and a pale one; 64 flakes, a streak and a dot each.
-    expect(count({ radius: STORM_RADIUS, scale: 0.5, tags: TAG.hit | TAG.cold })).toEqual([8, 128]);
+    // 暴風雪: a deep glow, six fog glows and a pale one; 44 flakes, a streak and a dot each.
+    expect(count({ radius: STORM_RADIUS, scale: 0.5, tags: TAG.hit | TAG.cold })).toEqual([8, 88]);
     // 焦痕: three glows.
     expect(count({ radius: 50, scale: 0.2, ailment: 'burn' })).toEqual([3, 0]);
     // 毒雲: a deep glow and four puffs.

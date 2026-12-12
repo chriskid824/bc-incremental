@@ -6,7 +6,9 @@
  *
  * - Frost ground (凍土, a zone that adds frost or hits cold): a pale patch with a frosted rim,
  *   crystal ticks and glints. One that hits and is STORM_RADIUS wide or wider (暴風雪) is a
- *   blizzard: wind bands sweeping round its edge and snow streaking round it over the crowd.
+ *   blizzard: a glowing rim round faint concentric rings, wind bands curling in toward its middle
+ *   and snow streaking round it over the crowd (2026-12-12, the slice image's 「同心圈更清楚、
+ *   旋轉雪痕」: streaks more than dots, so it reads as a vortex rather than confetti).
  * - Burning ground (焦痕, a burn zone, the fire outer's): an ember-red patch that flickers, with
  *   flames licking up from it under the crowd and embers rising.
  * - A poison cloud (毒雲): green puffs drifting round its center and bubbles rising.
@@ -84,9 +86,18 @@ const AIR_SPRITES = 640;
  */
 export const STORM_RADIUS = 100;
 /** A blizzard's snowflakes, its wind bands, and the fog glows turning round its middle. */
-const STORM_FLAKES = 64;
+const STORM_FLAKES = 44;
 const STORM_BANDS = 3;
 const STORM_FOG = 6;
+/** Its faint concentric rings inside the rim, as shares of its radius. */
+const STORM_RINGS = [0.66, 0.36] as const;
+/**
+ * A wind band's arc: how far round it sweeps (radians), the share of its radius it curls in by
+ * over that sweep, and the pieces it is drawn in.
+ */
+const STORM_SWEEP = 1.7;
+const STORM_CURL = 0.3;
+const STORM_SWEEP_PIECES = 12;
 /** Glints a small frost zone twinkles with, and its rim's crystal ticks. */
 const GLINTS = 4;
 const FROST_TICKS = 12;
@@ -370,16 +381,28 @@ export class ZoneLayer {
       this.glow(this.patches, x + Math.cos(a) * d, y + Math.sin(a) * d, r * 1.3, c.main, 0.2 * k);
     }
     this.glow(this.patches, x, y, r * 1.2, c.light, 0.22 * k);
-    g.circle(x, y, r).stroke({ width: 4, color: c.light, alpha: 0.6 * fade });
+    // The rim: a wide soft band of the ice blue under a crisp white-blue line, so the edge glows.
+    g.circle(x, y, r).stroke({ width: 16, color: c.main, alpha: 0.16 * k });
+    g.circle(x, y, r).stroke({ width: 3.5, color: c.light, alpha: 0.8 * fade });
     g.circle(x, y, r + 8).stroke({ width: 2, color: c.main, alpha: 0.4 * fade });
-    // Wind bands: two arcs a band, each band turning at its own speed.
+    for (const ring of STORM_RINGS) {
+      g.circle(x, y, r * ring);
+    }
+    g.stroke({ width: 2, color: c.main, alpha: 0.28 * k });
+    // Wind bands: two arcs a band, each band turning at its own speed and curling in toward the
+    // middle as it sweeps round, a vortex.
     for (let b = 0; b < STORM_BANDS; b++) {
       const rad = r * (0.35 + 0.28 * b);
       const spin = (2.2 - 0.4 * b) * t + hash01(id, 60 + b) * TAU;
       for (let half = 0; half < 2; half++) {
         const a0 = spin + half * Math.PI;
         g.moveTo(x + Math.cos(a0) * rad, y + Math.sin(a0) * rad);
-        g.arc(x, y, rad, a0, a0 + 1.4);
+        for (let p = 1; p <= STORM_SWEEP_PIECES; p++) {
+          const u = p / STORM_SWEEP_PIECES;
+          const a = a0 + STORM_SWEEP * u;
+          const d = rad * (1 - STORM_CURL * u);
+          g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+        }
       }
       g.stroke({
         width: 5 - 1.2 * b,
@@ -399,7 +422,7 @@ export class ZoneLayer {
       const sy = y + Math.sin(a) * d;
       // Fade a flake in and out over its drift so none pops at the edge.
       const life = Math.sin(drift * Math.PI) * fade;
-      const length = 14 + speed * 7;
+      const length = 20 + speed * 9;
       this.air.add(
         this.tex.streak,
         1,
@@ -408,10 +431,10 @@ export class ZoneLayer {
         a + Math.PI / 2,
         length / STREAK_LENGTH,
         4.5 / STREAK_HEIGHT,
-        packColor(c.light, 0.7 * life),
+        packColor(c.light, 0.8 * life),
       );
-      const flake = (6 + 5 * hash01(id, 500 + j)) / GLOW_SIZE;
-      this.air.add(this.tex.glow, 0.5, sx, sy, 0, flake, flake, packColor(0xffffff, 0.95 * life));
+      const flake = (4 + 3 * hash01(id, 500 + j)) / GLOW_SIZE;
+      this.air.add(this.tex.glow, 0.5, sx, sy, 0, flake, flake, packColor(0xffffff, 0.6 * life));
     }
   }
 
