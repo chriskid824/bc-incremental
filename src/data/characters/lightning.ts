@@ -239,7 +239,7 @@ export const LIGHTNING = defineCharacter({
     // 暴風眼: more forks, deeper shock, and the storm answers every 50 jumps.
     ascendancy('storm-eye', {
       // 渦流: the first jump forks into 3.
-      n1: ascNode({ rules: [{ id: 'vortex', branches: 3 }] }),
+      n1: ascNode({ rules: [{ id: 'vortex', branches: 2 }] }),
       // 暴風: shock stacks +3.
       n2: ascNode({ modifiers: [flat('shockMaxStacks', 3)] }),
       // 風暴之眼: every 50 jumps, a bolt strikes every shocked enemy (落雷's 300%).

@@ -493,7 +493,7 @@
   "web.asc.lightning.storm-eye.name": "Eye of the Storm",
   "web.asc.lightning.lightning-rod.name": "Lightning Rod",
   "web.node.lightning.asc.storm-eye.n1.name": "Vortex",
-  "web.node.lightning.asc.storm-eye.n1.desc": "The first jump forks into 3",
+  "web.node.lightning.asc.storm-eye.n1.desc": "The first jump forks into 2",
   "web.node.lightning.asc.storm-eye.n2.name": "Tempest",
   "web.node.lightning.asc.storm-eye.final.name": "Storm's Eye",
   "web.node.lightning.asc.storm-eye.final.desc": "Every 50 jumps, a bolt strikes every shocked enemy for 100% damage",

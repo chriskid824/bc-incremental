@@ -493,7 +493,7 @@
   "web.asc.lightning.storm-eye.name": "暴風眼",
   "web.asc.lightning.lightning-rod.name": "避雷塔",
   "web.node.lightning.asc.storm-eye.n1.name": "渦流",
-  "web.node.lightning.asc.storm-eye.n1.desc": "第一跳分岔成 3 道",
+  "web.node.lightning.asc.storm-eye.n1.desc": "第一跳分岔成 2 道",
   "web.node.lightning.asc.storm-eye.n2.name": "暴風",
   "web.node.lightning.asc.storm-eye.final.name": "風暴之眼",
   "web.node.lightning.asc.storm-eye.final.desc": "每累積 50 跳，落雷打所有感電的敵人（100% 傷害）",
