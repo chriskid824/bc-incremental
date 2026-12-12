@@ -757,6 +757,21 @@ export const RuleSpecSchema = exact<RuleSpec>()(
     z
       .strictObject({ id: z.literal('permafrostGrowth'), growth: finite, maxGrowth: finite })
       .readonly(),
+    z.strictObject({ id: z.literal('frostBite'), gain: finite }).readonly(),
+    z
+      .strictObject({ id: z.literal('eternalNight'), freezeSec: finite, everySec: finite })
+      .readonly(),
+    z.strictObject({ id: z.literal('vortex'), branches: finite }).readonly(),
+    z.strictObject({ id: z.literal('stormEye'), every: finite, damagePct: finite }).readonly(),
+    z
+      .strictObject({
+        id: z.literal('lightningRods'),
+        chance: finite,
+        jumps: finite,
+        damagePct: finite,
+      })
+      .readonly(),
+    z.strictObject({ id: z.literal('judgment'), everySec: finite, damagePct: finite }).readonly(),
     z
       .strictObject({
         id: z.literal('bulletRain'),

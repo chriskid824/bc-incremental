@@ -131,6 +131,20 @@ export function quotedNumbers(rule: RuleSpec): string[][] {
       return [[String(rule.everySec)]];
     case 'permafrostGrowth':
       return [[percent(rule.growth)], [percent(rule.maxGrowth)]];
+    case 'frostBite':
+      return [[`×${1 + rule.gain}`]];
+    case 'eternalNight':
+      return [[String(rule.everySec)], [String(rule.freezeSec)]];
+    case 'vortex':
+      return [[String(rule.branches)]];
+    case 'stormEye':
+      return [[String(rule.every)], [percent(rule.damagePct)]];
+    case 'lightningRods':
+      return rule.chance > 0
+        ? [[percent(rule.chance)], [String(rule.jumps)]]
+        : [[`+${rule.jumps}`]];
+    case 'judgment':
+      return [[percent(rule.damagePct)]];
     case 'outpost':
       return [[String(rule.turretRadius)]];
     case 'selfDestruct':

@@ -35,6 +35,7 @@ describe('SimState.rings (E19)', () => {
       goldRingRadius: 0,
       comboFull: 0,
       orbits: [],
+      rods: [],
     });
     expect(stateOf([]).comboStacks).toBe(0);
   });

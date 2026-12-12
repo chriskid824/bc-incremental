@@ -77,6 +77,12 @@ hub.economy.treasure-sense -585 650
 hub.might.might 0 -960
 hub.rules.gigantism 650 585
 hub.rules.glass-cannon 182 -856
+lightning.asc.lightning-rod.final 1300 80
+lightning.asc.lightning-rod.n1 1100 80
+lightning.asc.lightning-rod.n2 1200 80
+lightning.asc.storm-eye.final 1300 -80
+lightning.asc.storm-eye.n1 1100 -80
+lightning.asc.storm-eye.n2 1200 -80
 lightning.center.amplify.capacitor 277 160
 lightning.center.amplify.mastery 624 360
 lightning.center.amplify.overcharge 577 241
@@ -327,6 +333,8 @@ board fusion.lightning.poison label 588 -1139
 board fusion.lightning.summon label -1280 60
 board fusion.lightning.thorns label -1079 692
 board hub label 0 -960
+board lightning.asc.lightning-rod label 1200 80
+board lightning.asc.storm-eye label 1200 -80
 board lightning.center label 0 0
 board outer.aura label -975 1689 collapsed -975 1689 200
 board outer.barrage label -1689 -975 collapsed -1689 -975 200
@@ -339,5 +347,5 @@ board outer.ice label 0 1950 collapsed 0 1950 200
 board outer.poison label 975 -1689 collapsed 975 -1689 200
 board outer.summon label -1950 0 collapsed -1950 0 200
 board outer.thorns label -1689 975 collapsed -1689 975 200
-edges 361
+edges 367
 bounds -2380 -2380 2091 2380

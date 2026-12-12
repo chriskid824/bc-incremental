@@ -10,6 +10,9 @@
 
 import {
   answers,
+  ascendancy,
+  ascFinal,
+  ascNode,
   centerBranch,
   defineCharacter,
   flat,
@@ -250,7 +253,28 @@ export const ICE = defineCharacter({
       ranked('maxLife', 0.1, 3),
     ],
   },
-  ascendancies: null,
+  ascendancies: [
+    // 冰后: longer freezes, frozen enemies break easier, and a shatter freezes those around it.
+    ascendancy('frost-queen', {
+      // 冰封: freezes last +50%.
+      n1: ascNode({ modifiers: [inc('freezeDuration', 0.5)] }),
+      // 寒冠: frozen enemies take +30% → +50% damage.
+      n2: ascNode({ modifiers: [flat('frozenDamageTaken', 0.2)] }),
+      // 冰后之握: a shatter freezes the enemies within 90 of it (a full meter's frost).
+      final: ascFinal({
+        triggers: [{ on: 'shatter', do: [{ kind: 'addFrost', amount: 1, radius: 90 }] }],
+      }),
+    }),
+    // 永冬: deeper slows, and the cold finally reaches the bosses.
+    ascendancy('endless-winter', {
+      // 酷寒: the slow cap +20 points (50% for an enemy, 35% for a boss).
+      n1: ascNode({ modifiers: [flat('frostSlowCap', 0.2)] }),
+      // 霜蝕: a boss takes frost ×1.5.
+      n2: ascNode({ rules: [{ id: 'frostBite', gain: 0.5 }] }),
+      // 永夜: a boss can freeze for 0.5 s, at most once every 10 s.
+      final: ascFinal({ rules: [{ id: 'eternalNight', freezeSec: 0.5, everySec: 10 }] }),
+    }),
+  ],
   recommendedOuter: ['fire', 'poison', 'crit'],
   revealAt15: ['lightning', 'bleed', 'summon'],
   enemyRow: {

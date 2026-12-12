@@ -87,6 +87,8 @@ describe('compileBuild', () => {
       frostImmuneTicks: 180,
       bossLockTicks: 252,
       bossMinGapTicks: 0,
+      bossFreezeTicks: 0,
+      bossFreezeGapTicks: 0,
       globalSlow: 0,
       frostBurnCap: 0,
       shatterMult: 1,
@@ -122,6 +124,7 @@ describe('compileBuild', () => {
       frozenNoSplit: false,
       frostGainShocked: 0,
       frostGainBoss: 0,
+      lightningRods: false,
       interestHeld: false,
       barrage: {
         countMult: 1,

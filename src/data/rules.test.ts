@@ -133,7 +133,8 @@ describe('tables the rule modules fill', () => {
       thunderZone: { damagePct: 'pct' },
       permafrostGrowth: { growth: 'pct' },
     });
-    expect(POLICY_RULES).toEqual(['chainFork', 'chainRebound', 'capacitor']);
+    // B5's 渦流 (暴風眼) is the fourth.
+    expect(POLICY_RULES).toEqual(['chainFork', 'chainRebound', 'capacitor', 'vortex']);
   });
 
   // A ◆ rule module adds its NOTABLE_RULES id when it lands (E2: 神經毒's poisonSlow, gd:389).
@@ -162,6 +163,8 @@ describe('tables the rule modules fill', () => {
       'barrageFocus',
       'shatterChain',
       'frozenNoSplit',
+      'frostBite',
+      'lightningRods',
       'comboInertia',
       'afterimage',
       'compoundInterest',

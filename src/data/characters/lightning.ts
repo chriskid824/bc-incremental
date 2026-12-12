@@ -12,6 +12,9 @@
 
 import {
   answers,
+  ascendancy,
+  ascFinal,
+  ascNode,
   centerBranch,
   defineCharacter,
   flat,
@@ -232,7 +235,26 @@ export const LIGHTNING = defineCharacter({
       ranked('chainRange', 0.05, 3),
     ],
   },
-  ascendancies: null,
+  ascendancies: [
+    // 暴風眼: more forks, deeper shock, and the storm answers every 50 jumps.
+    ascendancy('storm-eye', {
+      // 渦流: the first jump forks into 3.
+      n1: ascNode({ rules: [{ id: 'vortex', branches: 3 }] }),
+      // 暴風: shock stacks +3.
+      n2: ascNode({ modifiers: [flat('shockMaxStacks', 3)] }),
+      // 風暴之眼: every 50 jumps, a bolt strikes every shocked enemy (落雷's 300%).
+      final: ascFinal({ rules: [{ id: 'stormEye', every: 50, damagePct: 3 }] }),
+    }),
+    // 避雷塔: rods at the arena's corners as more starting points, and the bosses pay for it.
+    ascendancy('lightning-rod', {
+      // 避雷針: each discharge has a 25% chance to also chain (3 jumps) from the nearest rod.
+      n1: ascNode({ rules: [{ id: 'lightningRods', chance: 0.25, jumps: 3, damagePct: 1 }] }),
+      // 導雷: chains from a rod +2 jumps.
+      n2: ascNode({ rules: [{ id: 'lightningRods', chance: 0, jumps: 2, damagePct: 0 }] }),
+      // 天罰: a shocked boss takes a bolt of 200% from a rod every second.
+      final: ascFinal({ rules: [{ id: 'judgment', everySec: 1, damagePct: 2 }] }),
+    }),
+  ],
   recommendedOuter: ['fire', 'crit', 'poison'],
   revealAt15: ['ice', 'bleed', 'barrage'],
   enemyRow: {

@@ -44,6 +44,7 @@ import { frostSentry, superconduct, thermalShock } from './frostFusions';
 import { hemorrhage } from './hemorrhage';
 import { bulletRain } from './bulletRain';
 import { frozenNoSplit, shatterChain } from './shatterFlags';
+import { eternalNight, frostBite, judgment, lightningRods, stormEye, vortex } from './ascendancyB5';
 import { permafrostGrowth, thunderZone } from './auraFusions';
 import { capacitor, chainFork, chainRebound } from './chainShape';
 import { afterimage, comboInertia, endlessCombo } from './comboRules';
@@ -139,6 +140,12 @@ export const RULE_MODULES: {
   voltBee,
   thunderZone,
   permafrostGrowth,
+  frostBite,
+  eternalNight,
+  vortex,
+  stormEye,
+  lightningRods,
+  judgment,
 };
 
 export const SIGNATURES: {

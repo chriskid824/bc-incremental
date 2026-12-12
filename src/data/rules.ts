@@ -390,6 +390,26 @@ export type RuleSpec =
    * widens the zones the fusion lays this wave by `growth`, at most maxGrowth.
    */
   | { readonly id: 'permafrostGrowth'; readonly growth: number; readonly maxGrowth: number }
+  /** 永冬's ◆霜蝕 (gd §1.3): a boss takes frost × (1 + gain) (src/sim/rules/ascendancyB5.ts). */
+  | { readonly id: 'frostBite'; readonly gain: number }
+  /** 永冬's 永夜: a boss can freeze for freezeSec, at most once every everySec. */
+  | { readonly id: 'eternalNight'; readonly freezeSec: number; readonly everySec: number }
+  /** 暴風眼's ◆渦流 (gd §1.4): the signature chain's first jump forks into `branches`. */
+  | { readonly id: 'vortex'; readonly branches: number }
+  /** 暴風眼's 風暴之眼: every `every` chain jumps, a bolt of damagePct on each shocked enemy. */
+  | { readonly id: 'stormEye'; readonly every: number; readonly damagePct: number }
+  /**
+   * 避雷塔's ◆避雷針 and ◆導雷: a primary signature hit has `chance` to set off a chain of `jumps`
+   * jumps from the corner rod nearest its target, its hits at damagePct.
+   */
+  | {
+      readonly id: 'lightningRods';
+      readonly chance: number;
+      readonly jumps: number;
+      readonly damagePct: number;
+    }
+  /** 避雷塔's 天罰: every everySec each shocked boss takes a bolt of damagePct from a rod. */
+  | { readonly id: 'judgment'; readonly everySec: number; readonly damagePct: number }
   /**
    * 彈雨 (the barrage outer's threshold, gd §4.11, Q12 A): for the first durationSec of every
    * periodSec, the barrage rider's small shots are ×countMult (src/sim/rules/bulletRain.ts).
@@ -486,6 +506,12 @@ export const RULE_IDS: readonly RuleId[] = [
   'voltBee',
   'thunderZone',
   'permafrostGrowth',
+  'frostBite',
+  'eternalNight',
+  'vortex',
+  'stormEye',
+  'lightningRods',
+  'judgment',
 ];
 
 /**
@@ -620,7 +646,7 @@ export function scaleRuleSpec<S extends RuleSpec>(
  * chain policies, which no data member can write, only a rule module through
  * BuildCompiler.chainPolicy. Each chain-policy module adds its id when it lands.
  */
-export const POLICY_RULES: readonly RuleId[] = ['chainFork', 'chainRebound', 'capacitor'];
+export const POLICY_RULES: readonly RuleId[] = ['chainFork', 'chainRebound', 'capacitor', 'vortex'];
 
 /**
  * The other rule ids web validation admits on a ◆ (kind notable or asc): a ◆ whose effect no data
@@ -651,6 +677,8 @@ export const NOTABLE_RULES: readonly RuleId[] = [
   'barrageFocus',
   'shatterChain',
   'frozenNoSplit',
+  'frostBite',
+  'lightningRods',
   'comboInertia',
   'afterimage',
   'compoundInterest',

@@ -111,6 +111,13 @@ export interface BuildFlags {
   frostImmuneTicks: number;
   bossLockTicks: number;
   bossMinGapTicks: number;
+  /**
+   * 永夜 (霜晶's ascendancy 永冬, gd §1.3 「Boss 每 10 秒可以被凍結 0.5 秒」, B5): a boss whose meter
+   * fills freezes for bossFreezeTicks, and its meter stays locked for at least bossFreezeGapTicks
+   * from then, so its freezes are that far apart. 0: a boss never freezes.
+   */
+  bossFreezeTicks: number;
+  bossFreezeGapTicks: number;
   globalSlow: number;
   /**
    * Burn stacks an enemy holding frost can carry beyond the records cap (霜焰, frostflame); read
@@ -310,6 +317,11 @@ export interface BuildFlags {
    */
   frostGainShocked: number;
   frostGainBoss: number;
+  /**
+   * 避雷針 (雷塔's ascendancy 避雷塔, B5): the run has the four corner rods (LIGHTNING_RODS,
+   * src/sim/rules/ascendancyB5.ts), which only the renderer reads (SimState.rings.rods).
+   */
+  lightningRods: boolean;
   /**
    * ◆複利 (gd:501 「利息也算進持有碎片加成」, E17; Hoshi's item 23 of B4 at its default): the run's
    * interest pool (SimState.interestShards) counts in shardsHeld, which the globals step then
@@ -972,6 +984,8 @@ export function compileBuild(
     frostImmuneTicks: 180,
     bossLockTicks: 252,
     bossMinGapTicks: 0,
+    bossFreezeTicks: 0,
+    bossFreezeGapTicks: 0,
     globalSlow: 0,
     frostBurnCap: 0,
     shatterMult: 1,
@@ -1007,6 +1021,7 @@ export function compileBuild(
     frozenNoSplit: false,
     frostGainShocked: 0,
     frostGainBoss: 0,
+    lightningRods: false,
     interestHeld: false,
     barrage: { ...DEFAULT_BARRAGE_PARAMS },
     goldRing: null,
@@ -1334,6 +1349,11 @@ export function compileBuild(
   }
   if (!(Number.isFinite(flags.frostGainBoss) && flags.frostGainBoss >= 0)) {
     throw new Error(`frostGainBoss: ${flags.frostGainBoss} must be finite and >= 0`);
+  }
+  for (const key of ['bossFreezeTicks', 'bossFreezeGapTicks'] as const) {
+    if (!(Number.isInteger(flags[key]) && flags[key] >= 0)) {
+      throw new Error(`${key}: ${flags[key]} must be a whole number >= 0`);
+    }
   }
   // The barrage rider's params (E10a), which only modules write, checked with or without a
   // grant so a module's slip shows on every build.

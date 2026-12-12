@@ -7,7 +7,7 @@ const stateWith = (rings: Partial<SimState['rings']>, comboStacks = 0): SimState
     tick: 60,
     player: { x: 500, y: 400 },
     comboStacks,
-    rings: { auraRadius: 0, goldRingRadius: 0, comboFull: 0, orbits: [], ...rings },
+    rings: { auraRadius: 0, goldRingRadius: 0, comboFull: 0, orbits: [], rods: [], ...rings },
   }) as unknown as SimState;
 
 describe('PlayerRingsLayer', () => {
@@ -40,5 +40,16 @@ describe('PlayerRingsLayer', () => {
     expect(layer.airView.bounds.width).toBe(0);
     layer.update(stateWith({ comboFull: 20 }, 20), 1, 16);
     expect(layer.airView.bounds.width).toBeGreaterThan(100);
+  });
+
+  it('draws a plate under each rod and a post over it', () => {
+    const layer = new PlayerRingsLayer();
+    const rods = [
+      { x: 70, y: 70 },
+      { x: 1210, y: 650 },
+    ];
+    layer.update(stateWith({ rods }), 1, 16);
+    expect(layer.floorView.bounds.width).toBeGreaterThan(1140);
+    expect(layer.airView.bounds.minY).toBeLessThan(70 - 40);
   });
 });

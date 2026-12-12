@@ -10,13 +10,17 @@
  * - The combo (gd §4.6, 洋紅 #FF4FB8 「殘影與節拍環」): an arc round the construct that fills with
  *   the stacks toward full (SimState.rings.comboFull) and beats while full.
  *
- * The floor view holds the aura and the gold ring, under the crowd; the air view the orbs and the
- * combo arc, over it. A run with none of them draws nothing.
+ * - 避雷塔's rods (SimState.rings.rods): a base plate on the floor at each corner and, over the
+ *   crowd, a post with three coil rings and a tip that hums in the chain's purple.
+ *
+ * The floor view holds the aura, the gold ring and the rods' plates, under the crowd; the air view
+ * the orbs, the rods' posts and the combo arc, over it. A run with none of them draws nothing.
  */
 
 import { Graphics } from 'pixi.js';
 import type { SimState } from '../sim';
 import { TICK_RATE } from '../sim';
+import { COLORS } from './palette';
 import { LOOK_AURA, LOOK_COLORS, LOOK_COMBO, LOOK_GREED } from './effectLooks';
 
 const AURA = (LOOK_COLORS[LOOK_AURA] as { main: number }).main;
@@ -37,6 +41,10 @@ const ORB_TAIL_PIECES = 5;
 const COMBO_RADIUS = 58;
 const COMBO_WIDTH = 4;
 const COMBO_BEAT_MS = 500;
+/** A rod: its plate's radius, its post's height, and its tip's hum period. */
+const ROD_PLATE = 22;
+const ROD_HEIGHT = 46;
+const ROD_HUM_SEC = 1.3;
 
 export class PlayerRingsLayer {
   readonly floorView = new Graphics({ label: 'player-rings-floor' });
@@ -93,6 +101,26 @@ export class PlayerRingsLayer {
         floor.arc(x, y, r, a, a + step * 0.55);
       }
       floor.stroke({ width: 2, color: GREED, alpha: 0.5 });
+    }
+
+    for (let i = 0; i < rings.rods.length; i++) {
+      const rod = rings.rods[i] as { readonly x: number; readonly y: number };
+      const color = COLORS.chain;
+      floor.circle(rod.x, rod.y, ROD_PLATE * 1.8).fill({ color, alpha: 0.06 });
+      floor.regularPoly(rod.x, rod.y, ROD_PLATE, 6).fill({ color: 0x140c24, alpha: 0.9 });
+      floor.regularPoly(rod.x, rod.y, ROD_PLATE, 6).stroke({ width: 2, color, alpha: 0.6 });
+      const top = rod.y - ROD_HEIGHT;
+      air.moveTo(rod.x, rod.y).lineTo(rod.x, top);
+      air.stroke({ width: 3, color, alpha: 0.7 });
+      for (let k = 1; k <= 3; k++) {
+        const cy = rod.y - (ROD_HEIGHT * k) / 4;
+        air.ellipse(rod.x, cy, 9 - k * 1.5, 3).stroke({ width: 1.5, color, alpha: 0.55 });
+      }
+      // Each rod hums a little out of step with the others.
+      const hum = 0.5 + 0.5 * Math.sin(TWO_PI * (t / ROD_HUM_SEC + i * 0.27));
+      air.circle(rod.x, top, 9 + 4 * hum).fill({ color, alpha: 0.12 + 0.12 * hum });
+      air.circle(rod.x, top, 4).fill({ color: COLORS.shock, alpha: 0.9 });
+      air.circle(rod.x, top, 1.8).fill({ color: 0xffffff, alpha: 1 });
     }
 
     for (const orbit of rings.orbits) {

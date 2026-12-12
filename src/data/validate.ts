@@ -943,6 +943,44 @@ function ruleIssues(rule: RuleSpec): string[] {
         );
       }
       break;
+    case 'frostBite':
+      if (!(rule.gain > 0 && Number.isFinite(rule.gain))) {
+        issues.push(`frostBite.gain must be finite and > 0 (got ${rule.gain})`);
+      }
+      break;
+    case 'eternalNight':
+    case 'judgment':
+      for (const [field, value] of Object.entries(rule)) {
+        if (field === 'id') continue;
+        if (!(typeof value === 'number' && value > 0 && Number.isFinite(value))) {
+          issues.push(`${rule.id}.${field} must be finite and > 0 (got ${String(value)})`);
+        }
+      }
+      break;
+    case 'vortex':
+      if (!(Number.isInteger(rule.branches) && rule.branches >= 2 && rule.branches <= 4)) {
+        issues.push(`vortex.branches must be a whole number from 2 to 4 (got ${rule.branches})`);
+      }
+      break;
+    case 'stormEye':
+      if (!(Number.isInteger(rule.every) && rule.every >= 1)) {
+        issues.push(`stormEye.every must be a whole number >= 1 (got ${rule.every})`);
+      }
+      if (!(rule.damagePct > 0 && Number.isFinite(rule.damagePct))) {
+        issues.push(`stormEye.damagePct must be finite and > 0 (got ${rule.damagePct})`);
+      }
+      break;
+    case 'lightningRods':
+      if (!(rule.chance >= 0 && rule.chance <= 1)) {
+        issues.push(`lightningRods.chance must be in [0, 1] (got ${rule.chance})`);
+      }
+      if (!(Number.isInteger(rule.jumps) && rule.jumps >= 0 && rule.jumps <= 31)) {
+        issues.push(`lightningRods.jumps must be a whole number from 0 to 31 (got ${rule.jumps})`);
+      }
+      if (!(rule.damagePct >= 0 && Number.isFinite(rule.damagePct))) {
+        issues.push(`lightningRods.damagePct must be finite and >= 0 (got ${rule.damagePct})`);
+      }
+      break;
     case 'cannon':
       // The engine refuses a turret rate factor that is not finite and above 0, and a negative splash.
       if (!(Number.isFinite(rule.rateMult) && rule.rateMult > 0)) {
@@ -2235,6 +2273,12 @@ function ruleDamageModifiers(rule: RuleSpec): Modifier[] {
     case 'voltBee':
     case 'thunderZone':
     case 'permafrostGrowth':
+    case 'frostBite':
+    case 'eternalNight':
+    case 'vortex':
+    case 'stormEye':
+    case 'lightningRods':
+    case 'judgment':
       return [];
   }
 }

@@ -411,13 +411,15 @@ export interface SimState {
  * 金山's gold ring (goldRingRadius), the combo's full stacks (BuildFlags.comboFull, Infinity
  * never), and each orbit emitter's ring, whose orb o of count sits at the angle
  * 2π × (revPerSec × tick / TICK_RATE + o / count) (src/sim/emitters/orbit.ts). 0, 0, 0 and []
- * when the build has none of them.
+ * when the build has none of them; and 避雷針's rods.
  */
 export interface PlayerRingsView {
   readonly auraRadius: number;
   readonly goldRingRadius: number;
   readonly comboFull: number;
   readonly orbits: readonly OrbitView[];
+  /** 避雷針's corner rods (LIGHTNING_RODS), none without it. */
+  readonly rods: readonly { readonly x: number; readonly y: number }[];
 }
 
 /** One orbit emitter's ring (PlayerRingsView.orbits). */

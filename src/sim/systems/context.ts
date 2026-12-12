@@ -95,6 +95,7 @@ import type {
 } from '../types';
 import type { EnemyV3 } from './enemyRecord';
 import { createEnemyGrid } from './grid';
+import { LIGHTNING_RODS } from '../rules/ascendancyB5';
 import { createShotPool } from './shots';
 import type { ShotHits, ShotPool } from './shots';
 import {
@@ -868,6 +869,7 @@ function playerRings(build: CompiledBuild, emitters: readonly EmitterRuntime[]):
     goldRingRadius: goldRingRadius(build),
     comboFull: flags.combo ? (flags.comboFull ?? flags.comboCap) : 0,
     orbits,
+    rods: flags.lightningRods ? LIGHTNING_RODS : [],
   };
 }
 
