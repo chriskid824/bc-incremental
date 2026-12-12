@@ -105,6 +105,50 @@ export function renderStressSpec(o: Partial<ReplaySpec> = {}): ReplaySpec {
   };
 }
 
+/** The showcase's start wave (初始值): the select card's, where every whole default order holds. */
+export const SHOWCASE_WAVE = 28;
+/** The showcase's loop in seconds (初始值): one push-in and back, long enough for a trailer cut. */
+export const SHOWCASE_SECONDS = 30;
+
+/**
+ * 展示模式 (docs/ARCHITECTURE.md §10, B5): no UI, a fixed seed, c's whole defaultOrder from
+ * SHOWCASE_WAVE, and the showcase camera's push-in, looping, for screenshots and trailer footage.
+ */
+export function showcaseSpec(c: CharacterId, o: Partial<ReplaySpec> = {}): ReplaySpec {
+  return {
+    build: { kind: 'default', character: c },
+    content: 'registered',
+    seed: REPLAY_SEED,
+    startWave: SHOWCASE_WAVE,
+    warmupTicks: CLIP_WARMUP_TICKS,
+    durationTicks: SHOWCASE_SECONDS * TICK_RATE,
+    loop: true,
+    camera: 'showcase',
+    ...o,
+  };
+}
+
+/** A dev start's longest run (初始值): an hour, about where a session's later waves sit. */
+export const RUN_MAX_SECONDS = 3600;
+
+/**
+ * The dev build's start options (impl:589 B5 「開發版開局選項」): a run of c from wave 1 (or
+ * `&wave=`) with c's defaultOrder (or its first `&count=` purchases, or `&buy=` ids in order),
+ * played once until it ends.
+ */
+export function runSpec(c: CharacterId, o: Partial<ReplaySpec> = {}): ReplaySpec {
+  return {
+    build: { kind: 'default', character: c },
+    content: 'registered',
+    seed: REPLAY_SEED,
+    startWave: 1,
+    warmupTicks: 0,
+    durationTicks: RUN_MAX_SECONDS * TICK_RATE,
+    loop: false,
+    ...o,
+  };
+}
+
 /** A whole number in decimal digits. */
 const WHOLE = /^\d+$/;
 /** The largest seed: createRng reads a seed as an unsigned 32-bit integer (src/core/rng.ts). */
@@ -141,17 +185,35 @@ const isCharacter = (text: string): text is CharacterId =>
 const isOuter = (text: string): text is OuterId => (OUTER_IDS as readonly string[]).includes(text);
 
 /** The replay forms, as `?replay=` names them. */
-const GRAMMAR = 'renderStress, preview:<c>, gif:<c> or clip:<c>.<o>';
+const GRAMMAR = 'renderStress, preview:<c>, gif:<c>, showcase:<c>, run:<c> or clip:<c>.<o>';
+
+/** `&count=` and `&buy=`: a run's build in place of the whole defaultOrder. */
+interface BuildParams {
+  readonly count?: number;
+  readonly buy?: readonly string[];
+}
 
 /** The spec form of `value` with these overrides; an error for any other value. */
-function specOf(value: string, o: Partial<ReplaySpec>): Parsed<ReplaySpec> {
+function specOf(
+  value: string,
+  o: Partial<ReplaySpec>,
+  build: BuildParams = {},
+): Parsed<ReplaySpec> {
   if (value === 'renderStress') return renderStressSpec(o);
   const colon = value.indexOf(':');
   const form = colon < 0 ? value : value.slice(0, colon);
   const rest = colon < 0 ? null : value.slice(colon + 1);
-  if (rest !== null && (form === 'preview' || form === 'gif')) {
+  const forms = { preview: previewSpec, gif: gifSpec, showcase: showcaseSpec, run: runSpec };
+  if (rest !== null && form in forms) {
     if (!isCharacter(rest)) return { error: `?replay=${value}: no character '${rest}'` };
-    return form === 'preview' ? previewSpec(rest, o) : gifSpec(rest, o);
+    const spec = forms[form as keyof typeof forms](rest, o);
+    if (build.buy !== undefined) {
+      return { ...spec, build: { kind: 'web', character: rest, purchases: build.buy } };
+    }
+    if (build.count !== undefined) {
+      return { ...spec, build: { kind: 'default', character: rest, count: build.count } };
+    }
+    return spec;
   }
   if (rest !== null && form === 'clip') {
     const dot = rest.indexOf('.');
@@ -167,8 +229,8 @@ function specOf(value: string, o: Partial<ReplaySpec>): Parsed<ReplaySpec> {
 
 /**
  * The spec `?replay=` names in `search` (a page's location.search), with `&seed=`, `&wave=`,
- * `&seconds=` (the clip's length: n × TICK_RATE ticks; without it, the form's own) and
- * `&fixture`. An error for a missing or empty `?replay=` (the game's page, readDevFlags), an
+ * `&seconds=` (the clip's length: n × TICK_RATE ticks; without it, the form's own; up to
+ * RUN_MAX_SECONDS for run:), `&count=` / `&buy=` (a character form's build) and `&fixture`. An error for a missing or empty `?replay=` (the game's page, readDevFlags), an
  * unknown form or a parameter out of range.
  */
 export function parseReplayParam(search: string): ReplaySpec | { readonly error: string } {
@@ -179,14 +241,27 @@ export function parseReplayParam(search: string): ReplaySpec | { readonly error:
   if (isError(seed)) return seed;
   const wave = wholeParam(params, 'wave', 1, Number.MAX_SAFE_INTEGER);
   if (isError(wave)) return wave;
-  const seconds = wholeParam(params, 'seconds', 1, SECONDS_MAX);
+  const run = value.startsWith('run:');
+  const seconds = wholeParam(params, 'seconds', 1, run ? RUN_MAX_SECONDS : SECONDS_MAX);
   if (isError(seconds)) return seconds;
-  return specOf(value, {
-    ...(seed === undefined ? {} : { seed }),
-    ...(wave === undefined ? {} : { startWave: wave }),
-    ...(seconds === undefined ? {} : { durationTicks: seconds * TICK_RATE }),
-    ...(params.has('fixture') ? { content: 'fixture' as const } : {}),
-  });
+  const count = wholeParam(params, 'count', 0, Number.MAX_SAFE_INTEGER);
+  if (isError(count)) return count;
+  const buyText = params.get('buy');
+  const buy = buyText === null ? undefined : buyText.split(',').filter((id) => id !== '');
+  if (buy !== undefined && buy.length === 0) return { error: '&buy=: node ids, comma-separated' };
+  return specOf(
+    value,
+    {
+      ...(seed === undefined ? {} : { seed }),
+      ...(wave === undefined ? {} : { startWave: wave }),
+      ...(seconds === undefined ? {} : { durationTicks: seconds * TICK_RATE }),
+      ...(params.has('fixture') ? { content: 'fixture' as const } : {}),
+    },
+    {
+      ...(count === undefined ? {} : { count }),
+      ...(buy === undefined ? {} : { buy }),
+    },
+  );
 }
 
 /** The route's page (route.ts): the spec and how to show it. */

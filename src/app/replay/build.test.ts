@@ -20,6 +20,8 @@ import {
   ReplayRun,
   resolveReplayBuild,
   resolveSpec,
+  showcaseZoom,
+  SHOWCASE_ZOOM,
 } from './build';
 import type { ReplayView, RestartingRenderer } from './build';
 import { fusionClipSpec, previewSpec, renderStressSpec } from './specs';
@@ -415,5 +417,15 @@ describe('characterLookOf (B1: the renderer draws the character)', () => {
     );
     expect(look?.fusions).toEqual([]);
     expect(characterLookOf(resolveSpec(renderStressSpec()))).toBeNull();
+  });
+});
+
+describe('showcaseZoom (B5 展示模式)', () => {
+  it('starts and ends each loop at 1 and peaks at SHOWCASE_ZOOM halfway', () => {
+    expect(showcaseZoom(0, 100)).toBe(1);
+    expect(showcaseZoom(100, 100)).toBeCloseTo(1, 10);
+    expect(showcaseZoom(50, 100)).toBeCloseTo(SHOWCASE_ZOOM, 10);
+    expect(showcaseZoom(25, 100)).toBeGreaterThan(1);
+    expect(showcaseZoom(5, 0)).toBe(1);
   });
 });

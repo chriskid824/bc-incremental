@@ -221,6 +221,8 @@ export class Renderer {
   private readonly pendingNovas = new Float64Array(MAX_PENDING_NOVAS * 3);
   private pendingNovaCount = 0;
   private worldScale = 1;
+  /** The showcase camera's zoom about the arena's center (setCamera); 1 = the whole arena. */
+  private cameraZoom = 1;
   private worldX = 0;
   private worldY = 0;
   private readonly onResize = (): void => this.fit();
@@ -807,10 +809,21 @@ export class Renderer {
     this.pendingNovaCount = 0;
   }
 
+  /**
+   * The showcase camera (B5's 展示模式, src/app/replay): `zoom` ≥ 1 pushes in on the arena's
+   * center, where the construct stands; 1 fits the whole arena, as the game always draws it.
+   */
+  setCamera(zoom: number): void {
+    const next = Math.max(1, zoom);
+    if (next === this.cameraZoom) return;
+    this.cameraZoom = next;
+    this.fit();
+  }
+
   /** Scales the arena to fit the screen, centered, and covers the margins. */
   private fit(): void {
     const { width, height } = this.app.screen;
-    const scale = Math.min(width / ARENA_WIDTH, height / ARENA_HEIGHT);
+    const scale = Math.min(width / ARENA_WIDTH, height / ARENA_HEIGHT) * this.cameraZoom;
     this.worldScale = scale;
     this.worldX = (width - ARENA_WIDTH * scale) / 2;
     this.worldY = (height - ARENA_HEIGHT * scale) / 2;
