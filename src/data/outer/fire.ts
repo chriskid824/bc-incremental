@@ -20,6 +20,9 @@ import {
   threshold,
 } from '../templates';
 
+/** 灼熱地帶's field: one at a time, so a new one replaces the last and nothing else evicts it. */
+export const SEARING_GROUND_MAX_LIVE = 1;
+
 export const FIRE = defineOuter({
   id: 'fire',
   // 火種: hits ignite 10% of the time.
@@ -83,7 +86,8 @@ export const FIRE = defineOuter({
     }),
   ],
   // 灼熱地帶: the enemies within 200 of you are slowed 30% (答案：衝刺者): a 1 s zone on you, laid
-  // again every second.
+  // again every second. Its own cap of 1 (E11) keeps it out of this source's 16, which 焦痕's
+  // zones fill when many burning enemies die: there the newest 焦痕 evicted the field.
   answer: answers(
     notable('searing-ground', {
       triggers: [
@@ -91,7 +95,16 @@ export const FIRE = defineOuter({
           on: 'periodic',
           every: 1,
           target: { pick: 'player' },
-          do: [{ kind: 'groundZone', radius: 200, durationSec: 1, damagePctPerSec: 0, slow: 0.3 }],
+          do: [
+            {
+              kind: 'groundZone',
+              radius: 200,
+              durationSec: 1,
+              damagePctPerSec: 0,
+              slow: 0.3,
+              maxLive: SEARING_GROUND_MAX_LIVE,
+            },
+          ],
         },
       ],
     }),

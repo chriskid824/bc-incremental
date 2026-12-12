@@ -62,6 +62,12 @@ const REGROW_DELAY_MS = 30;
 export const REGROW_MS = 300;
 /** Core and halo brighten on a volley, fading over this long. */
 const GLINT_MS = 180;
+/**
+ * The crystal's halo, its radius and alpha: the brightest light on the screen (2026-12-12, the
+ * slice image's; 46 and 0.2 before), over the arena's cold light pooled round it.
+ */
+const HALO_RADIUS = 60;
+const HALO_ALPHA = 0.26;
 
 /** Indices of the spikes that fire toward `target` while the crystal has turned by `spin`. */
 export function firingSpikes(spin: number, target: number): number[] {
@@ -155,7 +161,7 @@ export class FrostCrystalView implements ConstructView {
 
   constructor() {
     this.view.addChild(this.body);
-    drawHalo(this.halo, 46, C.main, 0.2);
+    drawHalo(this.halo, HALO_RADIUS, C.main, HALO_ALPHA);
     this.body.addChild(this.halo, this.crystal);
     for (const spike of SPIKES) {
       const g = drawSpike(new Graphics(), spike);
@@ -210,6 +216,13 @@ export class FrostCrystalView implements ConstructView {
 
   reset(): void {
     this.shots.fill(null);
+    // A shard still in flight lands nowhere: each is put back as a new view has it.
+    for (const shard of this.shards) {
+      shard.visible = false;
+      shard.position.set(0, 0);
+      shard.rotation = 0;
+      shard.alpha = 1;
+    }
     this.glintMs = GLINT_MS;
     this.hitFlash.reset();
     this.update(0);

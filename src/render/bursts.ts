@@ -6,8 +6,17 @@
  * so each burning enemy's own outline stays on top of its fire.
  */
 
+import type { LookColors } from './effectLooks';
 import type { FxGroup, FxParticles } from './fx';
-import { FX_DEBRIS, FX_EMBER, FX_FLAME, FX_FLASH, FX_SPARK, THEN_FLAME_PUFF } from './fx';
+import {
+  FX_BUBBLE,
+  FX_DEBRIS,
+  FX_EMBER,
+  FX_FLAME,
+  FX_FLASH,
+  FX_SPARK,
+  THEN_FLAME_PUFF,
+} from './fx';
 import type { FxTextures } from './fxTextures';
 import { TIER_BOSS, TIER_ELITE, TIER_NORMAL } from './killTier';
 import { COLORS, mixColor } from './palette';
@@ -43,6 +52,15 @@ const BLOCKED_POWER = 0.7;
 
 /** Ice shards a shatter throws. */
 const SHATTER_SHARDS = 10;
+/** A look's nova (V2): shards or sparks it throws out to its edge, and its ring's width. */
+const NOVA_SHARDS = 18;
+const NOVA_RING_WIDTH = 12;
+const NOVA_MS = 520;
+/** A look's blast: sparks it throws. */
+const BLAST_SPARKS = 8;
+/** Bubbles a poison spread raises, and its ring. */
+const SPREAD_BUBBLES = 4;
+const BUBBLE_SIZE = 32;
 
 export class Bursts {
   /** `fx` draws above the crowd; `under` (enemy flames and ember puffs) draws below it. */
@@ -229,6 +247,83 @@ export class Bursts {
       p.color0 = 0xffffff;
       p.color1 = COLORS.chill;
       p.fadeFrom = 0.4;
+    }
+  }
+
+  /**
+   * A nova in a look (V2; a 'burst' of kind 'nova' off 熔核's run: 冰霜新星, 新星): a flash, a ring
+   * out to `radius` in its colours, and shards (`ice`) or sparks thrown out to its edge.
+   */
+  lookNova(x: number, y: number, radius: number, c: LookColors, ice: boolean): void {
+    this.glow(FX_FLASH, x, y, Math.min(320, radius * 1.3), 0xffffff, c.main, 0.55, 240);
+    this.rings.shock(x, y, radius, c.main, NOVA_RING_WIDTH, NOVA_MS, true);
+    this.rings.shock(x, y, radius * 0.93, c.light, 4, NOVA_MS - 80);
+    for (let i = 0; i < NOVA_SHARDS; i++) {
+      const angle = (i / NOVA_SHARDS) * TAU + this.rand(-0.12, 0.12);
+      const lifeMs = this.rand(340, 460);
+      const p = ice
+        ? this.fx.spawn(FX_DEBRIS, this.tex.shard, x, y, lifeMs)
+        : this.fx.spawn(FX_SPARK, this.tex.streak, x, y, lifeMs);
+      if (p === null) break;
+      // Coasts under drag to about the ring's radius by the end of its life.
+      const travel = radius * this.rand(0.8, 1);
+      const speed = (travel * NOVA_DRAG) / (1 - Math.exp((-NOVA_DRAG * lifeMs) / 1000));
+      p.vx = Math.cos(angle) * speed;
+      p.vy = Math.sin(angle) * speed;
+      p.drag = NOVA_DRAG;
+      if (ice) {
+        p.sprite.rotation = angle + Math.PI / 2;
+        p.spin = this.rand(-4, 4);
+        const sc = this.rand(0.5, 0.8);
+        p.scale0 = sc;
+        p.scale1 = sc * 0.5;
+      } else {
+        p.orient = true;
+        p.scale0 = 0.35;
+        p.scale1 = 0.15;
+        p.stretch = 0.0012;
+      }
+      p.color0 = c.light;
+      p.color1 = c.main;
+      p.fadeFrom = 0.5;
+    }
+  }
+
+  /**
+   * A blast in a look (V2; a 'burst' of kind 'explode' off 熔核's run: 擊殺爆炸, 碎裂暴擊, 熱衝擊,
+   * 爆靈): a white-hot flash, a ring to `radius` in its colours, and sparks.
+   */
+  lookBlast(x: number, y: number, radius: number, c: LookColors): void {
+    const r = Math.max(24, radius);
+    this.glow(FX_FLASH, x, y, r * 1.6, 0xffffff, c.light, 0.85, 140);
+    this.glow(FX_FLASH, x, y, r * 2.6, c.main, c.deep, 0.5, 280);
+    this.rings.shock(x, y, r * 1.05, c.main, 7, 300);
+    this.sparks(x, y, 0, 0, BLAST_SPARKS, c.light, c.main, Math.min(1.4, 0.6 + r / 120));
+  }
+
+  /**
+   * A poison spread off 熔核's run (傳染, V2; MagmaLayer draws 熔核's): a green ring to `radius`
+   * and bubbles rising from where it went off.
+   */
+  poisonSpread(x: number, y: number, radius: number): void {
+    this.rings.shock(x, y, radius, COLORS.poison, 4, 380);
+    for (let i = 0; i < SPREAD_BUBBLES; i++) {
+      const p = this.fx.spawn(FX_BUBBLE, this.tex.bubble, x, y, this.rand(520, 820));
+      if (p === null) return;
+      const a = this.random() * TAU;
+      const d = Math.sqrt(this.random()) * radius * 0.4;
+      p.sprite.x += Math.cos(a) * d;
+      p.sprite.y += Math.sin(a) * d;
+      p.vx = this.rand(-18, 18);
+      p.vy = -this.rand(40, 90);
+      p.drag = 0.8;
+      const sc = this.rand(16, 26) / BUBBLE_SIZE;
+      p.scale0 = sc * 0.6;
+      p.scale1 = sc * 1.3;
+      p.color0 = mixColor(COLORS.poison, 0xffffff, 0.35);
+      p.color1 = COLORS.poison;
+      p.alpha0 = 0.9;
+      p.fadeFrom = 0.6;
     }
   }
 

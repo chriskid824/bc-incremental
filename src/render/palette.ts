@@ -105,6 +105,24 @@ export const ARENA_COLORS = {
     /** A faint glow over the nest, far dimmer than M1's light pool. */
     glow: 0x1b5e52,
   },
+  ice: {
+    /** Deep blue. */
+    floor: 0x060d1c,
+    /** The triangle lattice, and every third line of each family a little brighter. */
+    lattice: 0x12274a,
+    latticeHot: 0x1d3c66,
+    edge: 0x2a5784,
+    /** The frost that grows in from the arena's edges. */
+    frost: 0xbfeaff,
+    /**
+     * The cold light pooled on the floor round the crystal, and its brighter core: about twice
+     * the floor's brightness of before by the crystal (2026-12-12, the slice image's 「水晶周圍冷光」).
+     */
+    glow: 0x2a6aa4,
+    glowCore: 0x3f8fd0,
+    /** The lattice's lines lit by that light, fading out with the distance from the crystal. */
+    latticeLit: 0x4a8fd6,
+  },
 } as const;
 
 /**

@@ -7,7 +7,7 @@ import type { EnemyDef, EnemyId } from './types';
 import { WAVES } from './waves';
 import { V3_WAVES } from './wavesV3';
 
-/** M1's six defs as C6.9 (304c668) had them, plus the two flags. */
+/** M1's six defs as C6.9 (304c668) had them, plus the two flags and the square's new colour. */
 const M1_DEFS: Readonly<Partial<Record<EnemyId, EnemyDef>>> = {
   triangle: {
     id: 'triangle',
@@ -31,7 +31,8 @@ const M1_DEFS: Readonly<Partial<Record<EnemyId, EnemyDef>>> = {
     contactDamage: 4,
     dropMult: 1,
     cores: 0,
-    color: 0x5b6cff,
+    // The square's colour, brightened since C6.9 (src/data/enemies.ts).
+    color: 0x6f8fff,
     tough: false,
     boss: false,
   },

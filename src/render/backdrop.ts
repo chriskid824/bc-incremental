@@ -8,6 +8,7 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../sim';
 import { COMB_CELL, COMB_HOT_EVERY, combCells } from './combLattice';
+import { LATTICE_STEP, litAlpha, litPieces } from './iceLattice';
 import { ARENA_COLORS, COLORS } from './palette';
 
 const GRID_STEP = 80;
@@ -76,10 +77,12 @@ const HEAT_RADIUS = 520;
  * The arena of a v3 character run (CharacterDef.arena): 熔核's ('fire') is charcoal with a forge
  * grate, concentric rings and spokes around the player, and a faint heat at its center; the
  * scorch marks are a layer of their own (src/render/magma.ts). 蜂巢's ('summon') is its comb
- * (createHiveBackdrop). Any other arena is M1's backdrop until its batch draws it.
+ * (createHiveBackdrop), 霜晶's ('ice') its frozen lattice (createFrostBackdrop). Any other arena
+ * is M1's backdrop until its batch draws it.
  */
 export function createArenaBackdrop(arena: string): Container {
   if (arena === 'summon') return createHiveBackdrop();
+  if (arena === 'ice') return createFrostBackdrop();
   if (arena !== 'fire') return createBackdrop();
   const A = ARENA_COLORS.fire;
   const root = new Container({ label: 'backdrop-fire' });
@@ -208,6 +211,108 @@ function createHiveBackdrop(): Container {
   vignette.height = ARENA_HEIGHT;
   root.addChild(vignette);
   return root;
+}
+
+/** Every LATTICE_HOT_EVERY-th line of each family is a little brighter. */
+const LATTICE_HOT_EVERY = 3;
+/** How far the frost rim reaches in from the arena's edges, and its bands. */
+const FROST_REACH = 150;
+const FROST_BANDS = 10;
+/** The cold light round the crystal: a wide pool and a brighter core, radii and alphas. */
+const CRYSTAL_GLOW_RADIUS = 560;
+const CRYSTAL_GLOW_ALPHA = 1;
+const CRYSTAL_CORE_RADIUS = 240;
+const CRYSTAL_CORE_ALPHA = 0.55;
+
+/**
+ * 霜晶's arena ('ice', gd §11.5): deep blue under a triangle lattice (three families of parallel
+ * lines, 60° apart, through the center), a cold light pooled round the crystal that lights the
+ * lattice near it, and frost that grows in from the arena's edges as bands of fading white-blue;
+ * drawn once.
+ */
+function createFrostBackdrop(): Container {
+  const A = ARENA_COLORS.ice;
+  const root = new Container({ label: 'backdrop-ice' });
+  const cx = ARENA_WIDTH / 2;
+  const cy = ARENA_HEIGHT / 2;
+  root.addChild(new Graphics().rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(A.floor));
+
+  const glow = new Sprite(createGlowTexture());
+  glow.anchor.set(0.5);
+  glow.position.set(cx, cy);
+  glow.width = CRYSTAL_GLOW_RADIUS * 2;
+  glow.height = CRYSTAL_GLOW_RADIUS * 2;
+  glow.tint = A.glow;
+  glow.alpha = CRYSTAL_GLOW_ALPHA;
+  glow.blendMode = 'add';
+  const core = new Sprite(glow.texture);
+  core.anchor.set(0.5);
+  core.position.set(cx, cy);
+  core.width = CRYSTAL_CORE_RADIUS * 2;
+  core.height = CRYSTAL_CORE_RADIUS * 2;
+  core.tint = A.glowCore;
+  core.alpha = CRYSTAL_CORE_ALPHA;
+  core.blendMode = 'add';
+  root.addChild(glow, core);
+
+  const lattice = new Graphics();
+  const hot = new Graphics();
+  const reach = Math.hypot(cx, cy);
+  for (let family = 0; family < 3; family++) {
+    const angle = (family * Math.PI) / 3;
+    // The family's direction and its normal; each line is offset k steps along the normal.
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const steps = Math.ceil(reach / LATTICE_STEP);
+    for (let k = -steps; k <= steps; k++) {
+      const ox = cx - dy * k * LATTICE_STEP;
+      const oy = cy + dx * k * LATTICE_STEP;
+      const g = k % LATTICE_HOT_EVERY === 0 ? hot : lattice;
+      g.moveTo(ox - dx * reach, oy - dy * reach).lineTo(ox + dx * reach, oy + dy * reach);
+    }
+  }
+  lattice.stroke({ width: 1, color: A.lattice, alpha: 0.8 });
+  hot.stroke({ width: 1.5, color: A.latticeHot, alpha: 0.8 });
+  const clip = new Graphics().rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(0xffffff);
+  const lines = new Container();
+  lines.addChild(lattice, hot, ...litLattice(cx, cy, A.latticeLit));
+  lines.mask = clip;
+  root.addChild(clip, lines);
+
+  const frost = new Graphics();
+  for (let b = 0; b < FROST_BANDS; b++) {
+    const inset = (b / FROST_BANDS) * FROST_REACH;
+    const width = FROST_REACH / FROST_BANDS;
+    frost
+      .rect(inset, inset, ARENA_WIDTH - inset * 2, ARENA_HEIGHT - inset * 2)
+      .stroke({ width, color: A.frost, alpha: 0.11 * (1 - b / FROST_BANDS) ** 2, alignment: 0 });
+  }
+  frost.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).stroke({
+    width: 2,
+    color: A.edge,
+    alpha: 0.9,
+    alignment: 1,
+  });
+  root.addChild(frost);
+
+  const vignette = new Sprite(createVignetteTexture());
+  vignette.width = ARENA_WIDTH;
+  vignette.height = ARENA_HEIGHT;
+  root.addChild(vignette);
+  return root;
+}
+
+/**
+ * The triangle lattice's lines near (cx, cy), the crystal, drawn again in `color` (litPieces,
+ * src/render/iceLattice.ts): one Graphics a ring, so the lines glow by the crystal and fade out
+ * with the distance.
+ */
+function litLattice(cx: number, cy: number, color: number): Graphics[] {
+  return litPieces(cx, cy).map((pieces, band) => {
+    const g = new Graphics();
+    for (const p of pieces) g.moveTo(p.x0, p.y0).lineTo(p.x1, p.y1);
+    return g.stroke({ width: 1.2, color, alpha: litAlpha(band) });
+  });
 }
 
 /** The parts of the circle of `radius` around (cx, cy) inside the arena, as open paths on `g`. */

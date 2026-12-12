@@ -134,7 +134,12 @@ export interface ShotPoolState {
   readonly vy: Float64Array;
   /** The tick it expires; a lobbed shot's landing tick. */
   readonly until: Int32Array;
-  /** A lobbed shot's form, for drawing; 0 for the others. */
+  /**
+   * A lobbed shot's form (LOB_*, src/sim/emitters/lob.ts; land() reads LOB_VOLCANO for its
+   * blast), or, for drawing only, FAN_FORM_SINGLE on the one cone of 冰柱's round or 稜鏡's
+   * (src/sim/emitters/fan.ts); 0 for the others. Read it with `motion`: 1 is LOB_VOLCANO on a
+   * lobbed shot and FAN_FORM_SINGLE on a straight one.
+   */
   readonly form: Uint8Array;
   /**
    * The tick it was launched (spawnShot writes ctx.now for every shot). A lobbed shot lands at
@@ -143,6 +148,27 @@ export interface ShotPoolState {
    * nothing in the sim reads it.
    */
   readonly launched: Int32Array;
+  /**
+   * The fan round a fan's cone belongs to (its serial, from 1); −1 for every other shot, but
+   * SPLIT_ROUND (−2) for a barrage rider's shot that splits (src/sim/systems/shots.ts). The
+   * pool's own array, read only (V2): render tells a cone from a small shot by it.
+   */
+  readonly round: Int32Array;
+  /**
+   * Its payload's damage tags and source index (SimState.sources), as its hits carry them; null
+   * for a shot that has ended until the pool compacts. The pool's own array, read only (V2):
+   * render draws a shot in its element's or its source's look.
+   */
+  readonly payload: readonly (PayloadView | null)[];
+}
+
+/**
+ * What render may read of a payload (V2): its hits' damage tags (src/data/tags.ts) and the index
+ * of the source they are credited to, in SimState.sources.
+ */
+export interface PayloadView {
+  readonly tags: number;
+  readonly source: number;
 }
 
 /**
@@ -172,6 +198,18 @@ export interface ZonePoolState {
    * records, stale.
    */
   readonly slow: Float64Array;
+  /**
+   * By record, as `slow` (V2, read only, for render's zone looks; src/render/simViews.ts): the
+   * source index each zone's hits and terms are credited to (SimState.sources), the frost it adds
+   * a pulse (0 for none), the ailment it applies (APPLIED_AILMENTS ordinal, −1 for none), the
+   * multiplier of its hits (0: it hits nothing) and its payload's tags and source. Past the live
+   * records, stale.
+   */
+  readonly source: Int16Array;
+  readonly frost: Float64Array;
+  readonly ailment: Int8Array;
+  readonly scale: Float64Array;
+  readonly payload: readonly PayloadView[];
 }
 
 /**

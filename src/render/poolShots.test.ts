@@ -1,8 +1,12 @@
 import { Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import type { ShotPoolState } from '../sim';
+import { TAG } from '../data/tags';
+import type { PayloadView, ShotPoolState } from '../sim';
 import { PROJECTILE_CAP } from '../sim/caps';
 import { MOTION_HOMING, MOTION_LOB, MOTION_STRAIGHT } from '../sim/systems/shots';
+import { LOOK_COLORS, LOOK_FIRE, LOOK_ICE, SourceLooks } from './effectLooks';
+import type { LookColors } from './effectLooks';
+import { CONSTRUCT_COLORS } from './palette';
 import { HOMING, PoolShotLayer, SHOT_SLOTS, ShotTrails } from './poolShots';
 
 interface Shot {
@@ -10,11 +14,15 @@ interface Shot {
   readonly x: number;
   readonly y: number;
   readonly motion?: number;
+  /** Its payload's tags and source (V2); no payload without tags. */
+  readonly tags?: number;
+  readonly source?: number;
 }
 
 /** A shot pool holding `shots` in its first slots, in order; homing unless they say otherwise. */
 function pool(shots: readonly Shot[]): ShotPoolState {
   const n = Math.max(1, shots.length);
+  const payload = new Array<PayloadView | null>(n).fill(null);
   const state: ShotPoolState = {
     id: new Int32Array(n),
     motion: new Uint8Array(n),
@@ -25,12 +33,15 @@ function pool(shots: readonly Shot[]): ShotPoolState {
     until: new Int32Array(n),
     form: new Uint8Array(n),
     launched: new Int32Array(n),
+    round: new Int32Array(n).fill(-1),
+    payload,
   };
   shots.forEach((shot, s) => {
     state.id[s] = shot.id;
     state.motion[s] = shot.motion ?? MOTION_HOMING;
     state.x[s] = shot.x;
     state.y[s] = shot.y;
+    if (shot.tags !== undefined) payload[s] = { tags: shot.tags, source: shot.source ?? 0 };
   });
   return state;
 }
@@ -175,6 +186,29 @@ describe('PoolShotLayer', () => {
     // Gone from the pool: nothing drawn.
     layer.update(pool([]), 0, 13, 0.5);
     expect(drawn(layer)).toEqual([]);
+  });
+
+  it('draws each shot in its look with source looks (V2), in the hive’s green without', () => {
+    // 熔核's 餘燼彈 (the center's), and a cold shot of the fire outer: two new shots, a halo and a
+    // head each.
+    const shots = pool([
+      { id: 1, x: 100, y: 100, tags: TAG.hit | TAG.projectile, source: 0 },
+      { id: 2, x: 200, y: 200, tags: TAG.hit | TAG.projectile | TAG.cold, source: 1 },
+    ]);
+    const sources = ['center', 'outer.fire'];
+    const rgbOf = (packed: number): number =>
+      ((packed & 0xff) << 16) | (packed & 0xff00) | ((packed >> 16) & 0xff);
+    const tints = (layer: PoolShotLayer): number[] =>
+      layer.view.particleChildren.map((particle) => rgbOf(particle.color));
+    const fire = LOOK_COLORS[LOOK_FIRE] as LookColors;
+    const ice = LOOK_COLORS[LOOK_ICE] as LookColors;
+    const looks = new PoolShotLayer(textures, new SourceLooks('magmaCore'));
+    looks.update(shots, 2, 10, 1, sources);
+    expect(tints(looks)).toEqual([fire.main, fire.light, ice.main, ice.light]);
+    const hive = new PoolShotLayer(textures);
+    hive.update(shots, 2, 10, 1, sources);
+    const green = CONSTRUCT_COLORS.hive;
+    expect(tints(hive)).toEqual([green.main, green.cellCenter, green.main, green.cellCenter]);
   });
 
   it('forgets every shot at reset: the next frame draws a shot where it is', () => {

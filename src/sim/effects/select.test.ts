@@ -625,6 +625,17 @@ describe('effects of a trigger with a selector', () => {
     expect(ctx.enemies.map((e) => e.frost)).toEqual([0, 0.25, 0.25, 0.25, 0]);
     expect(ctx.enemies.map((e, i) => e.dist - (dists[i] as number))).toEqual([0, 30, 30, 30, 0]);
   });
+
+  it("frosts round the player with at 'player', whichever enemy the selector picked", () => {
+    // 冰霜新星: the nearest enemy sets it off; the chill, like the nova, is the player's ring.
+    const ctx = withTriggers(CLUMP, {
+      on: 'hit',
+      target: { pick: 'farthest', range: 510 },
+      do: [{ kind: 'addFrost', amount: 0.25, radius: 120, at: 'player' }],
+    });
+    hitAndRun(ctx, enemy(ctx, 1));
+    expect(ctx.enemies.map((e) => e.frost)).toEqual([0.25, 0, 0, 0, 0]);
+  });
 });
 
 describe("order 'nearest'", () => {

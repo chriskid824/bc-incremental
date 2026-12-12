@@ -17,7 +17,7 @@ import type { GameData } from '../data/types';
 import type { EnemyState } from '../sim';
 import type { BurnStack, Enemy } from '../sim/systems/context';
 import { makeTestData } from '../sim/testing';
-import { HiveCoreView } from './core';
+import { ConstructCoreView, HiveCoreView } from './core';
 import type { CoreView } from './core';
 import { DamageNumbers } from './damageNumbers';
 import { PlayerView } from './player';
@@ -58,10 +58,19 @@ const PLAYER = { x: 960, y: 540, life: 100, maxLife: 100, shield: 0 };
 const FRAME_MS = 16;
 const PLAYED_FRAMES = 50;
 
-/** Every part's rotation, scale, alpha and tint, depth first: what the clocks move. */
+/** Every part's visibility, place, rotation, scale, alpha and tint, depth first. */
 function pose(view: Container): number[][] {
   return [
-    [view.rotation, view.scale.x, view.scale.y, view.alpha, view.tint],
+    [
+      view.visible ? 1 : 0,
+      view.x,
+      view.y,
+      view.rotation,
+      view.scale.x,
+      view.scale.y,
+      view.alpha,
+      view.tint,
+    ],
     ...view.children.flatMap((child) => pose(child)),
   ];
 }
@@ -87,6 +96,32 @@ describe('Renderer.restart (docs/v3 C10 design §1.7, C10.5a)', () => {
     // beginRun's reset alone keeps the clock: the spin, the breathing, the comb's pulse.
     expect(pose(reset.view)).not.toEqual(pose(fresh.view));
   });
+
+  it.each(['frostCrystal', 'magmaCore', 'teslaTower'] as const)(
+    'rewinds %s posed as a new one: no shard left in flight, the next attack reading clock zero',
+    (id) => {
+      const played = (rewind: boolean): ConstructCoreView => {
+        const core = new ConstructCoreView(id);
+        for (let f = 0; f < PLAYED_FRAMES; f++) core.update(PLAYER, FRAME_MS);
+        // An attack still playing when the run restarts: 霜晶's shards in flight.
+        core.attack(2.5);
+        for (let f = 0; f < 3; f++) core.update(PLAYER, FRAME_MS);
+        core.reset();
+        if (rewind) core.rewind();
+        return core;
+      };
+      const [rewound, reset, fresh] = [played(true), played(false), new ConstructCoreView(id)];
+      for (const core of [rewound, reset, fresh]) {
+        // 霜晶's fan pose plays in render before the core's update: on a restart frame it reads
+        // the pose the rewind left.
+        core.attack(0.3);
+        core.update(PLAYER, FRAME_MS);
+        core.update(PLAYER, FRAME_MS);
+      }
+      expect(pose(rewound.view)).toEqual(pose(fresh.view));
+      expect(pose(reset.view)).not.toEqual(pose(fresh.view));
+    },
+  );
 
   it('rewinds the enemies’ clock: a rewound layer spins and flickers as a new one', () => {
     const data = makeTestData();
@@ -166,13 +201,14 @@ describe('Renderer.restart (docs/v3 C10 design §1.7, C10.5a)', () => {
     expect(shown(cleared)).not.toEqual(shown(fresh));
   });
 
-  it('is beginRun, then each rewind: the center’s, 熔核’s layer’s, the enemies’ and the numbers’', () => {
+  it('is beginRun, then each rewind: the center’s, 熔核’s layer’s, the zones’, the enemies’ and the numbers’', () => {
     const source = readFileSync(fileURLToPath(new URL('./renderer.ts', import.meta.url)), 'utf8');
     const body = /\n {2}restart\(typicalHit: number\): void \{\n([\s\S]*?)\n {2}\}\n/.exec(source);
     expect(body?.[1]?.split('\n').map((line) => line.trim())).toEqual([
       'this.beginRun(typicalHit);',
       'this.core.rewind();',
       'this.magma?.rewind();',
+      'this.zones?.rewind();',
       'this.enemies.rewind();',
       'this.numbers.rewind();',
     ]);

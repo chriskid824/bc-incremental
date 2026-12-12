@@ -246,7 +246,8 @@ const [
 /**
  * An effect as a payload writes it, for one enemy target: EffectSpecSchema's members, with the
  * fields a center event decides (§4.1 place()) left out of slashLine (from, toward), projectiles
- * (from) and nova (at), so that their strict objects reject them as unknown keys (merge row 20).
+ * (from), nova (at) and addFrost (at), so that their strict objects reject them as unknown keys
+ * (merge row 20).
  */
 export const PayloadEffectSchema = exact<PayloadEffect>()(
   z.discriminatedUnion('kind', [
@@ -255,7 +256,7 @@ export const PayloadEffectSchema = exact<PayloadEffect>()(
     explode,
     nova.unwrap().omit({ at: true }).readonly(),
     push,
-    addFrost,
+    addFrost.unwrap().omit({ at: true }).readonly(),
     heal,
     shield,
     gainShards,

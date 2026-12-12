@@ -17,7 +17,10 @@ export const FX_SPARK = 1;
 export const FX_FLASH = 2;
 export const FX_FLAME = 3;
 export const FX_EMBER = 4;
-/** 毒's bubbles (a fire run's poisoned explosions, src/render/magma.ts). */
+/**
+ * 毒's bubbles: a fire run's poisoned explosions (src/render/magma.ts), the swarm's
+ * (src/render/swarm.ts), poison spreads (src/render/bursts.ts) and 毒雲 (src/render/zones.ts).
+ */
 export const FX_BUBBLE = 5;
 export type FxGroup = 0 | 1 | 2 | 3 | 4 | 5;
 

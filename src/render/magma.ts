@@ -9,9 +9,10 @@
  * - The explosion ('explosion'): a white-hot flash, an orange ring out to its radius, embers
  *   thrown up and falling, and a scorch mark on the floor that stays until the wave is cleared.
  *   霜焰 (火冰, the 'ice' fusion) adds a white-blue frost ring outside the orange one.
- * - The fire zone (火地), read from the zone pool: a glowing patch of ground that fades in, burns
- *   with a flicker, flares on each pulse that hit something ('pulse' of kind 'zone') and fades
- *   out by its expiry; under 霜焰 its edge is frosted.
+ * - The fire zone (火地), read from the zone pool's signature zones: a glowing patch of ground that
+ *   fades in, burns with a flicker, flares on each pulse that hit something ('pulse' of kind
+ *   'zone') and fades out by its expiry; under 霜焰 its edge is frosted. The effect zones (an
+ *   outer's, a fusion's) are the zone layer's, as on every character's run (src/render/zones.ts).
  * - 火毒 瘟爆: an explosion that poisoned an enemy (an 'ailmentApplied' poison in the same tick on
  *   an enemy inside it) bubbles green in the poison skin's accent (shape 'bubble'); a poison
  *   spread ('ailmentSpread' of poison; a bleed one draws nothing here) pops a green ring.
@@ -26,7 +27,7 @@ import type { ShotPoolState, ZonePoolState } from '../sim';
 import { hash01 } from './constructs/shared';
 import { FX_BUBBLE, FX_FLAME, FX_FLASH, FX_SPARK, packColor } from './fx';
 import type { FxGroup, FxParticles } from './fx';
-import { COLORS, CONSTRUCT_COLORS, MAGMA_COLORS, mixColor } from './palette';
+import { CONSTRUCT_COLORS, MAGMA_COLORS, mixColor } from './palette';
 import { defaultRandom } from './random';
 import type { RenderRandom } from './random';
 import type { RingLayer } from './rings';
@@ -445,41 +446,36 @@ export class MagmaLayer {
     const g = this.rims;
     batch.begin();
     for (let i = 0; i < count && batch.size + 3 <= MAX_ZONES * 3; i++) {
+      // An effect zone (a fusion's or an outer's) is the zone layer's (src/render/zones.ts).
+      if (zones.signature[i] !== 1) continue;
       const fade = zoneFade(zones.created[i] as number, zones.expiresAt[i] as number, shown);
       if (fade <= 0) continue;
       const id = zones.id[i] as number;
       const x = zones.x[i] as number;
       const y = zones.y[i] as number;
       const r = Math.sqrt(zones.radiusSq[i] as number);
-      const signature = zones.signature[i] === 1;
       const flare = this.flareOf(id);
       const flicker =
         0.85 + 0.15 * Math.sin(this.timeMs * 0.011 + hash01(id, 7) * TAU) + 0.35 * flare;
       const k = fade * flicker;
       const outer = (r * 2.5) / GLOW_SIZE;
-      if (signature) {
-        batch.add(this.tex.glow, 0.5, x, y, 0, outer, outer, packColor(M.zoneDeep, 0.55 * k));
-        const mid = (r * 1.7) / GLOW_SIZE;
-        batch.add(this.tex.glow, 0.5, x, y, 0, mid, mid, packColor(C.main, 0.42 * k));
-        const hot = (r * 0.9) / GLOW_SIZE;
-        const drift = hash01(id, 3) * TAU + this.timeMs * 0.0013;
-        batch.add(
-          this.tex.glow,
-          0.5,
-          x + Math.cos(drift) * r * 0.2,
-          y + Math.sin(drift) * r * 0.2,
-          0,
-          hot,
-          hot,
-          packColor(C.vent, 0.35 * k),
-        );
-        g.circle(x, y, r).stroke({ width: 2, color: C.main, alpha: 0.28 * k });
-        if (this.looks.frost) this.frostEdge(g, x, y, r, id, fade);
-      } else {
-        // An effect zone (a fusion's or an outer's): a quieter patch in white light.
-        batch.add(this.tex.glow, 0.5, x, y, 0, outer, outer, packColor(COLORS.spark, 0.18 * k));
-        g.circle(x, y, r).stroke({ width: 1.5, color: COLORS.spark, alpha: 0.3 * k });
-      }
+      batch.add(this.tex.glow, 0.5, x, y, 0, outer, outer, packColor(M.zoneDeep, 0.55 * k));
+      const mid = (r * 1.7) / GLOW_SIZE;
+      batch.add(this.tex.glow, 0.5, x, y, 0, mid, mid, packColor(C.main, 0.42 * k));
+      const hot = (r * 0.9) / GLOW_SIZE;
+      const drift = hash01(id, 3) * TAU + this.timeMs * 0.0013;
+      batch.add(
+        this.tex.glow,
+        0.5,
+        x + Math.cos(drift) * r * 0.2,
+        y + Math.sin(drift) * r * 0.2,
+        0,
+        hot,
+        hot,
+        packColor(C.vent, 0.35 * k),
+      );
+      g.circle(x, y, r).stroke({ width: 2, color: C.main, alpha: 0.28 * k });
+      if (this.looks.frost) this.frostEdge(g, x, y, r, id, fade);
     }
     batch.end();
   }

@@ -716,6 +716,7 @@ function effectText(lookup: TextLookup, effect: EffectSpec, coef: number): strin
         : text({ distance: trim(spec.to) });
     case 'addFrost':
       area(spec.radius, spec.maxTargets, spec.order);
+      if (spec.at === 'player') extra('web.extra.atPlayer');
       return text({ amount: percent(spec.amount) });
     case 'heal':
       return text({ pct: percent(spec.lifePct) });

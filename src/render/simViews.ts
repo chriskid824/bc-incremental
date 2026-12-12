@@ -1,7 +1,10 @@
 /**
- * Pure reads of the sim's views for the renderer (V1, for content batch B1's zone and lob
- * drawing): a zone's slow by its slot, and a lobbed shot's flight progress. They read SimState
- * and never write it; nothing draws with them yet.
+ * Pure reads of the sim's views for the renderer (V1, V2): a zone's terms by its slot, and a
+ * shot's flight progress, payload tags and source. They read SimState and never write it.
+ *
+ * V1 (for content batch B1's zone and lob drawing): a zone's slow, a lobbed shot's progress. V2
+ * (the zone and shot looks, src/render/zones.ts and src/render/straightShots.ts): what each zone
+ * does (its source, frost, ailment and hits) and what each shot carries (its tags and source).
  */
 
 import type { ShotPoolState, ZonePoolState } from '../sim';
@@ -12,6 +15,31 @@ import type { ShotPoolState, ZonePoolState } from '../sim';
  */
 export function zoneSlowAt(zones: Readonly<ZonePoolState>, s: number): number {
   return zones.slow[zones.record[s] as number] as number;
+}
+
+/** The source index (SimState.sources) the zone in slot `s` is credited to. */
+export function zoneSourceAt(zones: Readonly<ZonePoolState>, s: number): number {
+  return zones.source[zones.record[s] as number] as number;
+}
+
+/** The frost the zone in slot `s` adds each pulse; 0 for none. */
+export function zoneFrostAt(zones: Readonly<ZonePoolState>, s: number): number {
+  return zones.frost[zones.record[s] as number] as number;
+}
+
+/** The ailment the zone in slot `s` applies (APPLIED_AILMENTS ordinal); −1 for none. */
+export function zoneAilmentAt(zones: Readonly<ZonePoolState>, s: number): number {
+  return zones.ailment[zones.record[s] as number] as number;
+}
+
+/** The multiplier of the hits of the zone in slot `s`; 0 when it hits nothing. */
+export function zoneScaleAt(zones: Readonly<ZonePoolState>, s: number): number {
+  return zones.scale[zones.record[s] as number] as number;
+}
+
+/** The damage tags of the hits of the zone in slot `s` (src/data/tags.ts). */
+export function zoneTagsAt(zones: Readonly<ZonePoolState>, s: number): number {
+  return zones.payload[zones.record[s] as number]?.tags ?? 0;
 }
 
 /**
@@ -26,4 +54,14 @@ export function lobProgress(shots: Readonly<ShotPoolState>, s: number, now: numb
   if (!(span > 0)) return 1;
   const t = (now - launched) / span;
   return t <= 0 ? 0 : t >= 1 ? 1 : t;
+}
+
+/** The damage tags of the shot in slot `s`'s hits; 0 for a shot that has ended. */
+export function shotTagsAt(shots: Readonly<ShotPoolState>, s: number): number {
+  return shots.payload[s]?.tags ?? 0;
+}
+
+/** The source index (SimState.sources) of the shot in slot `s`'s hits; −1 once it has ended. */
+export function shotSourceAt(shots: Readonly<ShotPoolState>, s: number): number {
+  return shots.payload[s]?.source ?? -1;
 }

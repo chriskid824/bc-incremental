@@ -5,13 +5,20 @@
  * streak for a shot new since the last tick), rebuilt each frame. The pool keeps no previous
  * position, so the layer keeps its own by shot id (ShotTrails), in arrays allocated once for
  * PROJECTILE_CAP shots. Reads the simulation state and never writes it (IS22).
+ *
+ * A layer made with source looks (V2: a character run with neither the hive nor the summon
+ * outer's turrets, whose homing shots are an effect's, such as 熔核's 餘燼彈) draws each shot in
+ * its look (src/render/effectLooks.ts: its element's, else its source's) instead of hive green.
  */
 
 import { Particle, ParticleContainer } from 'pixi.js';
 import type { Texture } from 'pixi.js';
 import type { ShotPoolState } from '../sim';
+import { LOOK_COLORS, shotLook } from './effectLooks';
+import type { LookColors, SourceLooks } from './effectLooks';
 import { packColor } from './fx';
 import { CONSTRUCT_COLORS } from './palette';
+import { shotSourceAt, shotTagsAt } from './simViews';
 
 const C = CONSTRUCT_COLORS.hive;
 
@@ -52,6 +59,8 @@ export class ShotTrails {
   private lastYs = new Float64Array(SHOT_SLOTS);
   private readonly prevXs = new Float64Array(SHOT_SLOTS);
   private readonly prevYs = new Float64Array(SHOT_SLOTS);
+  /** Each sampled shot's slot in the pool as of the sampled tick. */
+  private readonly slots = new Int32Array(SHOT_SLOTS);
   private n = 0;
   /** Sim tick of the sample; −1 while empty. */
   private tick = -1;
@@ -73,6 +82,11 @@ export class ShotTrails {
 
   y(k: number): number {
     return this.ys[k] as number;
+  }
+
+  /** Its slot in the pool at the sampled tick. */
+  slot(k: number): number {
+    return this.slots[k] as number;
   }
 
   /** Its position a tick before. */
@@ -121,6 +135,7 @@ export class ShotTrails {
       this.ids[n] = id;
       this.xs[n] = x;
       this.ys[n] = y;
+      this.slots[n] = s;
       n++;
     }
     this.n = n;
@@ -139,7 +154,11 @@ export class PoolShotLayer {
   private readonly sprites: Particle[] = [];
   private readonly trails = new ShotTrails();
 
-  constructor(private readonly textures: ShotTextures) {
+  constructor(
+    private readonly textures: ShotTextures,
+    /** Source looks (V2): each shot in its look; null for the hive's green. */
+    private readonly looks: SourceLooks | null = null,
+  ) {
     this.view = new ParticleContainer({
       label: 'pool-shots',
       texture: textures.glow,
@@ -157,15 +176,32 @@ export class PoolShotLayer {
 
   /**
    * Draws the homing shots of the first `count` slots of `shots` at sim tick `tick`, each
-   * interpolated by `alpha` between its last two ticks' positions.
+   * interpolated by `alpha` between its last two ticks' positions; `sources` names their sources
+   * (SimState.sources) for a layer with source looks.
    */
-  update(shots: Readonly<ShotPoolState>, count: number, tick: number, alpha: number): void {
+  update(
+    shots: Readonly<ShotPoolState>,
+    count: number,
+    tick: number,
+    alpha: number,
+    sources: readonly string[] = [],
+  ): void {
     const trails = this.trails;
     trails.sample(shots, count, tick);
     const children = this.view.particleChildren;
     const previous = children.length;
     let n = 0;
+    const looks = this.looks;
     for (let k = 0; k < trails.size; k++) {
+      let main: number = C.main;
+      let head: number = C.cellCenter;
+      if (looks !== null) {
+        const s = trails.slot(k);
+        const own = looks.of(sources, shotSourceAt(shots, s));
+        const c = LOOK_COLORS[shotLook(shotTagsAt(shots, s), own)] as LookColors;
+        main = c.main;
+        head = c.light;
+      }
       const px = trails.prevX(k);
       const py = trails.prevY(k);
       const dx = trails.x(k) - px;
@@ -179,18 +215,18 @@ export class PoolShotLayer {
         trail.rotation = Math.atan2(dy, dx);
         trail.scaleX = TRAIL_LENGTH / STREAK_LENGTH;
         trail.scaleY = TRAIL_WIDTH / STREAK_HEIGHT;
-        trail.color = packColor(C.main, 0.75);
+        trail.color = packColor(main, 0.75);
       }
       const halo = this.sprite(n++, this.textures.glow, 0.5);
       halo.x = x;
       halo.y = y;
       halo.scaleX = halo.scaleY = (HEAD_RADIUS * 5) / GLOW_SIZE;
-      halo.color = packColor(C.main, 0.55);
-      const head = this.sprite(n++, this.textures.glow, 0.5);
-      head.x = x;
-      head.y = y;
-      head.scaleX = head.scaleY = (HEAD_RADIUS * 2.4) / GLOW_SIZE;
-      head.color = packColor(C.cellCenter, 1);
+      halo.color = packColor(main, 0.55);
+      const core = this.sprite(n++, this.textures.glow, 0.5);
+      core.x = x;
+      core.y = y;
+      core.scaleX = core.scaleY = (HEAD_RADIUS * 2.4) / GLOW_SIZE;
+      core.color = packColor(head, 1);
     }
     children.length = n;
     if (n !== previous) this.view.update();

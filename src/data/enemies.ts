@@ -31,7 +31,9 @@ export const ENEMIES = {
     contactDamage: 4,
     dropMult: 1,
     cores: 0,
-    color: 0x5b6cff,
+    // Brightened from M1's 0x5b6cff (OKLCH L 0.60) to L 0.68 at the same hue, 2026-12-12: the
+    // dimmest type read as a hole in the crowd. Kept off the frost blues (chill's 232°).
+    color: 0x6f8fff,
     tough: false,
     boss: false,
   },

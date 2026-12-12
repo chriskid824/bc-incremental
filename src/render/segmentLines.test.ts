@@ -577,7 +577,7 @@ describe('the segment-line layer in the Renderer', () => {
     const at = after.indexOf('segment-lines');
     expect(after.filter((label) => label === 'segment-lines')).toHaveLength(1);
     expect(after[at + 1]).toBe('enemies');
-    expect(after.slice(0, at)).toEqual(['backdrop', 'burn-glow', 'fx']);
+    expect(after.slice(0, at)).toEqual(['backdrop', 'body-glow', 'burn-glow', 'fx']);
     expect([...after.slice(0, at), ...after.slice(at + 1)]).toEqual(before);
     // It draws the run's links as they come, and is kept, not remade, for later frames and runs.
     let drawn = 0;

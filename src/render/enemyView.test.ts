@@ -165,18 +165,19 @@ describe('the enemy drawers (docs/v3 C7 design §2.9, OWN test 1)', () => {
     }
   });
 
-  it('draws M1’s five polygons and the boss ring instruction for instruction as before', () => {
-    // M1's hull as src/render/enemies.ts drew it before C7.8, from its SIDES.
+  it('draws M1’s five polygons in the solid hull look and the boss ring as before', () => {
+    // M1's hull as src/render/enemies.ts drew it before C7.8, from its SIDES, with the solid
+    // look's backing, outline and mark (2026-12-12): M1 had 0.6, max(3, r × 0.14) and 0.6.
     const before = (r: number, sides: number, boss: boolean): Graphics => {
       const g = new Graphics()
         .regularPoly(0, 0, r, sides)
-        .fill({ color: 0x000000, alpha: 0.6 })
+        .fill({ color: 0x000000, alpha: 0.82 })
         .regularPoly(0, 0, r * 1.1, sides)
         .stroke({ width: 10, color: 0xffffff, alpha: 0.16 })
         .regularPoly(0, 0, r, sides)
         .fill({ color: 0xffffff, alpha: 0.28 })
-        .stroke({ width: Math.max(3, r * 0.14), color: 0xffffff, alpha: 1 });
-      if (!boss) g.regularPoly(0, 0, r * 0.38, sides).fill({ color: 0xffffff, alpha: 0.6 });
+        .stroke({ width: Math.max(3.5, r * 0.16), color: 0xffffff, alpha: 1 });
+      if (!boss) g.regularPoly(0, 0, r * 0.38, sides).fill({ color: 0xffffff, alpha: 0.45 });
       return g;
     };
     const ring = (r: number, sides: number): Graphics =>

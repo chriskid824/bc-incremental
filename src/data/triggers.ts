@@ -883,7 +883,8 @@ export const runsAtClear = (trigger: Pick<TriggerSpec, 'on' | 'do'>): boolean =>
  * - nova: hits every enemy within `radius` of the player, or of the event with at 'event'.
  * - push: moves the enemies within `radius` of the event `distance` further from the player.
  * - addFrost: adds `amount` to the chill meter of the event's enemy, or of up to `maxTargets`
- *   enemies within `radius` of the event (in `order`).
+ *   enemies within `radius` of the event (in `order`), or of the player with at 'player' (a
+ *   nova's chill, 冰霜新星, whose trigger's selector only says when it goes off).
  * - heal: the player regains `lifePct` of max life.
  * - shield: the player's shield gains `lifePct` of max life, up to `capPct` of max life in all
  *   (without a limit when it is omitted); a shield already above the cap stays as it is. The
@@ -958,6 +959,8 @@ export type EffectSpec =
       readonly radius?: number;
       readonly maxTargets?: number;
       readonly order?: TargetOrder;
+      /** The radius's center: the player instead of the event (needs a radius). */
+      readonly at?: 'player';
     }
   | { readonly kind: 'heal'; readonly lifePct: number }
   | { readonly kind: 'shield'; readonly lifePct: number; readonly capPct?: number }

@@ -2,7 +2,9 @@
  * Enemy views: one pooled view per live enemy id, built once per enemy type (src/render/enemyView.ts,
  * its shapes in enemyShapes.ts). Geometry is drawn in white and colored by tint, so hit flashes and
  * burn flicker only change the tint; a dark backing under the fill keeps each shape a readable
- * silhouette over bright effects.
+ * silhouette over bright effects. Every enemy also lays a soft glow in its colour on a shared
+ * particle layer under the crowd (2026-12-12, the slice image's 「同色微光」), blended normally so a
+ * dense crowd tints the floor in its colours instead of adding up to white.
  * Burning enemies (docs/GDD.md §3.3) also get a flickering fire glow on a shared additive
  * particle layer under the crowd, and shed flames that rise and cool, also drawn under the
  * crowd so the enemy's own outline and color stay on top; both grow with the stack count up to
@@ -60,9 +62,19 @@ const CHILL_TINT_METER = 0.4;
 const FROZEN_TINT = 0.8;
 /** Glow texture diameter in pixels (src/render/fxTextures.ts). */
 const GLOW_SIZE = 64;
+/**
+ * The body glow under every enemy: its diameter as a multiple of the enemy's radius and its
+ * alpha. The glow texture peaks at its middle, which the body's dark backing covers, so what
+ * shows is a faint rim in the body's colour fading out about a radius beyond the outline.
+ */
+export const BODY_GLOW_SPREAD = 3.6;
+export const BODY_GLOW_ALPHA = 0.55;
 
 export class EnemyLayer {
   readonly view = new Container({ label: 'enemies' });
+  /** Every enemy's soft glow in its own colour; add it under `burnGlow`. */
+  readonly bodyGlow: ParticleContainer;
+  private readonly bodyGlows: Particle[] = [];
   /** Fire glows of burning enemies; add it under `view`. */
   readonly burnGlow: ParticleContainer;
   private readonly glows: Particle[] = [];
@@ -84,6 +96,11 @@ export class EnemyLayer {
     private readonly glowTexture: Texture,
     private readonly random: RenderRandom = defaultRandom,
   ) {
+    this.bodyGlow = new ParticleContainer({
+      label: 'body-glow',
+      texture: glowTexture,
+      dynamicProperties: { position: true, color: true, vertex: true },
+    });
     this.burnGlow = new ParticleContainer({
       label: 'burn-glow',
       texture: glowTexture,
@@ -115,6 +132,8 @@ export class EnemyLayer {
   clear(): void {
     for (const view of this.active.values()) this.release(view);
     this.active.clear();
+    this.bodyGlow.particleChildren.length = 0;
+    this.bodyGlow.update();
     this.burnGlow.particleChildren.length = 0;
     this.burnGlow.update();
     this.flameDemand = 0;
@@ -146,6 +165,9 @@ export class EnemyLayer {
     let glowCount = 0;
     const glowChildren = this.burnGlow.particleChildren;
     const previousGlows = glowChildren.length;
+    let bodyCount = 0;
+    const bodyChildren = this.bodyGlow.particleChildren;
+    const previousBodies = bodyChildren.length;
     for (let i = 0; i < enemies.length; i++) {
       const enemy = enemies[i] as EnemyState;
       if (!enemy.alive) continue;
@@ -225,6 +247,20 @@ export class EnemyLayer {
           tint = mixColor(tint, COLORS.chill, CHILL_TINT + CHILL_TINT_METER * Math.min(1, chill));
         }
       }
+      // The body glow takes the cast but not the hit flash: a burst of hits stays a crowd of
+      // colours on the floor rather than a white blot.
+      let body = this.bodyGlows[bodyCount];
+      if (body === undefined) {
+        body = new Particle({ texture: this.glowTexture, anchorX: 0.5, anchorY: 0.5 });
+        this.bodyGlows.push(body);
+      }
+      const spread = (view.radius * BODY_GLOW_SPREAD) / GLOW_SIZE;
+      body.x = x;
+      body.y = y;
+      body.scaleX = spread;
+      body.scaleY = spread;
+      body.color = packColor(tint, BODY_GLOW_ALPHA);
+      bodyChildren[bodyCount++] = body;
       const flash = view.flashMs / FLASH_MS;
       if (flash > 0) tint = mixColor(tint, COLORS.hitFlash, flash);
       view.body.tint = tint;
@@ -232,6 +268,8 @@ export class EnemyLayer {
       if (view.hpFill) view.setHp(toNumber(div(enemy.hp, enemy.maxHp)));
     }
     this.flameDemand = demand;
+    bodyChildren.length = bodyCount;
+    if (bodyCount !== previousBodies) this.bodyGlow.update();
     glowChildren.length = glowCount;
     if (glowCount !== previousGlows) this.burnGlow.update();
     this.active.forEach(this.releaseUnseen);

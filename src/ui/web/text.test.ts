@@ -2281,6 +2281,30 @@ describe('E6: thaw', () => {
   });
 });
 
+describe("addFrost at 'player'", () => {
+  it("writes 冰霜新星's chill round you, as its nova, in both locales", () => {
+    const nova: TriggerSpec = {
+      on: 'periodic',
+      every: 0.25,
+      when: [{ cooldownSec: 4 }],
+      target: { pick: 'nearest', from: 'player', range: 120 },
+      do: [
+        { kind: 'nova', radius: 120, damagePct: 0.5, element: 'cold', at: 'player' },
+        { kind: 'addFrost', amount: 0.3, radius: 120, maxTargets: 64, at: 'player' },
+      ],
+    };
+    const web = withEffects(fire, NOTABLE, { triggers: [nova] });
+    expect(LOCALES.map((locale) => linesOf(web, NOTABLE, locale))).toEqual([
+      [
+        'Every 0.25 s (4 s cooldown), at the nearest enemy within 120 (measured from you): a nova of radius 120 for 50% damage, around you, dealt as cold damage; +30% chill, on the enemies within 120, at most 64 enemies, around you',
+      ],
+      [
+        '每 0.25 秒（冷卻 4 秒），對半徑 120 內最近的敵人（從你算起）：放出半徑 120 的新星，50% 傷害，以你為中心，冰冷屬性；冰冷 +30%，對半徑 120 內的敵人，最多 64 隻，以你為中心',
+      ],
+    ]);
+  });
+});
+
 describe('E15: pull on a center event', () => {
   it("writes a freeze's pull on its list as a thaw's, in both locales", () => {
     // Plants text.ts's fansOut without pull, while compileEffect fans it out.
