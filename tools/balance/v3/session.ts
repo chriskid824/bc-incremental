@@ -256,13 +256,16 @@ export function sessionClearWave(
 
 /**
  * 傳承 in a session, which plays one character on a fresh account: its own first prestige and
- * wave milestones only (gd:786-787).
+ * wave milestones only (gd:786-787). The start wave floor is left out: the bots' 'max' policy
+ * would start every run after the prestige at wave 10 on an emptied web, where it dies at once
+ * and stalls (a player picks a lower wave), so a session's start wave stays the M1 rule's.
  */
 export function sessionLegacy(progress: CharacterProgress): LegacyBonus {
-  return legacyBonus({
+  const bonus = legacyBonus({
     firstPrestige: progress.prestiges >= 1,
     waves: [legacyWaveMark(progress.bestWave)],
   });
+  return { ...bonus, startWaveFloor: 1 };
 }
 
 /**
