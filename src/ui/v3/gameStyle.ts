@@ -65,6 +65,7 @@ const CSS = `
 .bc-game-select-title { font-size: 34px; font-weight: 800; }
 .bc-game-select-sub { font-size: 15px; color: #8e98b3; margin-top: 4px; }
 .bc-game-select-hint { font-size: 14px; color: #8e98b3; }
+.bc-game-select-credit { position: absolute; right: 14px; bottom: 10px; font-size: 12px; color: #5d667f; }
 .bc-game-select-codex {
   margin-top: 10px;
   padding: 6px 16px;
