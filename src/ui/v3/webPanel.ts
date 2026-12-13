@@ -20,7 +20,15 @@ import { layoutWeb } from '../../data/web';
 import type { AssembledWeb, WebLayout } from '../../data/web';
 import { MESSAGES } from '../../i18n';
 import type { Locale, MessageKey } from '../../i18n';
-import { buy, buyPath, outerView, prestige, refundAll, refundNode } from '../../meta/web';
+import {
+  buy,
+  buyPath,
+  outerView,
+  prestige,
+  refundAll,
+  refundNode,
+  revealedOuters,
+} from '../../meta/web';
 import type { AccountProgress, CharacterProgress, LegacyBonus } from '../../meta/web';
 import { readDps, withRanks } from '../../meta/web/dps';
 import { applyLoadout, loadoutOf, loadoutSummary } from '../../meta/web';
@@ -162,6 +170,9 @@ export class WebPanel {
   private outerFound: ReadonlySet<string> | null = null;
   private readonly tools: HTMLDivElement;
   private readonly loadoutRow: HTMLDivElement;
+  private readonly filter: HTMLSelectElement;
+  /** The outers the filter lists now (revealed ones only), so draw rebuilds it only on a change. */
+  private filterOuters = '';
   private readonly toolNote: HTMLSpanElement;
 
   constructor(parent: HTMLElement, options: WebPanelOptions) {
@@ -218,15 +229,7 @@ export class WebPanel {
     };
     const filter = el(doc, 'select', 'v3p-filter');
     filter.setAttribute('aria-label', t('panel.filter.all'));
-    const all = el(doc, 'option', '', t('panel.filter.all'));
-    all.value = '';
-    filter.append(all);
-    for (const outer of OUTER_IDS) {
-      if (!this.web.boards.some((board) => board.id === `outer.${outer}`)) continue;
-      const option = el(doc, 'option', '', t(`web.outer.${outer}.name` as MessageKey));
-      option.value = outer;
-      filter.append(option);
-    }
+    this.filter = filter;
     filter.onchange = () => {
       const outer = filter.value as OuterId | '';
       this.outerFound = outer === '' ? null : outerMatches(this.web, outer);
@@ -336,7 +339,35 @@ export class WebPanel {
     this.draw();
   }
 
+  /**
+   * The filter's options: 全部外盤, then the outers on this web that are revealed (an unrevealed
+   * outer shows as 「？」, so the filter neither names it nor finds anything on it).
+   */
+  private refreshFilter(): void {
+    const revealed = revealedOuters(this.web.def, this.progress.bestWave);
+    const outers = OUTER_IDS.filter(
+      (outer) =>
+        revealed.has(outer) && this.web.boards.some((board) => board.id === `outer.${outer}`),
+    );
+    const key = outers.join(',');
+    if (key === this.filterOuters) return;
+    this.filterOuters = key;
+    const doc = this.doc;
+    const chosen = this.filter.value;
+    const all = el(doc, 'option', '', this.t('panel.filter.all'));
+    all.value = '';
+    const options = outers.map((outer) => {
+      const option = el(doc, 'option', '', this.t(`web.outer.${outer}.name` as MessageKey));
+      option.value = outer;
+      return option;
+    });
+    this.filter.replaceChildren(all, ...options);
+    this.filter.value = outers.includes(chosen as OuterId) ? chosen : '';
+    if (this.filter.value !== chosen) this.outerFound = null;
+  }
+
   private draw(): void {
+    this.refreshFilter();
     const scale = scaleOf(this.camera.level, this.fit);
     this.svg.innerHTML = renderWeb(this.web, this.model, {
       level: this.camera.level,

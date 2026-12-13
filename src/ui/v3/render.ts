@@ -103,15 +103,19 @@ function text(
     readonly cls?: string;
     readonly fill?: string;
     readonly dy?: number;
+    /** Screen px right of `at`. */
+    readonly dx?: number;
     readonly weight?: number;
+    readonly anchor?: 'start' | 'middle' | 'end';
   } = {},
 ): string {
   const size = px / scale;
+  const x = at.x + (attrs.dx ?? 0) / scale;
   const y = at.y + (attrs.dy ?? 0) / scale + size * 0.35;
   const weight = attrs.weight === undefined ? '' : ` font-weight="${attrs.weight}"`;
   return (
-    `<text class="${attrs.cls ?? 'v3p-text'}" x="${n(at.x)}" y="${n(y)}" font-size="${n(size)}" stroke-width="${n(3 / scale)}"` +
-    ` fill="${attrs.fill ?? PALETTE.text}" text-anchor="middle"${weight}>${esc(content)}</text>`
+    `<text class="${attrs.cls ?? 'v3p-text'}" x="${n(x)}" y="${n(y)}" font-size="${n(size)}" stroke-width="${n(3 / scale)}"` +
+    ` fill="${attrs.fill ?? PALETTE.text}" text-anchor="${attrs.anchor ?? 'middle'}"${weight}>${esc(content)}</text>`
   );
 }
 
@@ -329,8 +333,14 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
     for (const { board, at } of model.labels) {
       // A fusion's name is on its spoke.
       if (board.kind === 'fusion') continue;
+      // The two ascendancy chains stand 160 apart: each name leans away from the other.
+      const side = board.kind === 'asc' && at.x !== 0 ? Math.sign(at.x) : 0;
       front.push(
-        text(at, boardName(web, board, lookup), 14, scale, { weight: 700, dy: -54 * scale - 8 }),
+        text(at, boardName(web, board, lookup), 14, scale, {
+          weight: 700,
+          dy: -54 * scale - 8,
+          ...(side === 0 ? {} : { anchor: side < 0 ? 'end' : 'start', dx: side * 2 }),
+        }),
       );
     }
   }

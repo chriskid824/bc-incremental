@@ -6,7 +6,8 @@
  * with one, a pair of 增殖's children at MULTIPLY_RADIUS and an elite of three affixes; then the
  * later bosses apart (BOSS_SPOTS): 母巢 above the type row, inside the 520 it summons from, and
  * 稜鏡 at the middle row's right end, past FOCUS_RANGE (800) so the player's attacks seldom pick
- * it and its reflections stay small, its mirror showing every 5 s. Each is
+ * it and its reflections stay small, its mirror showing every 5 s, and 奇點 mirroring it at the
+ * left end, its armour shards turning, past FOCUS_RANGE too. Each is
  * immortal and stands still, placed where its behaviour shows: 衝刺者 charges (red) at once,
  * 射手 fires at the player, 召喚者 calls its triangles, 寶藏怪 orbits, then flees, and 守護's
  * neighbours stand inside its ring. The player attacks with M1's base stats, and a shield refilled
@@ -65,7 +66,7 @@ const TRIPLE_SPOT = 600;
 const BOSS_SPOTS = {
   brood: [0, -440],
   prism: [820, 0],
-  singularity: [0, 440],
+  singularity: [-820, 0],
 } as const;
 const LATER_BOSSES = Object.keys(BOSS_SPOTS) as (keyof typeof BOSS_SPOTS)[];
 /** The three-affix elite's: 迅捷, 堅甲 and 元素護盾 (a symbol row and a shell). */
