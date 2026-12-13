@@ -6,6 +6,7 @@
  * cooldowns and voice caps thin what is left.
  */
 
+import { TAG } from '../data/tags';
 import type { EnemyId } from '../data/types';
 import type { SimEvent } from '../sim/types';
 import type { CueId } from './cues';
@@ -23,6 +24,11 @@ const STREAK_PITCH_STEP = 0.035;
 const MAX_STREAK = 12;
 /** Ticks without a kill that end a streak. */
 const STREAK_GAP_TICKS = 18;
+/** A chain jump's zap rises this much per jump index of the tick's farthest jump, up to MAX_ZAP_STEP. */
+const ZAP_PITCH_STEP = 0.03;
+const MAX_ZAP_STEP = 10;
+/** The final boss: its fall is the game's clear (src/sim/systems/singularity.ts). */
+const FINAL_BOSS: EnemyId = 'singularity';
 
 const clamp = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value));
 
@@ -53,6 +59,17 @@ export class SimAudio {
     let blasts = 0;
     let kills = 0;
     let bigKill = false;
+    let hitCold = false;
+    /** The tick's farthest chain jump; 0 a lightning primary hit; -1 none. */
+    let zap = -1;
+    let discharge = false;
+    let turret = false;
+    let swarm = false;
+    let bossAppear = false;
+    let bossPhase = false;
+    let bossDefeated = false;
+    let summon = false;
+    let reflect = false;
     let ignite = false;
     let freeze = false;
     let shatter = 0;
@@ -64,7 +81,32 @@ export class SimAudio {
       switch (event.type) {
         case 'hit':
           if (event.crit) crit = true;
-          else if (event.chainIndex === 0) hit = true;
+          if (event.chainIndex > 0) zap = Math.max(zap, event.chainIndex);
+          else if (event.crit) break;
+          else if ((event.tags & TAG.lightning) !== 0) zap = Math.max(zap, 0);
+          else if ((event.tags & TAG.cold) !== 0) hitCold = true;
+          else hit = true;
+          break;
+        case 'discharge':
+          discharge = true;
+          break;
+        case 'turretFire':
+          turret = true;
+          break;
+        case 'droneSurge':
+          swarm = true;
+          break;
+        case 'enemySpawned':
+          if (this.tierOf(event.enemy) >= 2) bossAppear = true;
+          break;
+        case 'singularityPhase':
+          bossPhase = true;
+          break;
+        case 'summoned':
+          summon = true;
+          break;
+        case 'reflectStarted':
+          reflect = true;
           break;
         case 'lob':
           lob = true;
@@ -83,6 +125,7 @@ export class SimAudio {
         case 'enemyKilled':
           kills++;
           if (this.tierOf(event.enemy) > 0) bigKill = true;
+          if (event.enemy === FINAL_BOSS) bossDefeated = true;
           break;
         case 'ignite':
           if (event.stacks === 1) ignite = true;
@@ -118,6 +161,9 @@ export class SimAudio {
     if (runEnded !== null) {
       this.player.play('runEnd', { pitch: runEnded === 'death' ? 0.85 : 1 });
     }
+    if (bossDefeated) this.player.play('bossDefeated');
+    if (bossPhase) this.player.play('bossPhase');
+    if (bossAppear) this.player.play('bossAppear');
     if (playerHit) this.player.play('playerHit');
     if (blasts > 0) this.player.play('explosion', explosionOptions(blastRadius, blasts));
     if (bigKill) this.player.play('killBig');
@@ -128,7 +174,16 @@ export class SimAudio {
       });
     }
     if (crit) this.player.play('crit');
+    else if (hitCold) this.player.play('hitCold');
     else if (hit) this.player.play('hit');
+    if (discharge) this.player.play('discharge');
+    if (zap >= 0) {
+      this.player.play('zap', { pitch: 1 + ZAP_PITCH_STEP * Math.min(zap, MAX_ZAP_STEP) });
+    }
+    if (turret) this.player.play('turret');
+    if (swarm) this.player.play('swarm');
+    if (summon) this.player.play('summon');
+    if (reflect) this.player.play('reflect');
     if (shatter > 0) this.player.play('shatter');
     else if (freeze) this.player.play('freeze');
     if (ignite) this.player.play('ignite');

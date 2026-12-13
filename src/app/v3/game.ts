@@ -9,7 +9,14 @@
  */
 
 import type { Application } from 'pixi.js';
-import { AudioEngine, browserAudioContext, readMuted, SimAudio, writeMuted } from '../../audio';
+import {
+  AudioEngine,
+  browserAudioContext,
+  progressCue,
+  readMuted,
+  SimAudio,
+  writeMuted,
+} from '../../audio';
 import { add, div, ZERO } from '../../core/num';
 import type { Num } from '../../core/num';
 import { characterGameData } from '../../data';
@@ -330,7 +337,7 @@ export class GamePage {
       locale: this.locale,
       initial: this.progressOf(c),
       onChange: (progress) => {
-        this.audio.play('buy');
+        this.audio.play(progressCue(this.progressOf(c), progress));
         this.update(setProgress(this.profile, c, progress));
         this.save();
         this.showPicker();
