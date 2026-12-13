@@ -12,7 +12,7 @@ import type { Content } from '../../data/web';
 import { createPlatform } from '../../platform';
 import { FLAVOR } from '../../platform/flavor';
 import type { Flavor } from '../../platform/flavor';
-import type { Platform, PlatformId } from '../../platform';
+import type { GameWindow, Platform, PlatformId } from '../../platform';
 import type { Achievements } from '../../platform/achievements';
 import type { Analytics } from '../../platform/analytics';
 import { pageLocalStorage } from '../../platform/platform';
@@ -71,13 +71,18 @@ export function openProfileStore(content: Content, flavor: Flavor = FLAVOR): Pro
   return openGameServices(content, flavor).store;
 }
 
-/** The page's platform services: its ProfileStore, not yet open, and the achievements. */
+/** The page's platform services: its ProfileStore (not yet open), achievements and window. */
 export interface GameServices {
   readonly store: ProfileStore;
   readonly achievements: Achievements;
+  /** Fullscreen and quit for the settings panel (the browser's, or the Steam shell's). */
+  readonly window: GameWindow;
 }
 
-/** One platform for the page (the Steam one mounts its check panel once): its store and achievements. */
+/**
+ * One platform for the page (the Steam one mounts its check panel once): its store, achievements
+ * and window.
+ */
 export function openGameServices(content: Content, flavor: Flavor = FLAVOR): GameServices {
   const platform = createPlatform({
     savePrefix: profileSavePrefix(flavor),
@@ -90,5 +95,5 @@ export function openGameServices(content: Content, flavor: Flavor = FLAVOR): Gam
     context: profileContext(content, gameScope(flavor)),
     now: () => new Date().toISOString(),
   });
-  return { store, achievements: platform.achievements };
+  return { store, achievements: platform.achievements, window: platform.window };
 }

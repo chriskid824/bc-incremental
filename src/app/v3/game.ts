@@ -12,12 +12,20 @@ import type { Application } from 'pixi.js';
 import {
   AudioEngine,
   browserAudioContext,
+  clampLevel,
+  DEFAULT_MUSIC_VOLUME,
+  DEFAULT_VOLUME,
+  levelVolume,
+  MUSIC_VOLUME_KEY,
   MusicPlayer,
   progressCue,
+  readLevel,
   readMusicOn,
   readMuted,
   RunMusic,
+  SFX_VOLUME_KEY,
   SimAudio,
+  writeLevel,
   writeMusicOn,
   writeMuted,
 } from '../../audio';
@@ -38,6 +46,8 @@ import { suggest } from '../../meta/web';
 import type { CharacterProgress, Suggestions } from '../../meta/web';
 import type { Achievements } from '../../platform/achievements';
 import { FLAVOR } from '../../platform/flavor';
+import { browserGameWindow } from '../../platform/platform';
+import type { GameWindow } from '../../platform/platform';
 import { earnedAchievements } from '../../save/achievements';
 import { Renderer } from '../../render';
 import { killTier } from '../../render/killTier';
@@ -72,6 +82,7 @@ import { damageBreakdown } from '../../ui/v3/damageBreakdown';
 import { ControlTally } from './controlTally';
 import { codexModel } from '../../ui/v3/codexModel';
 import { SelectScreen } from '../../ui/v3/select';
+import { SettingsPanel, settingsButton } from '../../ui/v3/settings';
 import { WebPanel } from '../../ui/v3/webPanel';
 import { nodeName } from '../../ui/web/names';
 import { GameLoop, SPEEDS } from '../loop';
@@ -80,14 +91,12 @@ import type { ProfileStore } from '../profileStore';
 import { openKeyValueStore } from '../../platform';
 import type { KeyValueStore } from '../../platform/analytics';
 import { bindSpeedKeys } from '../input';
+import { readReducedMotion, systemReducedMotion, writeReducedMotion } from './prefs';
 import { ConstructStills, mountCardPreview } from './preview';
 import { characterRendererOptions } from './renderOptions';
 import { CharacterRunState, maxStartWave, startWaveOf, storedPick } from './run';
 import type { FinishedRun } from './run';
 import { cardLock, gameScope, showsSwitchHint } from './scope';
-
-/** Becomes a settings toggle later (docs/ARCHITECTURE.md §10). */
-const REDUCED_MOTION = false;
 
 /** The pieces a run keeps loaded so a boss's music starts at once; the Demo never meets 奇點. */
 const RUN_PRELOADS: readonly MusicPieceId[] =
@@ -114,6 +123,8 @@ export interface GamePageOptions {
   readonly scope?: WebScope;
   /** Switches to the language the player picked; the select screen shows no picker without it. */
   readonly onLocale?: (locale: Locale) => void;
+  /** The game's window, for the settings panel; the browser's when omitted. */
+  readonly window?: GameWindow;
 }
 
 export class GamePage {
@@ -124,6 +135,7 @@ export class GamePage {
   private readonly content: Content;
   private readonly store: ProfileStore;
   private readonly achievements: Achievements | null;
+  private readonly window: GameWindow;
   private readonly scope: WebScope;
   private readonly data: GameData = characterGameData();
   private readonly webs = new Map<CharacterId, AssembledWeb | null>();
@@ -135,8 +147,14 @@ export class GamePage {
   private readonly picker: StartWavePicker;
   private readonly pause: PauseControl;
   private readonly mute: MuteControl;
-  /** The mute choice's store: per device, outside the save (src/audio/prefs.ts). */
+  /** The settings' store: per device, outside the save (src/audio/prefs.ts, ./prefs.ts). */
   private readonly prefs: KeyValueStore = openKeyValueStore();
+  /** The settings panel's volume levels, 0 to 100 (src/audio/prefs.ts). */
+  private soundLevel = readLevel(this.prefs, SFX_VOLUME_KEY);
+  private musicLevel = readLevel(this.prefs, MUSIC_VOLUME_KEY);
+  private settings: SettingsPanel | null = null;
+  /** The panel paused the run it opened over, and resumes it on closing. */
+  private pausedBySettings = false;
   private readonly audio: AudioEngine;
   private readonly simAudio: SimAudio;
   /** The background music (src/audio/music.ts), switched per device like the mute. */
@@ -168,6 +186,7 @@ export class GamePage {
     this.content = options.content;
     this.store = options.store;
     this.achievements = options.achievements ?? null;
+    this.window = options.window ?? browserGameWindow();
     this.scope = options.scope ?? gameScope(FLAVOR);
     const doc = this.root.ownerDocument;
     this.hud = new Hud(doc, SPEEDS, (speed) => this.setSpeed(speed));
@@ -181,9 +200,14 @@ export class GamePage {
     });
     this.picker = new StartWavePicker(doc, (wave) => this.pickStartWave(wave));
     this.pause = new PauseControl(doc, () => this.togglePause());
-    this.music = new MusicPlayer({ pieces: MUSIC_PIECES, enabled: readMusicOn(this.prefs) });
+    this.music = new MusicPlayer({
+      pieces: MUSIC_PIECES,
+      enabled: readMusicOn(this.prefs),
+      volume: levelVolume(this.musicLevel, DEFAULT_MUSIC_VOLUME),
+    });
     this.audio = new AudioEngine({
       createContext: browserAudioContext,
+      volume: levelVolume(this.soundLevel, DEFAULT_VOLUME),
       muted: readMuted(this.prefs),
       music: this.music,
     });
@@ -193,7 +217,13 @@ export class GamePage {
     this.mute.muted = this.audio.muted;
     this.musicControl = new MusicControl(doc, () => this.toggleMusic());
     this.musicControl.on = this.music.enabled;
-    this.pause.root.append(this.mute.button, this.musicControl.button);
+    this.pause.root.append(
+      this.mute.button,
+      this.musicControl.button,
+      settingsButton(doc, 'bc-button bc-button-small bc-game-settings-button', () =>
+        this.openSettings(),
+      ),
+    );
     this.notices = new NoticeList(doc, (c) => t(this.def(c).nameKey));
     this.bannerLine = new BannerLine(doc);
     this.loop = new GameLoop(
@@ -203,7 +233,12 @@ export class GamePage {
         step: () => this.step(),
         frame: (alpha, elapsedMs, speed) => this.frame(alpha, elapsedMs, speed),
       },
-      { reducedMotion: REDUCED_MOTION },
+      {
+        reducedMotion: readReducedMotion(
+          this.prefs,
+          systemReducedMotion(doc.defaultView ?? undefined),
+        ),
+      },
     );
     this.root.append(
       this.hud.root,
@@ -335,6 +370,7 @@ export class GamePage {
       onPick: (c) => this.pick(c),
       codex: () => codexModel(this.profile.account.codex, this.scope),
       ...(this.onLocale === null ? {} : { locale: this.locale, onLocale: this.onLocale }),
+      onSettings: () => this.openSettings(),
     });
     this.root.append(this.select.root);
   }
@@ -378,6 +414,7 @@ export class GamePage {
       },
       onStartRun: () => this.startRun(),
       onBack: () => this.showSelect(),
+      onSettings: () => this.openSettings(),
       suggested: this.suggested?.character === c ? this.suggested.ids : [],
       data: this.data,
     });
@@ -411,6 +448,7 @@ export class GamePage {
 
   /** Tears down whatever screen shows, keeping the arena's last frame. */
   private leaveScreens(): void {
+    this.settings?.close();
     this.select?.destroy();
     this.select = null;
     this.panel?.destroy();
@@ -432,7 +470,7 @@ export class GamePage {
     if (this.renderer === null || this.rendererKey !== key) {
       this.renderer?.destroy();
       this.renderer = new Renderer(this.app, this.data, {
-        reducedMotion: REDUCED_MOTION,
+        reducedMotion: this.loop.reducedMotion,
         hitStop: (ms) => this.loop.hitStop(ms),
         ...options,
       });
@@ -614,6 +652,80 @@ export class GamePage {
     this.music.enabled = !this.music.enabled;
     this.musicControl.on = this.music.enabled;
     writeMusicOn(this.prefs, this.music.enabled);
+  }
+
+  // The settings panel (src/ui/v3/settings.ts).
+
+  /** Opens the panel over the screen; over a run, the run waits paused until it closes. */
+  private openSettings(): void {
+    if (this.settings !== null) return;
+    const inRun = this.screen === 'run';
+    if (inRun && !this.pause.paused) {
+      this.togglePause();
+      this.pausedBySettings = true;
+    }
+    const onLocale = this.onLocale;
+    const quit = this.window.quit;
+    const panel = new SettingsPanel(this.root.ownerDocument, {
+      values: {
+        fullScreen: this.window.isFullScreen(),
+        reducedMotion: this.loop.reducedMotion,
+        sound: !this.audio.muted,
+        soundLevel: this.soundLevel,
+        music: this.music.enabled,
+        musicLevel: this.musicLevel,
+      },
+      isFullScreen: () => this.window.isFullScreen(),
+      onFullScreen: (on) => this.window.setFullScreen(on),
+      onReducedMotion: (on) => this.setReducedMotion(on),
+      onSound: (on) => {
+        if (this.audio.muted === on) this.toggleMute();
+      },
+      onSoundLevel: (level) => this.setSoundLevel(level),
+      onSoundLevelSet: () => this.audio.play('uiClick'),
+      onMusic: (on) => {
+        if (this.music.enabled !== on) this.toggleMusic();
+      },
+      onMusicLevel: (level) => this.setMusicLevel(level),
+      // A language switch reloads the page, and 離開遊戲 closes it: neither during a run.
+      language: inRun || onLocale === null ? null : { locale: this.locale, onLocale },
+      quit: inRun || quit === null ? null : () => this.quitGame(quit),
+      onClose: () => this.settingsClosed(),
+    });
+    this.settings = panel;
+    this.root.append(panel.root);
+    panel.focus();
+  }
+
+  private settingsClosed(): void {
+    this.settings = null;
+    if (!this.pausedBySettings) return;
+    this.pausedBySettings = false;
+    if (this.screen === 'run' && this.pause.paused) this.togglePause();
+  }
+
+  private setReducedMotion(on: boolean): void {
+    this.loop.reducedMotion = on;
+    if (this.renderer !== null) this.renderer.reducedMotion = on;
+    writeReducedMotion(this.prefs, on);
+  }
+
+  private setSoundLevel(level: number): void {
+    this.soundLevel = clampLevel(level);
+    this.audio.volume = levelVolume(this.soundLevel, DEFAULT_VOLUME);
+    writeLevel(this.prefs, SFX_VOLUME_KEY, this.soundLevel);
+  }
+
+  private setMusicLevel(level: number): void {
+    this.musicLevel = clampLevel(level);
+    this.music.volume = levelVolume(this.musicLevel, DEFAULT_MUSIC_VOLUME);
+    writeLevel(this.prefs, MUSIC_VOLUME_KEY, this.musicLevel);
+  }
+
+  /** Saves, then closes the game (the Steam build's 離開遊戲). */
+  private quitGame(quit: () => void): void {
+    if (this.character !== null) this.save();
+    quit();
   }
 
   /** The select, web and result screens' music; a run's preloads are let go. */

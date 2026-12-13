@@ -14,13 +14,27 @@ const DECAY = 3.2;
 
 export class ScreenShake {
   private trauma = 0;
+  private reduced: boolean;
   offsetX = 0;
   offsetY = 0;
 
   constructor(
-    private readonly reducedMotion: boolean,
+    reducedMotion: boolean,
     private readonly random: RenderRandom = defaultRandom,
-  ) {}
+  ) {
+    this.reduced = reducedMotion;
+  }
+
+  /** Whether kicks are ignored (the settings panel's 減少動態效果). */
+  get reducedMotion(): boolean {
+    return this.reduced;
+  }
+
+  /** Turning it on stills a shake under way. */
+  set reducedMotion(on: boolean) {
+    this.reduced = on;
+    if (on) this.reset();
+  }
 
   /** Current trauma in [0, 1]; the offset grows with its square. */
   get level(): number {
@@ -29,7 +43,7 @@ export class ScreenShake {
 
   /** Adds trauma, but never past `ceiling` (in [0, 1]); trauma already above it is kept. */
   add(amount: number, ceiling = 1): void {
-    if (this.reducedMotion || this.trauma >= ceiling) return;
+    if (this.reduced || this.trauma >= ceiling) return;
     this.trauma = Math.min(ceiling, this.trauma + amount);
   }
 
