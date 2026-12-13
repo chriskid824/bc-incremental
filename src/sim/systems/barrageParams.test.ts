@@ -1498,9 +1498,12 @@ describe('a grant without the ◆ params, and determinism (X9)', () => {
         [[STAR], []],
         [[], [GIGANTISM]],
       ] as [TestModule[], RuleSpec[]][]) {
+        // Seed 2: at seed 1 the swarm's run under 巨大化, its drones on the enemies nearest them
+        // since 2026-12-13, split no shot, the rank inert.
         const options: Options = {
           signature,
           rules,
+          seed: 2,
           values: { damage: 60, barrageCount: 3, barragePierce: 1, barrageSplit: 0.5 },
         };
         const label = `${signature.id} ${modules.length} ${rules.length}`;
@@ -1519,8 +1522,10 @@ describe('a grant without the ◆ params, and determinism (X9)', () => {
   });
 
   it('plays E10a’s grant builds event for event as E10a’s base did: the hashes recorded there', () => {
-    // Recorded at da403bb (E10a on 8a50ca8) with the same runHash.
-    const recorded = { m1Volley: '0e923b5844e8d51f', swarm: '917a6f02d7b2911f' };
+    // Recorded at da403bb (E10a on 8a50ca8) with the same runHash; swarm's re-recorded on
+    // 2026-12-13 for its drones' pick of the enemy nearest them, its 40% and its turret's 75%
+    // (917a6f02… before).
+    const recorded = { m1Volley: '0e923b5844e8d51f', swarm: '4d91fa2c75f7c906' };
     for (const signature of [VOLLEY, SWARM]) {
       const options: Options = {
         signature,

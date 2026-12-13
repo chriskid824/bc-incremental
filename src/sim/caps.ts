@@ -83,10 +83,15 @@ export const SUMMON_CAP = 24;
 /**
  * Enemies a drone remembers impacting, each until its same-enemy cooldown ends
  * (src/sim/systems/drones.ts): enough at any attack frequency, as the cooldown is at most
- * DRONE_COOLDOWN_MAX and a drone picks at most once every PICK_TICKS.
+ * DRONE_COOLDOWN_MAX and a drone that leaves a live target picks next on its clock, at most once
+ * every PICK_TICKS. Off its clock it picks only past a dead target, whose entry ends then
+ * (2026-12-13), besides 蜂潮's surge and a guard's charge start.
  */
 export const DRONE_MEMORY = 4;
-/** Ticks between two picks of one drone at the least: 0.5 s, whatever the attack frequency. */
+/**
+ * Ticks between two picks of one drone on its clock at the least: 0.5 s, whatever the attack
+ * frequency. Past a dead target a drone picks again at once, off its clock (Hoshi 2026-12-13).
+ */
 export const PICK_TICKS = 30;
 /** The longest same-enemy cooldown of a drone, in ticks, which keeps DRONE_MEMORY enough. */
 export const DRONE_COOLDOWN_MAX = 90;

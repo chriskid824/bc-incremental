@@ -11,7 +11,8 @@
 import type { CharacterId } from '../../data/sources';
 import { ROW_ENEMIES } from '../../data/web';
 import type { CharacterDef } from '../../data/web';
-import { isMessageKey, t } from '../../i18n';
+import { isMessageKey, LOCALE_NAMES, LOCALES, t } from '../../i18n';
+import type { Locale } from '../../i18n';
 import { CodexScreen } from './codex';
 import type { CodexModel } from './codexModel';
 import { enemyIcon } from './enemyIcons';
@@ -47,6 +48,9 @@ export interface SelectOptions {
   onPick(character: CharacterId): void;
   /** The fusion codex's model; the header shows its button when given. */
   codex?(): CodexModel;
+  /** The current language; the header shows the language picker when given with onLocale. */
+  readonly locale?: Locale;
+  onLocale?(locale: Locale): void;
 }
 
 /** The preview area's size in CSS px. */
@@ -57,6 +61,30 @@ interface Mounted {
   readonly card: SelectCard;
   readonly root: HTMLElement;
   readonly preview: CardPreview;
+}
+
+/** The language picker: each locale under its own name; picking another calls `onLocale`. */
+function languagePicker(
+  doc: Document,
+  locale: Locale,
+  onLocale: (locale: Locale) => void,
+): HTMLElement {
+  const root = el(doc, 'label', 'bc-game-select-lang');
+  const select = el(doc, 'select', 'bc-game-select-lang-list');
+  select.setAttribute('aria-label', t('select.language'));
+  for (const id of LOCALES) {
+    const option = el(doc, 'option', '', LOCALE_NAMES[id]);
+    option.value = id;
+    option.lang = id;
+    option.selected = id === locale;
+    select.append(option);
+  }
+  select.addEventListener('change', () => {
+    const picked = LOCALES.find((id) => id === select.value);
+    if (picked !== undefined && picked !== locale) onLocale(picked);
+  });
+  root.append(el(doc, 'span', 'bc-game-select-lang-icon', '🌐'), select);
+  return root;
 }
 
 export class SelectScreen {
@@ -83,6 +111,10 @@ export class SelectScreen {
       open.type = 'button';
       open.addEventListener('click', () => this.openCodex(codexOf()));
       header.append(open);
+    }
+    const { locale, onLocale } = options;
+    if (locale !== undefined && onLocale !== undefined) {
+      this.root.append(languagePicker(doc, locale, onLocale));
     }
     const row = el(doc, 'div', 'bc-game-select-cards');
     this.root.append(
@@ -207,6 +239,7 @@ export class SelectScreen {
 
   private key(event: KeyboardEvent): void {
     if (this.codex !== null) return;
+    if (event.target instanceof HTMLSelectElement) return;
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const index = this.mounted.findIndex((m) => m.card.def.id === this.cursor);
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {

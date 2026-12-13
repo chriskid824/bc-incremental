@@ -29,8 +29,8 @@ import type { ChainBoltSpec, EffectKind, TriggerSpec } from '../../data/triggers
 import { assembleWeb, FULL_SCOPE } from '../../data/web';
 import type { AssembledWeb, BonusSpec, FusionKey, NodeEffects, WebNode } from '../../data/web';
 import { fixtureContent } from '../../data/web/testing';
-import { LOCALES, MESSAGES } from '../../i18n';
-import type { Locale } from '../../i18n';
+import { MESSAGES, SOURCE_LOCALES as LOCALES } from '../../i18n';
+import type { SourceLocale as Locale } from '../../i18n';
 import { BUY_REASONS } from '../../meta/web';
 import { describeModifier } from '../describe';
 import { APP_LOOKUP } from './names';

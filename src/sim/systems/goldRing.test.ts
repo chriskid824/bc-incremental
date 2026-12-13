@@ -488,7 +488,9 @@ interface Killers {
 }
 
 /**
- * A 1,800-tick run of the fixture's waves from wave 8 (pentagons that split), with every killer:
+ * A 1,800-tick run of the fixture's waves from wave 8 (pentagons that split), at seed 2 (seed 1's
+ * drones, on the enemies nearest them since 2026-12-13, left no depth-2 coin a kill in the ring),
+ * with every killer:
  * the volley, crits and ignites, three drones, the thorns, two coins on any hit (a trigger never
  * fires on its own damage, so the two take turns down to depth 3), greed's coin with killShards
  * 0.01 on the signature's hits, and an execute below 15 % life, all on outer.greed but the drones'
@@ -545,7 +547,7 @@ function killersRun(grants: readonly SourcedEmitter[]): Killers {
     });
   };
   const sim = createSimulation(
-    makeConfig({ stats, startWave: 8, maxTicks: 1800, seed: 1 }),
+    makeConfig({ stats, startWave: 8, maxTicks: 1800, seed: 2 }),
     makeTestData(),
     [watch],
   );

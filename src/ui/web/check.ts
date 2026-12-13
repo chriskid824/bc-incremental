@@ -35,10 +35,24 @@ import { coreBonus, describeNode, flatValue, messageLookup, STAT_FORMAT } from '
 import type { CoreBonus, TextLookup } from './text';
 
 /** The file of each locale's web keys, as the messages name it. */
-const FILE: Readonly<Record<Locale, string>> = {
-  en: 'src/i18n/web.en.json',
-  'zh-TW': 'src/i18n/web.zh-TW.json',
-};
+const FILE: Readonly<Record<Locale, string>> = Object.fromEntries(
+  LOCALES.map((locale) => [locale, `src/i18n/web.${locale}.json`]),
+) as Record<Locale, string>;
+
+/**
+ * A TextLookup per locale: en and zh-TW, the source locales the V20 rules read, always; the
+ * other locales when given (textIssues checks every shipped locale by default).
+ */
+export type LocaleLookups = Readonly<
+  { en: TextLookup; 'zh-TW': TextLookup } & Partial<Record<Locale, TextLookup>>
+>;
+
+/** The locales `lookups` has, in LOCALES order, each with its lookup. */
+const lookupsOf = (lookups: LocaleLookups): (readonly [Locale, TextLookup])[] =>
+  LOCALES.flatMap((locale) => {
+    const lookup = lookups[locale];
+    return lookup === undefined ? [] : [[locale, lookup] as const];
+  });
 
 /** gd §5.4's 44 zh-TW fusion names (V20), by character and outer. */
 export const GD_FUSION_NAMES: {
@@ -431,45 +445,44 @@ function numberIssues(
   return issues;
 }
 
-function keyIssues(
-  webs: readonly AssembledWeb[],
-  lookups: Readonly<Record<Locale, TextLookup>>,
-): string[] {
+function keyIssues(webs: readonly AssembledWeb[], lookups: LocaleLookups): string[] {
   const issues: string[] = [];
   const needed = new Set(webs.flatMap(neededKeys));
-  for (const locale of LOCALES) {
-    for (const key of needed) if (!lookups[locale].has(key)) issues.push(missing(key, locale));
+  const present = lookupsOf(lookups);
+  const locales = present.map(([locale]) => locale);
+  const lookupAt = new Map(present);
+  const at = (locale: Locale): TextLookup => lookupAt.get(locale) as TextLookup;
+  for (const [locale, lookup] of present) {
+    for (const key of needed) if (!lookup.has(key)) issues.push(missing(key, locale));
   }
   const orphan = orphanCheck(webs);
   const webKeys = new Set(
-    LOCALES.flatMap((locale) => [...lookups[locale].keys()]).filter((key) =>
-      key.startsWith('web.'),
-    ),
+    present.flatMap(([, lookup]) => [...lookup.keys()]).filter((key) => key.startsWith('web.')),
   );
   for (const key of [...webKeys].sort()) {
-    const held = LOCALES.filter((locale) => lookups[locale].has(key));
+    const held = locales.filter((locale) => at(locale).has(key));
     const why = orphan(key);
     if (why !== null) {
       for (const locale of held) issues.push(`key '${key}' (${FILE[locale]}): ${why}`);
       continue;
     }
-    if (held.length < LOCALES.length) {
+    if (held.length < locales.length) {
       if (!needed.has(key)) {
-        for (const locale of LOCALES) if (!held.includes(locale)) issues.push(missing(key, locale));
+        for (const locale of locales) if (!held.includes(locale)) issues.push(missing(key, locale));
       }
       continue;
     }
-    for (const locale of LOCALES) {
-      if (/\bTODO\b/.test(lookups[locale].get(key))) {
+    for (const locale of locales) {
+      if (/\bTODO\b/.test(at(locale).get(key))) {
         issues.push(`key '${key}' (${FILE[locale]}): the text is a TODO stub; write it`);
       }
     }
     const en = placeholders(lookups.en.get(key));
-    for (const locale of LOCALES) {
-      const own = placeholders(lookups[locale].get(key));
+    for (const locale of locales) {
+      const own = placeholders(at(locale).get(key));
       if (own.join() !== en.join()) {
         issues.push(
-          `key '${key}' (${FILE[locale]}): placeholders ${braced(own)} differ from en's ${braced(en)}; use the same placeholders in both locales`,
+          `key '${key}' (${FILE[locale]}): placeholders ${braced(own)} differ from en's ${braced(en)}; use the same placeholders in every locale`,
         );
       }
     }
@@ -477,9 +490,9 @@ function keyIssues(
   for (const web of webs) {
     for (const node of web.nodes) {
       const key = `web.node.${node.id}.desc`;
-      for (const locale of LOCALES) {
-        if (lookups[locale].has(key)) {
-          issues.push(...numberIssues(web, node, key, locale, lookups[locale].get(key)));
+      for (const [locale, lookup] of present) {
+        if (lookup.has(key)) {
+          issues.push(...numberIssues(web, node, key, locale, lookup.get(key)));
         }
       }
     }
@@ -537,15 +550,12 @@ const cardTexts = (card: PreviewCard): string[] => [
   ...card.covers.helps,
 ];
 
-function fillIssues(
-  webs: readonly AssembledWeb[],
-  lookups: Readonly<Record<Locale, TextLookup>>,
-): string[] {
+function fillIssues(webs: readonly AssembledWeb[], lookups: LocaleLookups): string[] {
   const issues: string[] = [];
   for (const web of webs) {
-    for (const locale of LOCALES) {
+    for (const [locale, own] of lookupsOf(lookups)) {
       for (const node of web.nodes) {
-        const { lookup, records } = recording(lookups[locale]);
+        const { lookup, records } = recording(own);
         const text = describeNode(web, node.id, 1, lookup);
         for (const fault of faults([text.name, text.kind, ...text.lines], records)) {
           issues.push(`node '${node.id}' (${locale}): the text has ${fault}`);
@@ -554,7 +564,7 @@ function fillIssues(
       for (const board of web.boards) {
         if (board.kind !== 'outer') continue;
         const outer = board.id.slice('outer.'.length) as OuterId;
-        const { lookup, records } = recording(lookups[locale]);
+        const { lookup, records } = recording(own);
         const card = previewCard(web, emptyProgress(web.character), outer, lookup);
         for (const fault of faults(cardTexts(card), records)) {
           issues.push(
@@ -577,10 +587,7 @@ function nameKeys(key: FusionKey): string {
   return `web.abbr.${c} and web.abbr.${o}`;
 }
 
-function nameIssues(
-  webs: readonly AssembledWeb[],
-  lookups: Readonly<Record<Locale, TextLookup>>,
-): string[] {
+function nameIssues(webs: readonly AssembledWeb[], lookups: LocaleLookups): string[] {
   const issues: string[] = [];
   for (const web of webs) {
     const gd = GD_FUSION_NAMES[web.character] as Readonly<Partial<Record<OuterId, string>>>;
@@ -598,8 +605,7 @@ function nameIssues(
         );
       }
     }
-    for (const locale of LOCALES) {
-      const lookup = lookups[locale];
+    for (const [locale, lookup] of lookupsOf(lookups)) {
       const seen = new Map<string, FusionKey>();
       for (const fusion of web.fusions.values()) {
         const key = `web.fusion.${fusion.key}.title`;
@@ -630,16 +636,20 @@ function nameIssues(
   return issues;
 }
 
+/** A lookup per shipped locale over its merged messages. */
+export function shippedLookups(): Record<Locale, TextLookup> {
+  return Object.fromEntries(
+    LOCALES.map((locale) => [locale, messageLookup(MESSAGES[locale])]),
+  ) as Record<Locale, TextLookup>;
+}
+
 /**
  * V17, V19 and V20 over `webs` (§4.8), each issue once: through `lookups`, by default each
  * locale's merged messages (F45: the tests pass the fixture's). Nothing here sets the locale.
  */
 export function textIssues(
   webs: readonly AssembledWeb[],
-  lookups: Readonly<Record<Locale, TextLookup>> = {
-    en: messageLookup(MESSAGES.en),
-    'zh-TW': messageLookup(MESSAGES['zh-TW']),
-  },
+  lookups: LocaleLookups = shippedLookups(),
 ): string[] {
   return [
     ...new Set([

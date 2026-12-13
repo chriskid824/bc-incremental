@@ -14,6 +14,18 @@ const CSS = `
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
 }
 .bc-ui button { pointer-events: auto; font: inherit; }
+html:lang(zh-TW) .bc-ui, html:lang(zh-TW) .v3p {
+  font-family: 'Segoe UI', Roboto, 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
+}
+html:lang(zh-CN) .bc-ui, html:lang(zh-CN) .v3p {
+  font-family: 'Segoe UI', Roboto, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif;
+}
+html:lang(ja) .bc-ui, html:lang(ja) .v3p {
+  font-family: 'Segoe UI', Roboto, 'Yu Gothic UI', Meiryo, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+}
+html:lang(ko) .bc-ui, html:lang(ko) .v3p {
+  font-family: 'Segoe UI', Roboto, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+}
 .bc-link {
   pointer-events: auto;
   color: #9fe8ff;

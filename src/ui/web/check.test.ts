@@ -17,7 +17,7 @@ import { assembleWeb, FULL_SCOPE, SCOPES, scopeHolds } from '../../data/web';
 import type { AssembledWeb, FusionKey, WebNode } from '../../data/web';
 import { fixtureContent } from '../../data/web/testing';
 import { getLocale, MESSAGES, setLocale } from '../../i18n';
-import type { Locale } from '../../i18n';
+import type { SourceLocale } from '../../i18n';
 import { textIssues } from './check';
 import { fixtureLookups, fixtureMessages, shippedMessages } from './testing';
 import { messageLookup } from './text';
@@ -35,12 +35,15 @@ const webs: AssembledWeb[] = SCOPES.flatMap((scope) =>
 const fire = webs[0] as AssembledWeb;
 const summon = webs[3] as AssembledWeb;
 
-type Patch = Partial<Record<Locale, Readonly<Record<string, string | null>>>>;
+type Patch = Partial<Record<SourceLocale, Readonly<Record<string, string | null>>>>;
 
 /** The fixture's messages with `patch` applied (null deletes a key), as lookups. */
 function patched(patch: Patch) {
   const messages = fixtureMessages();
-  for (const [locale, keys] of Object.entries(patch) as [Locale, Record<string, string | null>][]) {
+  for (const [locale, keys] of Object.entries(patch) as [
+    SourceLocale,
+    Record<string, string | null>,
+  ][]) {
     for (const [key, text] of Object.entries(keys)) {
       if (text === null) delete messages[locale][key];
       else messages[locale][key] = text;
@@ -256,7 +259,7 @@ describe('V17', () => {
   it('reports placeholders that differ between the locales', () => {
     const issues = issuesWith({ 'zh-TW': { 'web.answers': '答案：{enemy}' } });
     expect(issues[0]).toBe(
-      `key 'web.answers' (${ZH}): placeholders {enemy} differ from en's {enemies}; use the same placeholders in both locales`,
+      `key 'web.answers' (${ZH}): placeholders {enemy} differ from en's {enemies}; use the same placeholders in every locale`,
     );
     // V19 then traces the hole to the key on every node with answers.
     expect(issues).toContain(

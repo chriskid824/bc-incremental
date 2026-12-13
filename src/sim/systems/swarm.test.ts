@@ -289,20 +289,20 @@ const F = false;
 const R = true;
 
 describe('swarm (§4.6, D17)', () => {
-  it('compiles to a drone emitter of 200% impacts, hit, minion and area, its SwarmParams the module’s, at projectileCount − 1 (F16)', () => {
+  it('compiles to a drone emitter of 40% impacts, hit, minion and area, its SwarmParams the module’s, at projectileCount − 1 (F16)', () => {
     const build = compileBuild(makeStats(), [], SWARM);
     expect(build.emitters[0]).toEqual({
       kind: 'drone',
       signature: true,
       source: 'center',
-      damagePct: 2,
+      damagePct: 0.4,
       tags: IMPACT_TAGS,
       chains: true,
       rollsAilments: true,
       canCrit: true,
       drones: 3,
       turrets: 1,
-      turretDamagePct: 0.8,
+      turretDamagePct: 0.75,
     });
     expect(build.signature.swarm).toEqual({
       drones: 3,
@@ -312,7 +312,7 @@ describe('swarm (§4.6, D17)', () => {
       cooldownSec: 0.5,
       impacts: 3,
       splash: 40,
-      turretDamagePct: 0.8,
+      turretDamagePct: 0.75,
       roles: [],
       turretRadius: 90,
       sizeMult: 1,
@@ -415,7 +415,7 @@ describe('swarm (§4.6, D17)', () => {
     const ctx = repeating([]);
     const p = swarmOf(ctx).payload;
     expect([toNumber(p.baseDamage), p.tags, p.flags, p.rng, p.chains]).toEqual([
-      20,
+      4,
       IMPACT_TAGS,
       SIGNATURE,
       ctx.combatRng,
@@ -424,7 +424,7 @@ describe('swarm (§4.6, D17)', () => {
     expect([p.policy, p.general, p.raisesChainJump]).toEqual([null, false, false]);
     const repeat = repeatPayloadOf(ctx);
     expect([toNumber(repeat.baseDamage), repeat.flags, repeat.rng]).toEqual([
-      10,
+      2,
       SIGNATURE | REPEAT,
       ctx.effectsRng,
     ]);
@@ -441,25 +441,25 @@ describe('swarm (§4.6, D17)', () => {
     ]).toEqual([null, 5]);
   });
 
-  it('impacts at its tuned 200% of the damage stat and fires its turret’s shots at its tuned 80%, where a granted drone emitter keeps DRONE_DEFAULTS’ 80% and 40% (C5.R, Q5)', () => {
+  it('impacts at its tuned 40% of the damage stat (Hoshi 2026-12-13) and fires its turret’s shots at its tuned 75% (2026-12-13), where a granted drone emitter keeps DRONE_DEFAULTS’ 80% and 40% (C5.R, Q5)', () => {
     const ctx = swarms([], { grants: [GRANT()] });
     const granted = ctx.emitters[1] as EmitterRuntime;
-    expect([swarmOf(ctx).spec.damagePct, granted.spec.damagePct]).toEqual([2, 0.8]);
+    expect([swarmOf(ctx).spec.damagePct, granted.spec.damagePct]).toEqual([0.4, 0.8]);
     expect([
       toNumber(swarmOf(ctx).payload.baseDamage),
       toNumber(granted.payload.baseDamage),
-    ]).toEqual([20, 8]);
+    ]).toEqual([4, 8]);
     // The swarm's turret share is its SwarmParams'; a grant's, DRONE_DEFAULTS' through its spec.
-    expect(ctx.build.signature.swarm).toMatchObject({ turretDamagePct: 0.8 });
+    expect(ctx.build.signature.swarm).toMatchObject({ turretDamagePct: 0.75 });
     expect(granted.spec).toMatchObject({ kind: 'drone', turretDamagePct: 0.4 });
     const turrets = ctx.sys.drones.turretPayload;
     expect([
       toNumber((turrets[0] as Payload).baseDamage),
       toNumber((turrets[1] as Payload).baseDamage),
-    ]).toEqual([8, 4]);
+    ]).toEqual([7.5, 4]);
   });
 
-  it('lands an impact at its tuned 200% of the damage stat on its target and every enemy in its splash, and 回聲’s repeat at half of that (C5.R, Q5)', () => {
+  it('lands an impact at its tuned 40% of the damage stat on its target and every enemy in its splash, and 回聲’s repeat at half of that (C5.R, Q5; Hoshi 2026-12-13)', () => {
     const ctx = repeating(CROWD);
     const amounts = (): number[][] =>
       eventsOf([ctx.events], 'hit').map((hit) => [
@@ -470,14 +470,14 @@ describe('swarm (§4.6, D17)', () => {
     ctx.events.length = 0;
     impactOn(ctx, enemy(ctx, 1));
     expect(amounts()).toEqual([
-      [1, 0, 20],
-      [2, 0, 20],
-      [3, 0, 20],
+      [1, 0, 4],
+      [2, 0, 4],
+      [3, 0, 4],
     ]);
     // 回聲 (50%): an impact of no drone at the outermost enemy, 4, whose splash holds no other.
     ctx.events.length = 0;
     runRepeatEffect(ctx);
-    expect(amounts()).toEqual([[4, 0, 10]]);
+    expect(amounts()).toEqual([[4, 0, 2]]);
   });
 });
 
@@ -1009,7 +1009,7 @@ describe('swarm repeats (swarmRepeat; D13, C4D §4.15)', () => {
 const round9 = (x: number): number => Math.round(x * 1e9) / 1e9;
 
 describe('the tuned shares in hits (C5.R option (A); review 2)', () => {
-  it('applies the impact’s 200% once: a crit on its target, its splash victims and its chain jump at damage 10 and critMultiplier 5', () => {
+  it('applies the impact’s 40% once: a crit on its target, its splash victims and its chain jump at damage 10 and critMultiplier 5', () => {
     const ctx = swarms(CROWD, { values: { critChance: 1, critMultiplier: 5, chainCount: 1 } });
     ctx.events.length = 0;
     impactOn(ctx, enemy(ctx, 1));
@@ -1022,14 +1022,14 @@ describe('the tuned shares in hits (C5.R option (A); review 2)', () => {
         round9(toNumber(hit.amount)),
       ]),
     ).toEqual([
-      [1, 0, true, 100],
-      [2, 0, true, 100],
-      [3, 0, true, 100],
-      [4, 1, true, round9(100 * retention)],
+      [1, 0, true, 20],
+      [2, 0, true, 20],
+      [3, 0, true, 20],
+      [4, 1, true, round9(20 * retention)],
     ]);
   });
 
-  it('deals the swarm’s 200% impacts and 80% turret shots beside a granted drone emitter’s 80% and 40% in a whole run, splash victims at their impact’s amount', () => {
+  it('deals the swarm’s 40% impacts and 75% turret shots beside a granted drone emitter’s 80% and 40% in a whole run, splash victims at their impact’s amount', () => {
     const grant: SourcedEmitter = {
       source: 'outer.summon',
       grant: { kind: 'drone', drones: 1, turrets: 1 },
@@ -1067,8 +1067,8 @@ describe('the tuned shares in hits (C5.R option (A); review 2)', () => {
       [...seen].map(([key, amounts]) => [key, [...amounts].sort((a, b) => a - b)]),
     );
     expect(byKind).toEqual({
-      'center impact': [20],
-      'center shot': [8],
+      'center impact': [4],
+      'center shot': [7.5],
       'outer.summon impact': [8],
       'outer.summon shot': [4],
     });

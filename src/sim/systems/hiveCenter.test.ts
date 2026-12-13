@@ -45,7 +45,7 @@ import {
 import type { SimEvent } from '../types';
 import type { Enemy, RunContext } from './context';
 import { removeEnemy } from './death';
-import { densest, guardPick, pickOuter, stepDrones, swarmRepeat } from './drones';
+import { densest, guardPick, pickNearest, pickOuter, stepDrones, swarmRepeat } from './drones';
 import { CHARGING, STOPPED, stepEnemyAi } from './enemyAi';
 import type { EnemyV3 } from './enemyRecord';
 import { rebuildGrid } from './grid';
@@ -67,8 +67,11 @@ const RING = 120;
 /** The dock radius (DRONE_DEFAULTS.dockRadius) and the turrets' (turretRadius), written out. */
 const DOCK = 43;
 const SEAT = 90;
-/** An impact of the swarm at its 200% of damage 10, and one of a granted drone at its 80%. */
-const IMPACT = 20;
+/**
+ * An impact of the swarm at its 40% of damage 10 (200% before the drones picked the enemy nearest
+ * to them, Hoshi 2026-12-13), and one of a granted drone at its 80%.
+ */
+const IMPACT = 4;
 const GRANTED = 8;
 
 const at = (dx: number, dy: number, more: Omit<PlacedEnemy, 'x' | 'y'> = {}): PlacedEnemy => ({
@@ -92,8 +95,14 @@ const policy =
   (b) =>
     void Object.assign(b.flags, flags);
 const STAY = policy({ dronesStay: true });
-/** 自爆協議 as gd has it: 「半徑 80、150% 傷害」. */
-const BLAST: Partial<SwarmParams> = { lastImpact: { radius: 80, damagePct: 1.5 } };
+/** 自爆協議 as gd has it: 「半徑 80、30% 傷害」 (150% before 2026-12-13, with the swarm's 200%). */
+const BLAST: Partial<SwarmParams> = { lastImpact: { radius: 80, damagePct: 0.3 } };
+/**
+ * Its explosion over an impact, 0.3 / 0.4, as the fill works it out: 0.75 a hair under in binary
+ * (0.7499999999999999), and EXPLOSION its hit at damage 10.
+ */
+const BLAST_SCALE = 0.3 / 0.4;
+const EXPLOSION = IMPACT * BLAST_SCALE;
 const guards = (count: number, radius = RING): Partial<SwarmParams> => ({
   guards: { count, radius },
 });
@@ -267,14 +276,17 @@ describe('自爆協議: the impact that spends a sortie explodes (lead ruling K1
     return out;
   }
 
-  it('hits a sortie’s first two impacts at the splash and scale 1, and explodes its third at 80 and 1.5 / 2 of an impact: an enemy 60 away takes the third alone', () => {
-    // Planted bugs: the explosion on the first impact of a sortie; its scale = damagePct (×1.5
-    // of an impact's, 30), not over the payload's share (×0.75, 15).
+  it('hits a sortie’s first two impacts at the splash and scale 1, and explodes its third at 80 and 0.3 / 0.4 of an impact: an enemy 60 away takes the third alone', () => {
+    // Planted bugs: the explosion on the first impact of a sortie; its scale = damagePct (×0.3
+    // of an impact's, 1.2), not over the payload's share (×0.75, 3).
     const ctx = onTarget(SPLASH, BLAST);
     const ds = ctx.sys.drones;
     expect([ds.lastImpactSq, ds.lastImpactScale, swarmOf(ctx).spec.damagePct]).toEqual([
-      6400, 0.75, 2,
+      6400,
+      BLAST_SCALE,
+      0.4,
     ]);
+    expect(BLAST_SCALE).toBeCloseTo(0.75, 15);
     expect(sortie(ctx, 70)).toEqual([
       [
         40,
@@ -293,9 +305,9 @@ describe('自爆協議: the impact that spends a sortie explodes (lead ruling K1
       [
         80,
         [
-          [1, 15],
-          [2, 15],
-          [3, 15],
+          [1, EXPLOSION],
+          [2, EXPLOSION],
+          [3, EXPLOSION],
         ],
       ],
     ]);
@@ -321,8 +333,8 @@ describe('自爆協議: the impact that spends a sortie explodes (lead ruling K1
       [
         120,
         [
-          [1, 15],
-          [2, 15],
+          [1, EXPLOSION],
+          [2, EXPLOSION],
         ],
       ],
     ]);
@@ -1102,7 +1114,7 @@ describe('攔截守衛: the guards (lead rulings K2 and K2-R1)', () => {
     ]);
   });
 
-  it('picks as pickOuter does for every non-guard drone of a guarded swarm over 100 seeded fields, and as guardPick for every guard', () => {
+  it('picks as pickNearest does for every non-guard drone of a guarded swarm over 100 seeded fields, and as guardPick for every guard', () => {
     const seen = { outside: 0, guards: 0 };
     for (let f = 0; f < 100; f++) {
       const rng = createRng(500 + f);
@@ -1116,7 +1128,7 @@ describe('攔截守衛: the guards (lead rulings K2 and K2-R1)', () => {
       ds.dockLeft.fill(1e9);
       ds.mode[s] = DRONE_HOVER;
       ds.nextPick[s] = 0;
-      const want = s >= 2 ? guardPick(ctx, ds, s) : pickOuter(ctx, s);
+      const want = s >= 2 ? guardPick(ctx, ds, s) : pickNearest(ctx, s);
       stage(ctx);
       expect(ds.target[s] ?? null, `field ${f}`).toBe(want);
       if (s < 2 && want !== null && want.dist > RING) seen.outside++;
@@ -1317,8 +1329,8 @@ describe('蜂潮: the surge (lead ruling K3)', () => {
     const ctx = surged([at(300, 0), at(300, 30)], { impacts: 1, ...BLAST });
     expect(impactHits(ctx, 10)).toEqual([
       [
-        [1, 30],
-        [2, 30],
+        [1, EXPLOSION * 2],
+        [2, EXPLOSION * 2],
       ],
     ]);
   });
@@ -1437,7 +1449,7 @@ describe('compileBuild’s checks on E5’s SwarmParams', () => {
     }
     expect(compileWith(BLAST)().signature.swarm?.lastImpact).toEqual({
       radius: 80,
-      damagePct: 1.5,
+      damagePct: 0.3,
     });
   });
 
@@ -1573,11 +1585,11 @@ describe('E4’s roles, 集火指令 and FL’s heading on E5’s rows (port rul
         [1, 2, 3].slice(0, n).map((id) => [id, amount]);
       const plain = IMPACT * 5 * 1.2;
       expect(hammerOnE1(3, false)).toEqual(each(plain, 2));
-      expect(hammerOnE1(1, false)).toEqual(each(plain * 0.75, 3));
+      expect(hammerOnE1(1, false)).toEqual(each(plain * BLAST_SCALE, 3));
       expect(hammerOnE1(3, true)).toEqual(each(plain * 2, 2));
-      expect(hammerOnE1(1, true)).toEqual(each(plain * 0.75 * 2, 3));
-      expect(hammerOnE1(1, false, false)).toEqual(each(IMPACT * 5 * 0.75, 3));
-      expect(hammerOnE1(1, true, false)).toEqual(each(IMPACT * 5 * 0.75 * 2, 3));
+      expect(hammerOnE1(1, true)).toEqual(each(plain * BLAST_SCALE * 2, 3));
+      expect(hammerOnE1(1, false, false)).toEqual(each(IMPACT * 5 * BLAST_SCALE, 3));
+      expect(hammerOnE1(1, true, false)).toEqual(each(IMPACT * 5 * BLAST_SCALE * 2, 3));
     });
   });
 

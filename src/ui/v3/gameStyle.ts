@@ -62,6 +62,26 @@ const CSS = `
   overflow: auto;
 }
 .bc-game-select-header { text-align: center; }
+.bc-game-select-lang {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #8e98b3;
+}
+.bc-game-select-lang-list {
+  font: inherit;
+  color: #e8ecf6;
+  background: #1a1d28;
+  border: 1px solid #343a4f;
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.bc-game-select-lang-list:hover { border-color: #8e98b3; }
 .bc-game-select-title { font-size: 34px; font-weight: 800; }
 .bc-game-select-sub { font-size: 15px; color: #8e98b3; margin-top: 4px; }
 .bc-game-select-hint { font-size: 14px; color: #8e98b3; }

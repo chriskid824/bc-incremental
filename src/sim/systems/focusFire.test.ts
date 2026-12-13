@@ -2,8 +2,8 @@
  * E4's 集火指令 (docs/v3/game-design-v3.md :187 「所有召喚物打生命最高的敵人」; lead ruling R2):
  * BuildFlags.summonHighestHp, which B2's rule module sets, gives every summon's pick to the alive
  * enemy with the most hp whose center is in the arena, the lowest id on ties, whatever a row's
- * cooldown memory and the chase: the drones' and outer spirits' pickOuter, the nearest spirits'
- * pickNearest, and a turret's whole firing. It is checked before 鎖定信標 (summonEliteFirst); the
+ * cooldown memory and the chase: the guards' and outer spirits' pickOuter, the drones' and nearest
+ * spirits' pickNearest, and a turret's whole firing. It is checked before 鎖定信標 (summonEliteFirst); the
  * swarm repeat's pick stays. A test module stands in for B2's. Each test names in a comment the
  * planted bug it kills.
  */
@@ -282,18 +282,18 @@ describe('集火指令: summonHighestHp, every summon’s pick (lead ruling R2)'
         return Array.from(ctx.sys.drones.targetId.subarray(0, 3));
       };
       expect(run(FOCUS)).toEqual([2, 2, 2]);
-      // Without it: the farthest unchased each.
-      expect(run({})).toEqual([1, 3, 2]);
+      // Without it: the nearest unchased each (Hoshi 2026-12-13), the drones docked by the player.
+      expect(run({})).toEqual([2, 3, 1]);
     }
   });
 
   it('picks by the hp at the pick: an impact earlier in the stage that takes its enemy below another turns a later drone’s pick', () => {
     // Planted bug: the pick read off the tick's EvalInput.highestHpId (written before the drone
     // stage, it names the enemy the first impact took below the other).
-    const placed = [at(300, 0, { hp: 100 }), at(-300, 0, { hp: 90 })];
+    const placed = [at(300, 0, { hp: 100 }), at(-300, 0, { hp: 98 })];
     const ctx = field(placed, { signature: SWARM, modules: [swarmCounts(2, 0)], flags: FOCUS });
     const ds = ctx.sys.drones;
-    // Slot 0 on the first square's center, its impact a hit of 20; slot 1 docked, its pick due.
+    // Slot 0 on the first square's center, its impact a hit of 4; slot 1 docked, its pick due.
     dashing(ctx, 0, enemy(ctx, 1));
     ds.x[0] = enemy(ctx, 1).x;
     ds.y[0] = enemy(ctx, 1).y;
@@ -301,12 +301,12 @@ describe('集火指令: summonHighestHp, every summon’s pick (lead ruling R2)'
     expect(pickHighestHp(ctx)?.id).toBe(1);
     const events = stage(ctx);
     expect(impacts(events).map((e) => [e.droneId, e.targetId])).toEqual([[1, 1]]);
-    expect(toNumber(enemy(ctx, 1).hp)).toBe(80);
+    expect(toNumber(enemy(ctx, 1).hp)).toBe(96);
     expect(ds.targetId[1]).toBe(2);
   });
 
   it('sends a spent drone under 蟲海 on at the most-hp enemy it just impacted, its memory aside, where it would take the next one', () => {
-    // Planted bug: the dronesStay repick past the flag (pickOuter skips the remembered enemy).
+    // Planted bug: the dronesStay repick past the flag (pickNearest skips the remembered enemy).
     const placed = [at(200, 0, { hp: 900 }), at(500, 0, { hp: 100 })];
     const run = (flags: Partial<BuildFlags>) => {
       const ctx = field(placed, {

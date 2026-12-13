@@ -3,20 +3,22 @@
  * drone pool's slots (RunContext.sys.drones, placed once by src/sim/emitters/drone.ts) step in
  * id order once a tick, after the emitters' attacks and the tick hooks, before the projectiles.
  *
- * A drone stays docked until its dock time is over, then picks an enemy (pickOuter): the alive
- * one farthest from the player whose center is in the arena, of those it has not impacted within
- * its same-enemy cooldown and that no other drone dashes at; failing that, the farthest such one
- * another drone dashes at. It picks at most once every PICK_TICKS, whatever its speed, and
- * dashes at once. It moves by one straight step a tick towards its target's center and arrives
- * when the step reaches the target's edge, by the homing shots' arrival rule
- * (src/sim/systems/shots.ts), snapping to the center, where it impacts (impact(), its splash and
- * scale worked out in dash). It stays on a living target and impacts it again when its cooldown
- * ends, until its sortie's impacts are spent; then it flies home and docks again. A target that
- * dies or is pushed out of the arena is lost: the drone picks again when its clock allows, hovering
- * where it is until then, and flies home when a pick finds nothing. Each dash tick that starts
- * outside the target's body writes the drone's heading (DronePool.hx, hy: the target's center minus
- * the drone), so it holds the way the drone last flew in, through the ticks it rides its target,
- * until it docks (FL).
+ * A drone stays docked until its dock time is over, then picks an enemy (pickNearest, Hoshi
+ * 2026-12-13): the alive one nearest to the drone whose center is in the arena, of those it has
+ * not impacted within its same-enemy cooldown and that no other drone dashes at; failing that,
+ * the nearest such one another drone dashes at. A docked drone picks at most once every
+ * PICK_TICKS, whatever its speed, and dashes at once. It moves by one straight step a tick
+ * towards its target's center and arrives when the step reaches the target's edge, by the homing
+ * shots' arrival rule (src/sim/systems/shots.ts), snapping to the center, where it impacts
+ * (impact(), its splash and scale worked out in dash). It stays on a living target and impacts it
+ * again when its cooldown ends, until its sortie's impacts are spent; then it flies home and docks
+ * again. A target that dies or is pushed out of the arena is lost: past a dead one the drone picks
+ * again at once, whatever its clock, so it goes on to the next enemy near it instead of hovering
+ * (its memory entry ends, forget); off one pushed out, which keeps its entry, it picks when its
+ * clock allows and hovers until then; it flies home when the pick finds nothing (a guard picks
+ * with guardPick, as below). Each dash tick that starts outside the target's body writes the
+ * drone's heading (DronePool.hx, hy: the target's center minus the drone), so it holds the way the
+ * drone last flew in, through the ticks it rides its target, until it docks (FL).
  *
  * Its attack frequency m = attackSpeed / BASE_ATTACK_SPEED × its emitter's cadence, read every
  * tick, multiplies its speed and divides its dock time and cooldown; at m ≤ 0, or NaN, the drone
@@ -207,6 +209,8 @@ export function stepDrones(ctx: RunContext): void {
       case DRONE_DASH:
         dash(ctx, ds, s, em, m, now);
         break;
+      // A slot whose live target was pushed out of the arena, or a 蟲海 slot between sorties,
+      // until its clock allows a pick (a dead target is picked past at once, lose).
       case DRONE_HOVER:
         if (now >= (ds.nextPick[s] as number)) repick(ctx, ds, s, now);
         break;
@@ -223,8 +227,8 @@ export function stepDrones(ctx: RunContext): void {
 }
 
 /**
- * A docked slot: its dock time runs down by m a tick; once it is over, the slot picks when its
- * clock allows and dashes at what it found on the same tick.
+ * A docked slot: its dock time runs down by m a tick; once it is over, the slot picks the enemy
+ * nearest to it (pickNearest) when its clock allows and dashes at what it found on the same tick.
  */
 function docked(
   ctx: RunContext,
@@ -240,7 +244,7 @@ function docked(
     return;
   }
   if (now < (ds.nextPick[s] as number)) return;
-  const t = pickOuter(ctx, s);
+  const t = pickNearest(ctx, s);
   ds.nextPick[s] = now + PICK_TICKS;
   if (t === null) return;
   engage(ds, s, t);
@@ -282,11 +286,11 @@ function guarding(
  * the slot steps towards the target's center and arrives when the step reaches its edge: it
  * snaps to the center and impacts, unless the target is in its cooldown memory, where it waits
  * on it until the entry expires. Its sortie's last impact sends it home, or under 蟲海
- * (BuildFlags.dronesStay) refills its impacts, and the slot picks the next target as one that
- * lost its target does, at once when its clock allows and hovering until then, but keeps this
- * one for a pick that finds nothing (repick). A tick that starts outside the target's body
- * writes the heading (hx, hy), the target's center minus the slot, before the step or the snap;
- * one that starts within it, riding the target or ramming it again, leaves it as it was (FL).
+ * (BuildFlags.dronesStay) refills its impacts, and the slot picks the next target when its clock
+ * allows, hovering until then, but keeps this one for a pick that finds nothing (repick); one
+ * the impact killed is lost instead. A tick that starts outside the target's body writes the
+ * heading (hx, hy), the target's center minus the slot, before the step or the snap; one that
+ * starts within it, riding the target or ramming it again, leaves it as it was (FL).
  * A swarm drone's impact is 自爆協議's explosion when it spends the sortie, and × 蜂潮's
  * damageMult when the row surges (E5), on top of its role's damage factor and 蜂后's follow
  * factor (E4, followScale): its splash and scale are worked out here, at the impact's call.
@@ -345,12 +349,14 @@ function dash(
     const left = (ds.impactsLeft[s] as number) - 1;
     ds.impactsLeft[s] = left;
     if (left === 0) {
-      // 蟲海 (BuildFlags.dronesStay): a full sortie at once, at the next target, as a drone that
-      // lost its target picks, but keeping this one: on at it when that finds nothing, home
-      // only when it is dead or out of the arena too (repick).
+      // 蟲海 (BuildFlags.dronesStay): a full sortie at once, at the next target when the clock
+      // allows (a drone that leaves a live target picks on its clock, which keeps DRONE_MEMORY
+      // enough), but keeping this one: on at it when that finds nothing, home only when it is
+      // dead or out of the arena too (repick). One the impact killed is lost, as below.
       if (ctx.build.flags.dronesStay) {
         ds.impactsLeft[s] = ds.impacts[em.index] as number;
-        if (now >= (ds.nextPick[s] as number)) repick(ctx, ds, s, now);
+        if (!t.alive) lose(ctx, ds, s, now);
+        else if (now >= (ds.nextPick[s] as number)) repick(ctx, ds, s, now);
         else ds.mode[s] = DRONE_HOVER;
       } else ds.mode[s] = DRONE_RETURN;
     } else if (!t.alive) lose(ctx, ds, s, now);
@@ -362,24 +368,32 @@ function dash(
 }
 
 /**
- * Slot s drops its target: it picks again at once when its clock allows, and otherwise hovers
- * where it is until it does.
+ * Slot s drops its target. A dead one's memory entry ends (forget) and the slot picks again at
+ * once, whatever its clock (Hoshi 2026-12-13): it goes on to the next enemy near it rather than
+ * hovering where it is. One pushed out of the arena is alive and keeps its entry, so the slot
+ * picks when its clock allows and hovers until then: only a slot that leaves no live entry behind
+ * picks off its clock, which keeps DRONE_MEMORY enough.
  */
 function lose(ctx: RunContext, ds: DronePool, s: number, now: number): void {
+  const t = ds.target[s] as Enemy;
   ds.target[s] = null;
   ds.targetId[s] = -1;
-  if (now >= (ds.nextPick[s] as number)) repick(ctx, ds, s, now);
+  if (!t.alive) {
+    forget(ds, s, t.id);
+    repick(ctx, ds, s, now);
+  } else if (now >= (ds.nextPick[s] as number)) repick(ctx, ds, s, now);
   else ds.mode[s] = DRONE_HOVER;
 }
 
 /**
- * Slot s picks, a guard with guardPick (E5): it dashes at what it found from the next tick on,
- * or flies home. Under 蟲海 (BuildFlags.dronesStay) a pick that finds nothing falls back on the
- * target the slot's spent sortie ended on (kept), so the slot dashes on at it and waits out its
- * cooldown memory, as between a sortie's impacts; it flies home only when there is none.
+ * Slot s picks the enemy nearest to it (pickNearest), a guard with guardPick (E5): it dashes at
+ * what it found from the next tick on, or flies home. Under 蟲海 (BuildFlags.dronesStay) a pick that
+ * finds nothing falls back on the target the slot's spent sortie ended on (kept), so the slot
+ * dashes on at it and waits out its cooldown memory, as between a sortie's impacts; it flies home
+ * only when there is none.
  */
 function repick(ctx: RunContext, ds: DronePool, s: number, now: number): void {
-  const found = isGuard(ds, s) ? guardPick(ctx, ds, s) : pickOuter(ctx, s);
+  const found = isGuard(ds, s) ? guardPick(ctx, ds, s) : pickNearest(ctx, s);
   const t = found ?? (ctx.build.flags.dronesStay ? kept(ds, s) : null);
   ds.nextPick[s] = now + PICK_TICKS;
   if (t !== null) engage(ds, s, t);
@@ -388,8 +402,8 @@ function repick(ctx: RunContext, ds: DronePool, s: number, now: number): void {
 
 /**
  * 蟲海 (BuildFlags.dronesStay): the target slot s's spent sortie ended on, which it keeps while it
- * picks again (dash), hovering too, when that target is still alive in the arena; null when it is
- * not, and for a slot that lost its target (lose), which keeps none.
+ * picks again (dash), when that target is still alive in the arena; null when it is not, and for a
+ * slot that lost its target (lose), which keeps none.
  */
 function kept(ds: DronePool, s: number): Enemy | null {
   const e = ds.target[s] as Enemy | null;
@@ -797,7 +811,7 @@ function inMemory(ds: DronePool, s: number, id: number, now: number): boolean {
 /**
  * Slot s remembers enemy `id` until tick `until`, in the entry that holds the id, else in the
  * one that ends first (the lowest on ties), which has expired: at most three others are live
- * (DRONE_MEMORY).
+ * (DRONE_MEMORY), as a slot frees a dead target's entry when it loses it (forget).
  */
 function remember(ds: DronePool, s: number, id: number, until: number): void {
   const memId = ds.memId;
@@ -821,6 +835,18 @@ function remember(ds: DronePool, s: number, id: number, until: number): void {
   memUntil[at] = until;
 }
 
+/** Slot s's entry for enemy `id`, if it holds one, ends now: the enemy is dead (lose). */
+function forget(ds: DronePool, s: number, id: number): void {
+  const memId = ds.memId;
+  const end = (s + 1) * DRONE_MEMORY;
+  for (let k = s * DRONE_MEMORY; k < end; k++) {
+    if (memId[k] === id) {
+      ds.memUntil[k] = 0;
+      return;
+    }
+  }
+}
+
 /** The enemy's center is outside the arena, as the lob's far aim reads it (lob.ts). */
 function outOfArena(e: Enemy): boolean {
   const x = e.x;
@@ -839,16 +865,17 @@ function chased(ds: DronePool, e: Enemy, s: number): boolean {
 }
 
 /**
- * The enemy slot s picks (D6): the alive enemy farthest from the player (Enemy.dist) whose
- * center is in the arena, not in the slot's cooldown memory, and that no other slot dashes at,
- * the lowest id on ties; failing that, the farthest such one another slot dashes at, the lowest
- * id on ties; null for none. One reverse scan, which tests the arena, the memory and the chase
- * only on an enemy that would rank first. Under 鎖定信標 (BuildFlags.summonEliteFirst) the same
- * two tiers run over the alive tough enemies first (pickOuterTough), and over every enemy only
+ * The outer pick (D6), a guard's within its ring (guardPick) and a spirit's of aim 'outer'; the
+ * fixed drones pick with pickNearest since 2026-12-13: the alive enemy farthest from the player
+ * (Enemy.dist) whose center is in the arena, not in the slot's cooldown memory, and that no other
+ * slot dashes at, the lowest id on ties; failing that, the farthest such one another slot dashes
+ * at, the lowest id on ties; null for none. One reverse scan, which tests the arena, the memory and
+ * the chase only on an enemy that would rank first. Under 鎖定信標 (BuildFlags.summonEliteFirst) the
+ * same two tiers run over the alive tough enemies first (pickOuterTough), and over every enemy only
  * when they find none; a run without it pays the one flag test. Under 集火指令
  * (BuildFlags.summonHighestHp), checked first, it is the highest-hp enemy (pickHighestHp) alone.
- * Every tier, 集火指令's included, passes over the enemies farther than `range` from the player:
- * a guard's ring (guardPick, E5), Infinity for every other pick. Draws nothing.
+ * Every tier, 集火指令's included, passes over the enemies farther than `range` from the player: a
+ * guard's ring (guardPick, E5), Infinity for every other pick. Draws nothing.
  */
 export function pickOuter(ctx: RunContext, s: number, range = Infinity): Enemy | null {
   const flags = ctx.build.flags;
@@ -925,15 +952,15 @@ function pickOuterTough(ctx: RunContext, s: number, range: number): Enemy | null
 }
 
 /**
- * The enemy spirit s picks with aim 'nearest' (K6): the alive enemy nearest to the row (squared
- * distance from its position) whose center is in the arena, not in the row's cooldown memory,
- * and that no other row dashes at, the lowest id on ties; failing that, the nearest such one
- * another row dashes at, the lowest id on ties; null for none. One forward scan of the enemies,
- * in id order, which tests the arena, the memory and the chase only on an enemy that would rank
- * first; then the other rows' targets. Under 鎖定信標 (BuildFlags.summonEliteFirst) the same
- * two tiers run over the alive tough enemies first (pickNearestTough). Under 集火指令
- * (BuildFlags.summonHighestHp), checked first, it is the highest-hp enemy (pickHighestHp) alone.
- * Draws nothing.
+ * The enemy a fixed drone picks (Hoshi 2026-12-13, in place of pickOuter) and a spirit of aim
+ * 'nearest' (K6): the alive enemy nearest to the row (squared distance from its position) whose
+ * center is in the arena, not in the row's cooldown memory, and that no other row dashes at, the
+ * lowest id on ties; failing that, the nearest such one another row dashes at, the lowest id on
+ * ties; null for none. One forward scan of the enemies, in id order, which tests the arena, the
+ * memory and the chase only on an enemy that would rank first; then the other rows' targets. Under
+ * 鎖定信標 (BuildFlags.summonEliteFirst) the same two tiers run over the alive tough enemies first
+ * (pickNearestTough). Under 集火指令 (BuildFlags.summonHighestHp), checked first, it is the highest-hp
+ * enemy (pickHighestHp) alone. Draws nothing.
  */
 export function pickNearest(ctx: RunContext, s: number): Enemy | null {
   const flags = ctx.build.flags;
@@ -1089,7 +1116,7 @@ export function impactAt(
  * 蜂后's 「其他無人機打蜂后的目標時傷害 +20%」 (E4): `scale` × DronePool.followMult when drone
  * slot s is another of the swarm's (emitter 0's) than the leader and `target` is the leader's
  * live target, the alive enemy it dashes at (riding it through its cooldown memory too, still
- * DASH); `scale` itself otherwise, a leader docked, hovering or flying home having none.
+ * DASH); `scale` itself otherwise, a leader docked or flying home having none.
  */
 function followScale(ds: DronePool, s: number, target: Enemy, scale: number): number {
   const leader = ds.leader;

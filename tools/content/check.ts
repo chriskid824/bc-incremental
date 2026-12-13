@@ -39,18 +39,16 @@ import {
 } from '../../src/data/web';
 import type { AssembledWeb, Content, ContentIssue } from '../../src/data/web';
 import { fixtureContent } from '../../src/data/web/testing';
-import { LOCALES, MESSAGES } from '../../src/i18n';
-import type { Locale } from '../../src/i18n';
+import { LOCALES } from '../../src/i18n';
 import {
   buyabilityIssues,
   DEFAULT_WEB_ECONOMY,
   economyIssues,
   orderIssues,
 } from '../../src/meta/web';
-import { textIssues } from '../../src/ui/web/check';
+import { shippedLookups, textIssues } from '../../src/ui/web/check';
+import type { LocaleLookups } from '../../src/ui/web/check';
 import { fixtureLookups } from '../../src/ui/web/testing';
-import { messageLookup } from '../../src/ui/web/text';
-import type { TextLookup } from '../../src/ui/web/text';
 import { snapshotIssues } from './snapshots';
 import type { StoredText } from './snapshots';
 
@@ -59,7 +57,7 @@ export interface CheckSource {
   readonly name: string;
   readonly content: Content;
   readonly firstPick: string;
-  readonly lookups: Readonly<Record<Locale, TextLookup>>;
+  readonly lookups: LocaleLookups;
   readonly stored: StoredText;
   readonly renames: Readonly<Record<string, string | null>>;
   /** The fixture, whose V9 missing entries are expected (R8). */
@@ -126,7 +124,7 @@ function webLine(
   web: AssembledWeb,
   v9: readonly ContentIssue[],
   unbuyable: number,
-  lookups: Readonly<Record<Locale, TextLookup>>,
+  lookups: LocaleLookups,
 ): string {
   const mine = v9.filter((issue) => issue.node !== null && web.byId.has(issue.node));
   const count = (kind: ReturnType<typeof v9Kind>): number =>
@@ -247,7 +245,7 @@ const registered = (): CheckSource => ({
     acceptedFails: ACCEPTED_FAILS,
   },
   firstPick: FIRST_PICK,
-  lookups: { en: messageLookup(MESSAGES.en), 'zh-TW': messageLookup(MESSAGES['zh-TW']) },
+  lookups: shippedLookups(),
   stored: storedIn(SNAPSHOTS),
   renames: ID_RENAMES,
   fixture: false,

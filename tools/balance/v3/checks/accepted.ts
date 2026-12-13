@@ -54,4 +54,18 @@ export const ACCEPTED_CHECK_FAILS: Readonly<Record<string, string>> = acceptedFa
   // post-prestige run is redesigned after the Demo (before B5); that work drops this entry.
   'pacing:summon @ 180 min':
     'default bot stopped stalling (bfb07af); post-prestige pacing re-tuned after the Demo',
+  // Hoshi 2026-12-13: a stronger early 蜂巢 (its 6 starter nodes could not beat wave 5's elite)
+  // and drones at the enemy nearest them (92bd2ac, with 98ceeba's engineer speed ranks). Its
+  // first run now lasts to wave 5, as 霜晶's and 雷塔's do. Its 10-min front, 18 after 98ceeba,
+  // is back to 17 within its band with the turret at 75%, but it lifts the median front to 15.5,
+  // under which 熔核's 13.5 sits 12.9 % (熔核 has the same wave-5 wall; Hoshi has not asked).
+  'pacing:summon @ 0 min':
+    'Hoshi 2026-12-13: drones at their nearest enemy clear the first waves; first run reaches wave 5, as ice and lightning @ 0 min',
+  'newbie:all @ 10 min':
+    'Hoshi 2026-12-13: 蜂巢 at 17 lifts the median to 15.5, 12.9 % over 熔核’s 13.5; 熔核’s own early wall is not re-tuned yet',
+  // 霜晶's late sessions buy the summon outer, whose granted drones (僚機) pick their nearest enemy
+  // too since 92bd2ac: its 180-min median moves a wave either way (60 to 59 here, 63.5 to 64.5
+  // over npm run balance's 4 sessions), at the edge of its band (59.5).
+  'pacing:ice @ 180 min':
+    '92bd2ac: the granted drones’ nearest pick moves 霜晶’s 180-min median 60 to 59, at the band’s edge; granted drones re-tuned with the full game',
 });

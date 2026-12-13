@@ -93,7 +93,7 @@ const WEB: SourcedEmitter = {
 
 /**
  * stress v4's summons (bench.ts' stressSummons at its tuned shares): 24 drones and 8 turrets of
- * one drone grant on outer.summon, impacts at 0.184 of the damage stat and turret shots at 0.092.
+ * one drone grant on outer.summon, impacts at 0.152 of the damage stat and turret shots at 0.076.
  */
 const SUMMONS: SourcedEmitter = {
   source: 'outer.summon',
@@ -101,8 +101,8 @@ const SUMMONS: SourcedEmitter = {
     kind: 'drone',
     drones: 24,
     turrets: 8,
-    damagePct: 0.184,
-    turretDamagePct: 0.092,
+    damagePct: 0.152,
+    turretDamagePct: 0.076,
     name: 'stress',
   },
 };

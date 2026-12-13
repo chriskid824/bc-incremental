@@ -176,12 +176,15 @@ const BUILDS: Readonly<Record<string, ParityBuild>> = {
 /**
  * The digests V1's parent (13bbb2e) gives, seeds 1 and 2, with E10a's barrageCapped among the
  * hashed counters (0 in all of them): without that key they are the parent's own, 1af237b4…,
- * 0e2128d2…; c446ec63…, cc06f126…; 5ca3a307…, 18c81616….
+ * 0e2128d2…; c446ec63…, cc06f126…; 5ca3a307…, 18c81616…. segments' were re-recorded on 2026-12-13
+ * for the drones' pick of the enemy nearest them, the swarm's 40% and its turret's 75%
+ * (d3a7aa47…, eddf5907… before): V1 itself is not in that change, which moves the run with and
+ * without it alike.
  */
 const EXPECTED: Readonly<Record<string, readonly [string, string]>> = {
   zones: ['257ffd41430675ac', '8c3d9eac497b8861'],
   lob: ['e83d21d09747f416', '2548af5c45d01275'],
-  segments: ['d3a7aa474b282060', 'eddf5907eb30dae7'],
+  segments: ['854915c8d01b47fb', '3f44483d2cced8a5'],
 };
 
 const TICKS = 1200;

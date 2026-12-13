@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_FOLDER,
+  isSamePage,
   REPORTS_FOLDER,
   SAVES_FOLDER,
   autoCloudRow,
@@ -122,5 +123,20 @@ describe('autoCloudRow', () => {
       subdirectory: '.config/bc-incremental/saves',
       pattern: '*.json',
     });
+  });
+});
+
+describe('isSamePage', () => {
+  const page = 'file:///C:/Games/Archefuse/resources/app/dist-steam/game.html';
+  it('allows a reload of the open page, with or without a query', () => {
+    expect(isSamePage(page, page)).toBe(true);
+    expect(isSamePage(`${page}?lang=ja`, page)).toBe(true);
+  });
+  it('blocks any other page or scheme', () => {
+    expect(isSamePage('file:///C:/Games/Archefuse/resources/app/dist-steam/index.html', page)).toBe(
+      false,
+    );
+    expect(isSamePage('https://example.com/game.html', page)).toBe(false);
+    expect(isSamePage('not a url', page)).toBe(false);
   });
 });

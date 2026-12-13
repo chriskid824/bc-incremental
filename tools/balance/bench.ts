@@ -573,19 +573,21 @@ const stressV3: StressBuild = () => ({
  * stress v4's summons (docs/v3 C5 design §7.3; impl §6's 「召喚物 32 個（24 架無人機＋8 座砲台）」):
  * STRESS_DRONES drones and STRESS_TURRETS turrets of one drone grant on outer.summon, a plain
  * grant (no signature, chain or droneImpact). Its impacts deal STRESS_DRONE_DAMAGE_PCT of the
- * damage stat and its turret shots STRESS_TURRET_DAMAGE_PCT, tuned once so that v4's seed-1
+ * damage stat and its turret shots STRESS_TURRET_DAMAGE_PCT, tuned so that v4's seed-1
  * average alive stays within ALIVE_TWIN_DELTA of stressBase's and inside ALIVE_MIN–ALIVE_MAX
- * (PF6, PGR2-3); only these two move, never the counts. They are 0.23 × DRONE_DEFAULTS' 0.8 and
+ * (PF6, PGR2-3); only these two move, never the counts. They are 0.19 × DRONE_DEFAULTS' 0.8 and
  * 0.4, the largest common factor of the two in steps of 0.005 that holds that band at seed 1
- * (average alive 280.983 against stressBase's 280.894). The grant goes through StatExtras
+ * (average alive 280.275 against stressBase's 280.894), retuned on 2026-12-13 from 0.23 (280.983
+ * then) once the drones picked the enemy nearest to them and again at once on a lost target,
+ * which left 0.23 at 275.677. The grant goes through StatExtras
  * without data validation, as the bench builds every grant: validation refuses more than 24
  * summons a grant (src/data/validate.ts), and only a test module raises the run's SUMMON_CAP
  * (D15, C5CHK3-13).
  */
 export const STRESS_DRONES = 24;
 export const STRESS_TURRETS = 8;
-export const STRESS_DRONE_DAMAGE_PCT = 0.184;
-export const STRESS_TURRET_DAMAGE_PCT = 0.092;
+export const STRESS_DRONE_DAMAGE_PCT = 0.152;
+export const STRESS_TURRET_DAMAGE_PCT = 0.076;
 /** The summon cap stress v4 runs under: its 32 summons, past SUMMON_CAP's 24. */
 export const STRESS_SUMMON_CAP = STRESS_DRONES + STRESS_TURRETS;
 /**

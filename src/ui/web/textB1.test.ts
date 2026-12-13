@@ -11,7 +11,7 @@ import type { TriggerSpec } from '../../data/triggers';
 import { assembleWeb, FULL_SCOPE } from '../../data/web';
 import type { NodeEffects, WebNode } from '../../data/web';
 import { fixtureContent } from '../../data/web/testing';
-import type { Locale } from '../../i18n';
+import type { SourceLocale as Locale } from '../../i18n';
 import { fixtureLookups } from './testing';
 import { describeNode } from './text';
 

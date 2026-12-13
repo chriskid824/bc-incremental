@@ -3513,29 +3513,29 @@ const ENTRIES: readonly GoldenC4Entry[] = [
   {
     name: 'drones',
     config: { stats: DRONES_STATS, rules: [], startWave: 12 },
-    expected: ['0b2acdc6eba99e20', '973d883bbf10c1f5'],
+    expected: ['397e4d413045e689', 'bf5e0be87846fdbd'],
   },
   {
     name: 'droneCap',
     config: { stats: DRONE_CAP_STATS, rules: [], startWave: 12 },
-    expected: ['984d118c8a9be135', 'edf5fbf5bd1b0248'],
+    expected: ['fe6e360b61759db5', '5d0e38dd9c839ec3'],
   },
   {
     name: 'swarm',
     config: { stats: SWARM_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
     modules: noTurrets,
-    expected: ['29669ce548d99228', 'a6cee7abf0236a2a'],
+    expected: ['856be2c39bd61015', '56a7466d277d90f1'],
   },
   {
     name: 'swarmRepeat',
     config: { stats: SWARM_REPEAT_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
     modules: noTurrets,
-    expected: ['10fc1903c337cc7d', '2b40eafc3cef9da4'],
+    expected: ['d17e57f9ebf73b61', '58bcec23c0fc6bb5'],
   },
   {
     name: 'swarmTurret',
     config: { stats: SWARM_TURRET_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
-    expected: ['0692f944079bbf18', '4a718924bc436d83'],
+    expected: ['e6fe0a7f9cfcde66', 'cf90794aebe0f3a2'],
   },
   {
     name: 'turretGrant',
@@ -3625,7 +3625,7 @@ const ENTRIES: readonly GoldenC4Entry[] = [
       },
       startWave: 12,
     },
-    expected: ['355df9aee23cbec2', '84d7dbc4c3567175'],
+    expected: ['c1d19804e9ce5d20', '8dc67c8922b82e3d'],
   },
   {
     name: 'playerDefences',
@@ -3743,7 +3743,7 @@ const ENTRIES: readonly GoldenC4Entry[] = [
         startWave: 12,
       },
     },
-    expected: ['ad16c2f0388397f6', '6a2634374d2084b6'],
+    expected: ['9578d0f11db6ff28', 'e1ad5ed0d637f67c'],
   },
   {
     name: 'spirits',
@@ -3753,7 +3753,7 @@ const ENTRIES: readonly GoldenC4Entry[] = [
   {
     name: 'temporaries',
     config: { stats: TEMPORARY_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
-    expected: ['461c9839e9831c6f', '1f12ca2e24674c66'],
+    expected: ['a752feff0abd916a', 'e246fb4adb03363d'],
   },
   {
     name: 'highestHp',
@@ -3774,12 +3774,12 @@ const ENTRIES: readonly GoldenC4Entry[] = [
   {
     name: 'fence',
     config: { stats: FENCE_STATS, rules: [], signature: { id: 'magmaBomb' }, startWave: 12 },
-    expected: ['99c9400c39a6f9de', '4e95de42b237b636'],
+    expected: ['b82287c64db19fa5', 'f33eb7b272139463'],
   },
   {
     name: 'droneWeb',
     config: { stats: DRONE_WEB_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
-    expected: ['11d62aceed10bd1a', '773be1decb5c6398'],
+    expected: ['ac0790c78e6e8601', '48a4937d4e99f0ee'],
   },
   {
     name: 'spread',
@@ -3792,12 +3792,12 @@ const ENTRIES: readonly GoldenC4Entry[] = [
     config: { stats: SUMMON_POLICY_STATS, rules: [], startWave: 8 },
     data: () => v3TestData(),
     modules: () => [summonPolicyModule()],
-    expected: ['e8902de222de4ff1', 'f9ddb7ea027e6525'],
+    expected: ['1910ab030b8204a1', '8c09e6fa50fa26dc'],
   },
   {
     name: 'minionScaling',
     config: { stats: MINION_SCALING_STATS, rules: [], startWave: 12 },
-    expected: ['2c05d44828f0dc2f', 'ab0c793413743f91'],
+    expected: ['b439611d903e30e0', '59f25f9d63e49351'],
   },
   {
     name: 'flightSlash',
@@ -3809,40 +3809,40 @@ const ENTRIES: readonly GoldenC4Entry[] = [
       startWave: 12,
     },
     modules: fiveDrones,
-    expected: ['6cf25678e219387e', 'd983258df11dc284'],
+    expected: ['97476a6bc5de7d4a', 'c93f2e186a1c9596'],
   },
   {
     name: 'hiveRoles',
     config: { stats: HIVE_ROLES_STATS, rules: [], signature: { id: 'swarm' }, startWave: 9 },
     data: () => v3TestData(),
     modules: () => [hiveRolesModule()],
-    expected: ['8a792e3aa1a5fc39', '2c1139411aad3d8c'],
+    expected: ['5c6e0db05f035659', 'a02fa254a5748796'],
   },
   {
     name: 'focusFire',
     config: { stats: FOCUS_FIRE_STATS, rules: [], startWave: 8 },
     data: () => v3TestData(),
     modules: () => [focusFireModule()],
-    expected: ['13eb4c5d3f7085d2', 'd6f1fd704e524f17'],
+    expected: ['64dfc80e010e43a5', '6d2f358a73f917ad'],
   },
   {
     name: 'selfDestruct',
     config: { stats: SELF_DESTRUCT_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
     modules: () => [swarmFields({ turrets: 0, lastImpact: { radius: 80, damagePct: 1.5 } })],
-    expected: ['284a23bfd4930626', 'f1708fa8f56b5901'],
+    expected: ['5da83eb6fde08857', 'ef239475bb06b99e'],
   },
   {
     name: 'guards',
     config: { stats: GUARD_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
     data: guardsData,
     modules: () => [swarmFields({ drones: 4, turrets: 0, guards: { count: 2, radius: 120 } })],
-    expected: ['568b23db868767ff', '386d786a2875eff3'],
+    expected: ['481053aa59380658', 'cebe1a0d29798b02'],
   },
   {
     name: 'surge',
     config: { stats: SURGE_STATS, rules: [], signature: { id: 'swarm' }, startWave: 20 },
     modules: () => [swarmFields({ drones: 6, surge: { periodSec: 8, damageMult: 2 } })],
-    expected: ['dfbb0e7129a32dfd', 'd3a3f581aa9b9f5e'],
+    expected: ['9dbb9d7ee60e3198', '639200a9f0d077ba'],
   },
   {
     name: 'chainBolts',
@@ -3892,7 +3892,7 @@ const ENTRIES: readonly GoldenC4Entry[] = [
     name: 'barrageHive',
     config: { stats: BARRAGE_HIVE_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
     modules: () => [barrageParams(2, 2)],
-    expected: ['bf4990aecc74c84e', '335888c3efad9746'],
+    expected: ['b623b45ad969d2d4', '783240d3fc4fdcb3'],
   },
   {
     name: 'bloodRiver',
@@ -3917,7 +3917,7 @@ const ENTRIES: readonly GoldenC4Entry[] = [
     name: 'barrageRing',
     config: { stats: BARRAGE_RING_STATS, rules: [], signature: { id: 'swarm' }, startWave: 12 },
     modules: BARRAGE_RING_MODULES,
-    expected: ['9a1febdd9441e411', 'dfc5ec6daff596c9'],
+    expected: ['59a96bcf12ab343c', 'ea2de59e1ee93966'],
   },
   {
     name: 'barrageSplit',
@@ -5485,24 +5485,24 @@ describe('golden C4 runs', () => {
     // temporaries: 20 timed rows beside the 4 fixed ones, which never leave, and the rest refused.
     expect(coverage('temporaries')).toEqual({
       1: {
-        spawns: 142,
-        refused: 24,
+        spawns: 161,
+        refused: 107,
         maxRows: 24,
         maxLive: 20,
-        impacts: 389,
-        time: 4,
-        spent: 124,
+        impacts: 447,
+        time: 5,
+        spent: 138,
         ailmentTerm: 0,
         fixedKept: 1,
       },
       2: {
-        spawns: 135,
-        refused: 39,
+        spawns: 161,
+        refused: 81,
         maxRows: 24,
         maxLive: 20,
-        impacts: 379,
-        time: 6,
-        spent: 117,
+        impacts: 421,
+        time: 11,
+        spent: 130,
         ailmentTerm: 0,
         fixedKept: 1,
       },
@@ -5616,7 +5616,7 @@ describe('golden C4 runs', () => {
     });
   });
 
-  it('links drones, the turret and spirits in fence, hitting, shocking and killing, and holds the drones’ pairs between pairings in droneWeb (C5.8)', () => {
+  it('links drones, the turret and spirits in fence, hitting and shocking, and holds the drones’ pairs between pairings in droneWeb (C5.8)', () => {
     /**
      * Per seed, from each step's segment state against the rows the tick hook (stage 6) saw
      * given out: the judgements (the segment state's serial) and those of fewer than 2
@@ -5717,44 +5717,45 @@ describe('golden C4 runs', () => {
       }
       return bySeed;
     };
-    // fence: 2 to 5 rows every judgement, each its one link, many ending on the turret or a
-    // spirit; a few enemies on the links, one of them killed by its hit; rows leave between.
+    // fence: 2 to 6 rows every judgement, each its one link, many ending on the turret or a
+    // spirit; a few enemies on the links, none killed by its hit since the drones took the
+    // enemies nearest them (2026-12-13; segments.test.ts kills by a link); rows leave between.
     expect(coverage('fence')).toEqual({
       1: {
         judgements: 79,
         below2: 0,
-        ends: 305,
+        ends: 310,
         maxEnds: 5,
-        links: 94,
+        links: 127,
         maxLinks: 3,
         pairings: 79,
         reuses: 0,
         stretched: 0,
-        turretLinks: 60,
-        spiritLinks: 45,
-        spiritJudgements: 54,
-        hits: 4,
-        hooked: 4,
-        kills: 1,
-        left: 10,
+        turretLinks: 55,
+        spiritLinks: 68,
+        spiritJudgements: 62,
+        hits: 23,
+        hooked: 23,
+        kills: 0,
+        left: 11,
       },
       2: {
         judgements: 79,
         below2: 0,
-        ends: 307,
-        maxEnds: 5,
-        links: 99,
-        maxLinks: 3,
+        ends: 332,
+        maxEnds: 6,
+        links: 138,
+        maxLinks: 4,
         pairings: 79,
         reuses: 0,
         stretched: 0,
-        turretLinks: 72,
-        spiritLinks: 58,
-        spiritJudgements: 63,
-        hits: 3,
-        hooked: 3,
-        kills: 1,
-        left: 10,
+        turretLinks: 84,
+        spiritLinks: 80,
+        spiritJudgements: 65,
+        hits: 10,
+        hooked: 10,
+        kills: 0,
+        left: 11,
       },
     });
     // droneWeb: the 3 drones every judgement, never the turret; a pairing at the first
@@ -5766,17 +5767,17 @@ describe('golden C4 runs', () => {
         below2: 0,
         ends: 237,
         maxEnds: 3,
-        links: 67,
+        links: 124,
         maxLinks: 2,
         pairings: 40,
         reuses: 39,
-        stretched: 7,
+        stretched: 4,
         turretLinks: 0,
         spiritLinks: 0,
         spiritJudgements: 0,
-        hits: 19,
-        hooked: 19,
-        kills: 0,
+        hits: 68,
+        hooked: 68,
+        kills: 1,
         left: 0,
       },
       2: {
@@ -5784,16 +5785,16 @@ describe('golden C4 runs', () => {
         below2: 0,
         ends: 237,
         maxEnds: 3,
-        links: 45,
+        links: 120,
         maxLinks: 2,
         pairings: 40,
         reuses: 39,
-        stretched: 6,
+        stretched: 7,
         turretLinks: 0,
         spiritLinks: 0,
         spiritJudgements: 0,
-        hits: 18,
-        hooked: 18,
+        hits: 66,
+        hooked: 66,
         kills: 0,
         left: 0,
       },
@@ -5925,6 +5926,7 @@ describe('golden C4 runs', () => {
         tough: 0,
         other: 0,
         toughOverFarther: 0,
+        toughOverNearer: 0,
         stays: 0,
         keptStays: 0,
         returns: 0,
@@ -5960,6 +5962,21 @@ describe('golden C4 runs', () => {
                   o.y <= ARENA_HEIGHT,
               );
               if (fartherPlain) c.toughOverFarther++;
+              // An ordinary enemy nearer the row than its tough pick, in the arena: the tier over
+              // the drones' pick of the enemy nearest them (2026-12-13).
+              const [rx, ry] = [ds.x[s] as number, ds.y[s] as number];
+              const near = (o: { x: number; y: number }) => (o.x - rx) ** 2 + (o.y - ry) ** 2;
+              const nearerPlain = ctx.enemies.some(
+                (o) =>
+                  o.alive &&
+                  !o.tough &&
+                  near(o) < near(e) &&
+                  o.x >= 0 &&
+                  o.x <= ARENA_WIDTH &&
+                  o.y >= 0 &&
+                  o.y <= ARENA_HEIGHT,
+              );
+              if (nearerPlain) c.toughOverNearer++;
             } else c.other++;
           }
           if (kind === DRONE_KIND_DRONE) {
@@ -5989,37 +6006,40 @@ describe('golden C4 runs', () => {
       });
       bySeed[seed] = c;
     }
-    // Tough picks, some over a farther ordinary enemy; the spirits past the cap refused; stays,
-    // some on the target a sortie ended on, and returns home both; every turret arrival but
-    // those still in flight at the end splashes, up to 6 listed; the turrets' jumps.
+    // Tough picks, some over a farther ordinary enemy and some over one nearer the row; the
+    // spirits past the cap refused; stays, some on the target a sortie ended on, and returns home
+    // both; every turret arrival but those still in flight at the end splashes, up to 6 listed;
+    // the turrets' jumps.
     expect(bySeed).toEqual({
       1: {
-        tough: 72,
-        other: 513,
+        tough: 66,
+        other: 646,
         toughOverFarther: 50,
-        stays: 102,
-        keptStays: 16,
-        returns: 24,
-        fires: 40,
-        splashes: 76,
-        listed: 99,
-        mostListed: 6,
-        jumps: 58,
-        refused: 111,
-      },
-      2: {
-        tough: 70,
-        other: 476,
-        toughOverFarther: 7,
-        stays: 107,
-        keptStays: 33,
-        returns: 21,
+        toughOverNearer: 54,
+        stays: 134,
+        keptStays: 18,
+        returns: 54,
         fires: 40,
         splashes: 68,
-        listed: 94,
+        listed: 88,
         mostListed: 6,
-        jumps: 54,
-        refused: 107,
+        jumps: 52,
+        refused: 99,
+      },
+      2: {
+        tough: 67,
+        other: 620,
+        toughOverFarther: 5,
+        toughOverNearer: 27,
+        stays: 105,
+        keptStays: 23,
+        returns: 67,
+        fires: 40,
+        splashes: 64,
+        listed: 86,
+        mostListed: 6,
+        jumps: 55,
+        refused: 101,
       },
     });
   });
@@ -6053,18 +6073,18 @@ describe('golden C4 runs', () => {
       });
       bySeed[seed] = { ticksAt, centerHits, factors };
     }
-    // Every count from 0 to 8 (seed 1) or 7 (seed 2), the factor 1.04 a spirit up to its cap of
-    // 1.2 at 5 and held past it; center hits at every count from 1.
-    const FACTORS = { 0: 1, 1: 1.04, 2: 1.08, 3: 1.12, 4: 1.16, 5: 1.2, 6: 1.2, 7: 1.2 };
+    // Every count from 0 to 8, the factor 1.04 a spirit up to its cap of 1.2 at 5 and held past
+    // it; center hits at every count from 1.
+    const FACTORS = { 0: 1, 1: 1.04, 2: 1.08, 3: 1.12, 4: 1.16, 5: 1.2, 6: 1.2, 7: 1.2, 8: 1.2 };
     expect(bySeed).toEqual({
       1: {
-        ticksAt: { 0: 20, 1: 25, 2: 220, 3: 516, 4: 193, 5: 90, 6: 89, 7: 46, 8: 1 },
-        centerHits: { 1: 4, 2: 42, 3: 109, 4: 28, 5: 20, 6: 12, 7: 11, 8: 1 },
-        factors: { ...FACTORS, 8: 1.2 },
+        ticksAt: { 0: 20, 1: 24, 2: 203, 3: 448, 4: 254, 5: 77, 6: 94, 7: 65, 8: 15 },
+        centerHits: { 1: 4, 2: 39, 3: 94, 4: 48, 5: 11, 6: 20, 7: 12, 8: 2 },
+        factors: FACTORS,
       },
       2: {
-        ticksAt: { 0: 20, 1: 26, 2: 130, 3: 549, 4: 320, 5: 108, 6: 41, 7: 6 },
-        centerHits: { 1: 6, 2: 24, 3: 106, 4: 63, 5: 22, 6: 7, 7: 2 },
+        ticksAt: { 0: 20, 1: 20, 2: 94, 3: 472, 4: 373, 5: 92, 6: 79, 7: 43, 8: 7 },
+        centerHits: { 1: 4, 2: 16, 3: 96, 4: 72, 5: 17, 6: 14, 7: 12, 8: 1 },
         factors: FACTORS,
       },
     });
@@ -6120,33 +6140,34 @@ describe('golden C4 runs', () => {
       });
       bySeed[seed] = c;
     }
-    // A slash for every impact, the killing impacts' cut from their point too (FL-R1), every
-    // slash hit a crit; slashes in every quarter, none on the outward line exactly (no drone met
-    // its target within its body) and most off it by more than 0.05; the first three's angles.
+    // A slash for every impact, the killing impacts' cut from their point too (FL-R1; seed 1's
+    // 3, none at seed 2 since the swarm's 40%), every slash hit a crit; slashes in every quarter,
+    // none on the outward line exactly (no drone met its target within its body) and most off it
+    // by more than 0.05; the first three's angles.
     expect(bySeed).toEqual({
       1: {
-        impacts: 81,
-        killing: 9,
-        slashes: 81,
-        onKills: 9,
-        hits: 85,
-        crits: 85,
-        offOutward: 71,
+        impacts: 126,
+        killing: 3,
+        slashes: 126,
+        onKills: 3,
+        hits: 166,
+        crits: 166,
+        offOutward: 116,
         atOutward: 0,
-        quarters: [26, 17, 18, 20],
-        first: [-1.338164943, -1.42159069, -1.830768879],
+        quarters: [35, 25, 25, 41],
+        first: [-1.338164943, -1.42159069, 1.159746945],
       },
       2: {
-        impacts: 83,
-        killing: 8,
-        slashes: 83,
-        onKills: 8,
-        hits: 90,
-        crits: 90,
-        offOutward: 71,
+        impacts: 128,
+        killing: 0,
+        slashes: 128,
+        onKills: 0,
+        hits: 168,
+        crits: 168,
+        offOutward: 107,
         atOutward: 0,
-        quarters: [12, 11, 36, 24],
-        first: [-1.422365095, -1.492312199, 0.107866274],
+        quarters: [19, 31, 39, 39],
+        first: [-1.422365095, -1.492312199, -1.167964889],
       },
     });
   });
@@ -6208,30 +6229,61 @@ describe('golden C4 runs', () => {
       });
       bySeed[seed] = { impacts, follows, steps, seats: [...seats], sizes: [...sizes], fires };
     }
-    // Every drone impacts, the hammer (2) the least, and the hammer's and the third's on the
-    // queen's (1) live target among them; the hammer's whole steps, dashing and flying home,
-    // are 0.4 of the others' 10; the turret fires from 220; the sizes hold, 1 on the turret.
+    // Every drone impacts, the hammer (2) the least; at both seeds one of the third's on the
+    // queen's (1) live target, few as each drone goes at the enemy nearest it since 2026-12-13;
+    // the hammer's whole steps, dashing and flying home, are 0.4 of the others' 10; the turret
+    // fires from 220; the sizes hold, 1 on the turret.
     const SIZES = [JSON.stringify([1.2 * 1.5, 1.2, 1.2, 1])];
     expect(bySeed).toEqual({
       1: {
-        impacts: { 1: 16, 2: 8, 3: 18 },
-        follows: { 2: 2, 3: 4 },
+        impacts: {
+          1: 29,
+          2: 15,
+          3: 26,
+        },
+        follows: {
+          3: 1,
+        },
         steps: {
-          1: { 'dash 10': 546, 'home 10': 177 },
-          2: { 'dash 4': 839, 'home 4': 130 },
-          3: { 'dash 10': 422, 'home 10': 217 },
+          1: {
+            'dash 10': 287,
+            'home 10': 148,
+          },
+          2: {
+            'dash 4': 467,
+            'home 4': 324,
+          },
+          3: {
+            'dash 10': 313,
+            'home 10': 162,
+          },
         },
         seats: [220],
         sizes: SIZES,
         fires: 40,
       },
       2: {
-        impacts: { 1: 17, 2: 5, 3: 17 },
-        follows: { 2: 2, 3: 2 },
+        impacts: {
+          1: 26,
+          2: 18,
+          3: 27,
+        },
+        follows: {
+          3: 1,
+        },
         steps: {
-          1: { 'dash 10': 455, 'home 10': 230 },
-          2: { 'dash 4': 770, 'home 4': 233 },
-          3: { 'dash 10': 419, 'home 10': 263 },
+          1: {
+            'dash 10': 353,
+            'home 10': 200,
+          },
+          2: {
+            'dash 4': 500,
+            'home 4': 291,
+          },
+          3: {
+            'dash 10': 290,
+            'home 10': 145,
+          },
         },
         seats: [220],
         sizes: SIZES,
@@ -6312,28 +6364,42 @@ describe('golden C4 runs', () => {
     // every spirit's life is 180 ticks, and some are spent before.
     expect(bySeed).toEqual({
       1: {
-        picks: 401,
-        topAtEnd: 378,
-        notFarthest: 238,
-        tough: 47,
-        shared: 1868,
+        picks: 424,
+        topAtEnd: 408,
+        notFarthest: 305,
+        tough: 53,
+        shared: 1707,
         fires: 118,
-        firesAtTop: 110,
-        shotCounts: { 2: 118 },
-        lives: { 180: 120 },
-        expired: { spent: 67, time: 45 },
+        firesAtTop: 116,
+        shotCounts: {
+          2: 118,
+        },
+        lives: {
+          180: 120,
+        },
+        expired: {
+          spent: 62,
+          time: 50,
+        },
       },
       2: {
-        picks: 423,
-        topAtEnd: 408,
-        notFarthest: 231,
-        tough: 65,
-        shared: 1626,
+        picks: 426,
+        topAtEnd: 422,
+        notFarthest: 248,
+        tough: 63,
+        shared: 1690,
         fires: 120,
-        firesAtTop: 114,
-        shotCounts: { 2: 120 },
-        lives: { 180: 120 },
-        expired: { spent: 59, time: 47 },
+        firesAtTop: 116,
+        shotCounts: {
+          2: 120,
+        },
+        lives: {
+          180: 120,
+        },
+        expired: {
+          time: 53,
+          spent: 54,
+        },
       },
     });
   });
@@ -6387,23 +6453,23 @@ describe('golden C4 runs', () => {
     // drones' impacts at their splash of 40.
     expect(bySeed).toEqual({
       1: {
-        impacts: 54,
-        explosions: 17,
-        listed: 20,
+        impacts: 87,
+        explosions: 28,
+        listed: 41,
         mostListed: 3,
         notLast: 0,
         lastPlain: 0,
-        grant: 35,
+        grant: 55,
         radii: [40, 80],
       },
       2: {
-        impacts: 50,
-        explosions: 15,
-        listed: 15,
-        mostListed: 1,
+        impacts: 81,
+        explosions: 26,
+        listed: 33,
+        mostListed: 2,
         notLast: 0,
         lastPlain: 0,
-        grant: 35,
+        grant: 59,
         radii: [40, 80],
       },
     });
@@ -6479,27 +6545,27 @@ describe('golden C4 runs', () => {
         chargeStarts: 13,
         forced: 17,
         chargingPicks: 17,
-        ringPicks: 19,
+        ringPicks: 20,
         pastRing: 0,
-        guardImpacts: 32,
-        onCharging: 6,
-        otherPicks: 15,
-        otherPastRing: 15,
-        orbitTicks: 773,
-        docks: 9,
+        guardImpacts: 38,
+        onCharging: 4,
+        otherPicks: 43,
+        otherPastRing: 28,
+        orbitTicks: 726,
+        docks: 14,
       },
       2: {
         chargeStarts: 12,
         forced: 12,
         chargingPicks: 12,
-        ringPicks: 24,
+        ringPicks: 23,
         pastRing: 0,
-        guardImpacts: 43,
-        onCharging: 6,
-        otherPicks: 16,
-        otherPastRing: 14,
-        orbitTicks: 803,
-        docks: 14,
+        guardImpacts: 38,
+        onCharging: 4,
+        otherPicks: 47,
+        otherPastRing: 27,
+        orbitTicks: 1093,
+        docks: 17,
       },
     });
   });
@@ -7416,36 +7482,36 @@ describe('golden C4 runs', () => {
       for (const taken of bounces.values()) c.bounced[taken] = (c.bounced[taken] as number) + 1;
       bySeed[seed] = c;
     }
-    // (54 + 40) · 4 = 326 shots + 50 lost and (53 + 40) · 4 = 328 + 44; 180 + 139 + 7 = 326 and
-    // 177 + 129 + 22 = 328. An impact's shots pass through its target (lead ruling W15), so the
-    // few that end on their first step hit an enemy within a step of their origin, and the one
-    // small hit on a tick's impact target (seed 1, tick 1151) comes from a shot already in
-    // flight; the reserve never binds.
+    // (85 + 40) · 4 = 409 shots + 91 lost and (86 + 40) · 4 = 404 + 100; 242 + 124 + 43 = 409
+    // and 232 + 118 + 54 = 404. An impact's shots pass through its target (lead ruling W15), so
+    // the ones that end on their first step hit an enemy within a step of their origin, and the
+    // small hits on a tick's impact target (7 and 4) come from shots that do not remember it, in
+    // flight already or another impact's or seat's; the reserve never binds.
     expect(bySeed).toEqual({
       1: {
-        impacts: 54,
+        impacts: 85,
         turretFirings: 40,
-        spawned: 326,
-        fromImpact: 180,
-        fromSeat: 139,
-        ended: 7,
-        onTarget: 1,
-        hits: 259,
-        bounced: [231, 32, 56],
+        spawned: 409,
+        fromImpact: 242,
+        fromSeat: 124,
+        ended: 43,
+        onTarget: 7,
+        hits: 381,
+        bounced: [320, 20, 26],
         capped: 0,
         projectilesCapped: 0,
         unmatched: 0,
       },
       2: {
-        impacts: 53,
+        impacts: 86,
         turretFirings: 40,
-        spawned: 328,
-        fromImpact: 177,
-        fromSeat: 129,
-        ended: 22,
-        onTarget: 0,
-        hits: 250,
-        bounced: [212, 36, 58],
+        spawned: 404,
+        fromImpact: 232,
+        fromSeat: 118,
+        ended: 54,
+        onTarget: 4,
+        hits: 357,
+        bounced: [303, 14, 33],
         capped: 0,
         projectilesCapped: 0,
         unmatched: 0,
@@ -7896,32 +7962,32 @@ describe('golden C4 runs', () => {
       c.lostRingShots = 12 * c.rings - c.ringShots;
       bySeed[seed] = c;
     }
-    // 53 + 40 = 93 and 54 + 40 = 94 counted attacks: 15 rings each, 8 from impact points and 7
-    // from the seat; 4 and 6 of their 180 shots ended on their first step.
+    // 86 + 40 = 126 and 88 + 40 = 128 counted attacks: 21 rings each, 14 and 16 from impact
+    // points and 7 and 5 from the seat; 10 and 4 of their 252 shots ended on their first step.
     expect(bySeed).toEqual({
       1: {
-        impacts: 53,
+        impacts: 86,
         turretFirings: 40,
-        counted: 93,
+        counted: 126,
         miscounted: 0,
-        rings: 15,
-        afterImpact: 8,
+        rings: 21,
+        afterImpact: 14,
         afterFiring: 7,
-        ringShots: 176,
-        lostRingShots: 4,
+        ringShots: 242,
+        lostRingShots: 10,
         unmatched: 0,
         capped: 0,
       },
       2: {
-        impacts: 54,
+        impacts: 88,
         turretFirings: 40,
-        counted: 94,
+        counted: 128,
         miscounted: 0,
-        rings: 15,
-        afterImpact: 8,
-        afterFiring: 7,
-        ringShots: 174,
-        lostRingShots: 6,
+        rings: 21,
+        afterImpact: 16,
+        afterFiring: 5,
+        ringShots: 248,
+        lostRingShots: 4,
         unmatched: 0,
         capped: 0,
       },
