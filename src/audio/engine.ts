@@ -16,6 +16,7 @@ import type {
 } from './context';
 import { CUE_IDS, CUES } from './cues';
 import type { CueDef, CueId, SynthLayer } from './cues';
+import type { MusicPlayer } from './music';
 
 /** Voices of all normal-priority cues that may sound at once. */
 export const MAX_VOICES = 12;
@@ -46,6 +47,8 @@ export interface AudioEngineOptions {
   readonly random?: () => number;
   /** The registry; tests pass their own. */
   readonly cues?: Readonly<Record<CueId, CueDef>>;
+  /** The background music, attached to the context on unlock and muted with the cues. */
+  readonly music?: MusicPlayer;
 }
 
 export interface AudioStats {
@@ -72,6 +75,8 @@ async function defaultFetch(url: string): Promise<ArrayBuffer> {
 
 export class AudioEngine {
   readonly stats: AudioStats = { played: zeroCounts(), dropped: 0, skipped: 0 };
+  /** The music player, or null for a page without music. */
+  readonly music: MusicPlayer | null;
   private readonly createContext: AudioContextFactory;
   private readonly cues: Readonly<Record<CueId, CueDef>>;
   private readonly files: Partial<Record<CueId, string>>;
@@ -95,6 +100,8 @@ export class AudioEngine {
     this.mutedValue = options.muted ?? false;
     this.random = options.random ?? Math.random;
     this.fetchFile = options.fetchFile ?? defaultFetch;
+    this.music = options.music ?? null;
+    if (this.music !== null) this.music.muted = this.mutedValue;
     const files: Partial<Record<CueId, string>> = {};
     for (const id of CUE_IDS) {
       const file = options.files?.[id] ?? this.cues[id].file;
@@ -109,6 +116,7 @@ export class AudioEngine {
 
   set muted(on: boolean) {
     this.mutedValue = on;
+    if (this.music !== null) this.music.muted = on;
     this.applyVolume();
   }
 
@@ -143,6 +151,7 @@ export class AudioEngine {
       this.applyVolume();
       this.noise = this.makeNoise(ctx);
       this.loadFiles(ctx);
+      this.music?.attach(ctx, ctx.destination);
     }
     if (this.ctx !== null && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => undefined);

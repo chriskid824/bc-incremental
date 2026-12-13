@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { CUE_IDS, CUES } from './cues';
 import type { CueDef, CueId } from './cues';
 import { AudioEngine, DEFAULT_VOLUME, MAX_VOICES } from './engine';
+import { MUSIC_PIECE_IDS, MusicPlayer } from './music';
+import type { MusicPieces } from './music';
 import { FakeAudioContext } from './testing';
 
 function unlocked(options: { muted?: boolean; cues?: Record<CueId, CueDef> } = {}): {
@@ -155,5 +157,23 @@ describe('AudioEngine', () => {
     expect(ctx.started).toHaveLength(CUES.hit.layers.length);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+
+  it('attaches the music to its context on unlock and mutes it with the cues', () => {
+    const pieces = Object.fromEntries(
+      MUSIC_PIECE_IDS.map((id) => [id, { turnSeconds: 0, loops: [] }]),
+    ) as unknown as MusicPieces;
+    const music = new MusicPlayer({ pieces, fetchFile: () => Promise.reject(new Error('none')) });
+    const ctx = new FakeAudioContext();
+    const engine = new AudioEngine({ createContext: () => ctx, muted: true, music });
+    expect(engine.music).toBe(music);
+    expect(music.muted).toBe(true);
+    engine.unlock();
+    // The cues' master first, then the music's own bus, silent while muted.
+    expect(ctx.gains).toHaveLength(2);
+    expect(ctx.gains[1]?.gain.calls).toEqual(['set 0 @0']);
+    engine.muted = false;
+    expect(music.muted).toBe(false);
+    expect(ctx.gains[1]?.gain.calls.slice(-1)).toEqual(['lin 0.5 @0.05']);
   });
 });

@@ -165,3 +165,30 @@ export class MuteControl {
     this.button.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 }
+
+/** The music switch, beside the sound toggle (game.ts appends it there). */
+export class MusicControl {
+  readonly button: HTMLButtonElement;
+  private onValue = true;
+
+  constructor(doc: Document, onToggle: () => void) {
+    this.button = el(
+      doc,
+      'button',
+      'bc-button bc-button-small bc-game-music-button',
+      t('v3.music.on'),
+    );
+    this.button.type = 'button';
+    this.button.addEventListener('click', () => onToggle());
+  }
+
+  get on(): boolean {
+    return this.onValue;
+  }
+
+  set on(value: boolean) {
+    this.onValue = value;
+    this.button.textContent = t((value ? 'v3.music.on' : 'v3.music.off') satisfies MessageKey);
+    this.button.setAttribute('aria-pressed', value ? 'false' : 'true');
+  }
+}
