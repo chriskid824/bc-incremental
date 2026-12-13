@@ -10,5 +10,6 @@ export type { CueDef, CueId, SynthLayer } from './cues';
 export { AudioEngine, DEFAULT_VOLUME, MAX_VOICES } from './engine';
 export type { AudioEngineOptions, AudioStats, PlayOptions } from './engine';
 export { readMuted, writeMuted, MUTED_KEY } from './prefs';
+export { progressCue } from './progressCue';
 export { SimAudio, explosionOptions, EXPLOSION_RADIUS_REF } from './simAudio';
 export type { CuePlayer, KillTierOf } from './simAudio';

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ZERO } from '../core/num';
+import { TAG } from '../data/tags';
 import type { SimEvent } from '../sim/types';
 import type { CueId } from './cues';
 import type { PlayOptions } from './engine';
@@ -17,13 +18,13 @@ class Recorder implements CuePlayer {
   }
 }
 
-const hit = (crit: boolean, chainIndex = 0): SimEvent => ({
+const hit = (crit: boolean, chainIndex = 0, tags = 0): SimEvent => ({
   type: 'hit',
   targetId: 1,
   x: 0,
   y: 0,
   amount: ZERO,
-  tags: 0,
+  tags,
   source: 0,
   crit,
   chainIndex,
@@ -63,12 +64,62 @@ describe('SimAudio', () => {
     );
   });
 
-  it('plays a crit instead of the plain hit, and nothing for chain jumps alone', () => {
+  it('plays a crit instead of the plain hit, and a zap for chain jumps', () => {
     const recorder = new Recorder();
     const audio = new SimAudio(recorder);
     audio.handleEvents([hit(false), hit(true)]);
     audio.handleEvents([hit(false, 2)]);
-    expect(recorder.cues()).toEqual(['crit']);
+    expect(recorder.cues()).toEqual(['crit', 'zap']);
+  });
+
+  it('gives cold and lightning hits their own sound, the zap rising with the jump', () => {
+    const recorder = new Recorder();
+    const audio = new SimAudio(recorder);
+    audio.handleEvents([hit(false, 0, TAG.hit | TAG.cold)]);
+    audio.handleEvents([hit(false, 0, TAG.hit | TAG.cold), hit(false)]);
+    audio.handleEvents([hit(false, 0, TAG.hit | TAG.lightning)]);
+    audio.handleEvents([hit(false, 1), hit(false, 4)]);
+    audio.handleEvents([hit(false, 40)]);
+    expect(recorder.cues()).toEqual(['hitCold', 'hitCold', 'zap', 'zap', 'zap']);
+    const zaps = recorder.plays.filter((p) => p.cue === 'zap').map((p) => p.options?.pitch);
+    expect(zaps[0]).toBe(1);
+    expect(zaps[1]).toBeCloseTo(1.12);
+    // Capped: the 15th jump's zap is not ten times higher than the first's.
+    expect(zaps[2]).toBeCloseTo(1.3);
+  });
+
+  it('plays the new characters, the bosses and the clear', () => {
+    const recorder = new Recorder();
+    const audio = new SimAudio(recorder, (enemy) =>
+      enemy === 'singularity' || enemy === 'boss' ? 2 : 0,
+    );
+    audio.handleEvents([{ type: 'discharge', coil: 0, targetId: 1 }]);
+    audio.handleEvents([
+      { type: 'turretFire', droneId: 1, x: 0, y: 0, targetId: 1, count: 2 },
+      { type: 'droneSurge', x: 0, y: 0, targetId: 1, count: 8 },
+    ]);
+    audio.handleEvents([{ type: 'enemySpawned', enemyId: 1, enemy: 'triangle' }]);
+    audio.handleEvents([{ type: 'enemySpawned', enemyId: 2, enemy: 'singularity' }]);
+    audio.handleEvents([{ type: 'singularityPhase', enemyId: 2, phase: 2, x: 0, y: 0 }]);
+    audio.handleEvents([{ type: 'summoned', enemyId: 2, count: 4 }]);
+    audio.handleEvents([{ type: 'reflectStarted', enemyId: 3 }]);
+    audio.handleEvents([{ type: 'reflectEnded', enemyId: 3 }]);
+    audio.handleEvents([kill('boss')]);
+    audio.handleEvents([kill('singularity')]);
+    expect(recorder.cues()).toEqual([
+      'discharge',
+      'turret',
+      'swarm',
+      'bossAppear',
+      'bossPhase',
+      'summon',
+      'reflect',
+      'killBig',
+      'kill',
+      'bossDefeated',
+      'killBig',
+      'kill',
+    ]);
   });
 
   it('maps the rest of the events to their cues', () => {
