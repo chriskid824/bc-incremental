@@ -53,6 +53,23 @@ describe('renderWeb (gd §3, §8 items 2, 9)', () => {
     );
   });
 
+  it('rings the filters’ finds and fades every other node (gd §8 items 3, 4)', () => {
+    const model = webModel(web, layout, start, account);
+    const plain = renderWeb(web, model, { level: 1, scale: 0.4, lookup: zh });
+    expect(plain).not.toContain('v3p-found');
+    expect(plain).not.toContain('opacity="0.16"');
+    const markup = renderWeb(web, model, {
+      level: 1,
+      scale: 0.4,
+      lookup: zh,
+      highlight: new Set([first]),
+    });
+    expect(count(markup, /class="v3p-found"/g)).toBe(1);
+    expect(markup).toContain(`data-id="${first}" data-state="buyable" data-kind=`);
+    // Every node but the find and the signature is faded.
+    expect(count(markup, /<g class="v3p-node"[^>]*opacity="0.16"/g)).toBe(model.nodes.length - 2);
+  });
+
   it('draws hidden outers as 「？」 and collapsed ones with their name', () => {
     const model = webModel(web, layout, start, account);
     const markup = renderWeb(web, model, { level: 0, scale: 0.2, lookup: zh });

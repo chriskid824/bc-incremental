@@ -190,6 +190,7 @@ describe('M1 projection', () => {
         onion: tally,
         brood: tally,
         prism: tally,
+        singularity: tally,
       },
       bulletTakenBy: Object.fromEntries(
         ENEMY_IDS.map((id) => [id, tally]),

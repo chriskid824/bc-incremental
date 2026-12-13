@@ -411,13 +411,15 @@ export interface SimState {
  * 金山's gold ring (goldRingRadius), the combo's full stacks (BuildFlags.comboFull, Infinity
  * never), and each orbit emitter's ring, whose orb o of count sits at the angle
  * 2π × (revPerSec × tick / TICK_RATE + o / count) (src/sim/emitters/orbit.ts). 0, 0, 0 and []
- * when the build has none of them.
+ * when the build has none of them; and 避雷針's rods.
  */
 export interface PlayerRingsView {
   readonly auraRadius: number;
   readonly goldRingRadius: number;
   readonly comboFull: number;
   readonly orbits: readonly OrbitView[];
+  /** 避雷針's corner rods (LIGHTNING_RODS), none without it. */
+  readonly rods: readonly { readonly x: number; readonly y: number }[];
 }
 
 /** One orbit emitter's ring (PlayerRingsView.orbits). */
@@ -781,6 +783,17 @@ export type SimEvent =
       readonly y: number;
     }
   /**
+   * 奇點 `enemyId` broke a shell and began `phase` (2: summons, 3: rage and reflection) at (x, y)
+   * (src/sim/systems/singularity.ts). Never in an M1 run.
+   */
+  | {
+      readonly type: 'singularityPhase';
+      readonly enemyId: number;
+      readonly phase: number;
+      readonly x: number;
+      readonly y: number;
+    }
+  /**
    * 稜鏡 `enemyId` began a reflect window (REFLECTING, src/sim/systems/enemyAi.ts), or ended one.
    * Never in an M1 run.
    */
@@ -912,6 +925,11 @@ export interface RunResult {
   readonly interestShards: Num;
   readonly cores: number;
   readonly kills: number;
+  /**
+   * 奇點 was killed (gd:727 「擊敗奇點＝破關」); absent otherwise, so a run without it reads as
+   * every run did before it.
+   */
+  readonly beatSingularity?: true;
   /** Damage dealt, split by kind of instance. `hit` counts non-crit primary hits only. */
   readonly damage: DamageBreakdown;
   /**

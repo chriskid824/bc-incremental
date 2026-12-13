@@ -33,7 +33,7 @@ import {
 import type { PlacedEnemy } from '../testing';
 import { ARENA_HEIGHT, ARENA_WIDTH, NO_INPUT, TICK_RATE } from '../types';
 import type { SimEvent } from '../types';
-import { FAN_FORM_SINGLE, fireFanRepeat, fireRound, runFan } from './fan';
+import { FAN_FORM_SINGLE, fanTarget, fireFanRepeat, fireRound, runFan } from './fan';
 import { shotsInFlight } from './types';
 import type { EmitterRuntime, Payload } from './types';
 
@@ -191,7 +191,7 @@ describe('iceFan', () => {
       chains: true,
       rollsAilments: true,
       canCrit: true,
-      baseRate: 3.75,
+      baseRate: 3.4,
       spreadDeg: 30,
       pierce: 1,
       lifeTicks: 120,
@@ -223,14 +223,20 @@ describe('iceFan', () => {
     expect(keyedStat(build, rowKey(CONE_TAGS, outer), FROST)).toBe(0);
   });
 
-  it('rounds 3.75 times a second at the base attack speed, every 16 ticks, and 11.25 at 12 (D4)', () => {
+  it('rounds 3.4 times a second at the base attack speed, and 10.2 at 12 (D4; B5)', () => {
     const ctx = fans([ahead(300)]);
     const em = fanOf(ctx);
-    expect(em.interval).toBe(16);
+    expect(em.interval).toBeCloseTo(TICK_RATE / 3.4, 9);
     for (let tick = 0; tick < 240; tick++) runFan(ctx, em);
-    expect(em.attacks).toBe(15);
-    expect(fanOf(fans([], { values: { attackSpeed: 12 } })).interval).toBe(TICK_RATE / 11.25);
-    expect(fanOf(fans([], { values: { attackSpeed: 6 } })).interval).toBe(TICK_RATE / 5.625);
+    expect(em.attacks).toBe(13);
+    expect(fanOf(fans([], { values: { attackSpeed: 12 } })).interval).toBeCloseTo(
+      TICK_RATE / 10.2,
+      9,
+    );
+    expect(fanOf(fans([], { values: { attackSpeed: 6 } })).interval).toBeCloseTo(
+      TICK_RATE / 5.1,
+      9,
+    );
   });
 
   it('fires nothing and banks nothing while no enemy is alive', () => {
@@ -1088,5 +1094,28 @@ describe('fan runs', () => {
     expect(eventsOf([first], 'hit').length).toBeGreaterThan(40);
     expect(eventsOf([first], 'enemyKilled').length).toBeGreaterThan(10);
     expect(runOnce()).toEqual(first);
+  });
+});
+
+describe('fanTarget (B5): a round skips an enemy that a cone in flight will kill', () => {
+  it('sends the next round at the next enemy while the first round flies, and back once it lands', () => {
+    // Both die to one cone (hp 1); the second stands further, straight up.
+    const ctx = fans([ahead(400, { hp: 1 }), polar(600, Math.PI / 2, { hp: 1 })]);
+    expect(fanTarget(ctx)).toBe(enemy(ctx, 1));
+    fire(ctx);
+    expect(enemy(ctx, 1).fanCoverUntil).toBe(ctx.now + Math.ceil(400 / STEP) + 1);
+    expect(fanTarget(ctx)).toBe(enemy(ctx, 2));
+    fire(ctx);
+    const middle = slotsOf(ctx, 2).map((s) => angleOf(ctx, s))[2] as number;
+    expect(middle).toBeCloseTo(Math.PI / 2, 6);
+  });
+
+  it('keeps aiming at an enemy one cone will not kill, and at the only one left', () => {
+    const tough = fans([ahead(400), polar(600, Math.PI / 2)]);
+    fire(tough);
+    expect(fanTarget(tough)).toBe(enemy(tough, 1));
+    const lone = fans([ahead(400, { hp: 1 })]);
+    fire(lone);
+    expect(fanTarget(lone)).toBe(enemy(lone, 1));
   });
 });

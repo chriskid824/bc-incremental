@@ -77,6 +77,12 @@ hub.economy.treasure-sense -585 650
 hub.might.might 0 -960
 hub.rules.gigantism 650 585
 hub.rules.glass-cannon 182 -856
+ice.asc.endless-winter.final -80 1300
+ice.asc.endless-winter.n1 -80 1100
+ice.asc.endless-winter.n2 -80 1200
+ice.asc.frost-queen.final 80 1300
+ice.asc.frost-queen.n1 80 1100
+ice.asc.frost-queen.n2 80 1200
 ice.center.frost.brittle 80 -620
 ice.center.frost.glacier 0 -320
 ice.center.frost.mastery 0 -720
@@ -327,6 +333,8 @@ board fusion.ice.poison label 588 -1139
 board fusion.ice.summon label -1280 60
 board fusion.ice.thorns label -1079 692
 board hub label 0 -960
+board ice.asc.endless-winter label -80 1200
+board ice.asc.frost-queen label 80 1200
 board ice.center label 0 0
 board outer.aura label -975 1689 collapsed -975 1689 200
 board outer.barrage label -1689 -975 collapsed -1689 -975 200
@@ -339,5 +347,5 @@ board outer.lightning label 1950 0 collapsed 1950 0 200
 board outer.poison label 975 -1689 collapsed 975 -1689 200
 board outer.summon label -1950 0 collapsed -1950 0 200
 board outer.thorns label -1689 975 collapsed -1689 975 200
-edges 361
+edges 367
 bounds -2380 -2380 2380 2091

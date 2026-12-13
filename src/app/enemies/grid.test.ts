@@ -43,7 +43,7 @@ describe('the ?enemies grid (§2.9, the lead’s ruling P7)', () => {
   it('stands every v3 type in roster order and an elite of each affix, all standing still', () => {
     const data = gridData();
     const spots = gridSpots(data);
-    const later = ['brood', 'prism'];
+    const later = ['brood', 'prism', 'singularity'];
     const types = ENEMY_IDS.filter((id) => Object.hasOwn(V3_ENEMIES, id) && !later.includes(id));
     expect(types).toEqual([
       'shielder',
@@ -67,6 +67,7 @@ describe('the ?enemies grid (§2.9, the lead’s ruling P7)', () => {
       'swift + armoured + ward',
       'brood',
       'prism',
+      'singularity',
     ]);
     expect(spots.every((spot) => spot.def.speed === 0)).toBe(true);
     // Every spot its own place.

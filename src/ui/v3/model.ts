@@ -43,6 +43,7 @@ import type {
   BuyReason,
   CharacterProgress,
   GateProgress,
+  LegacyBonus,
   OuterView,
   Price,
   RefundPreview,
@@ -384,6 +385,81 @@ export function ascendancyLine(
   }
   const name = contentText(lookup, `web.asc.${chosen.id.replace('.asc.', '.')}.name`);
   return say(lookup, 'panel.asc.chosen', { name });
+}
+
+/**
+ * 傳承's line over the web (gd §7): 「傳承：傷害 +16%・碎片 +10%・可從第 10 波開始」, the parts
+ * held only; null on an account without any.
+ */
+export function legacyLine(legacy: LegacyBonus, lookup: TextLookup): string | null {
+  const parts: string[] = [];
+  if (legacy.damageMore > 0) {
+    parts.push(say(lookup, 'panel.legacy.damage', { pct: Math.round(legacy.damageMore * 100) }));
+  }
+  if (legacy.shardMore > 0) {
+    parts.push(say(lookup, 'panel.legacy.shards', { pct: Math.round(legacy.shardMore * 100) }));
+  }
+  if (legacy.startWaveFloor > 1) {
+    parts.push(say(lookup, 'panel.legacy.start', { wave: legacy.startWaveFloor }));
+  }
+  return parts.length === 0 ? null : say(lookup, 'panel.legacy', { parts: parts.join('・') });
+}
+
+// Search and the outer filter (gd §8 items 3 and 4).
+
+/**
+ * 搜尋 (gd §8 item 3): the nodes whose name, kind or text holds every word of `query` (case and
+ * width of Latin letters ignored), the signature left out; null for a blank query, which
+ * highlights nothing. 「毒」 finds every node that names poison.
+ */
+export function searchMatches(
+  web: AssembledWeb,
+  query: string,
+  lookup: TextLookup,
+): ReadonlySet<string> | null {
+  const words = query
+    .normalize('NFKC')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w !== '');
+  if (words.length === 0) return null;
+  const found = new Set<string>();
+  for (const node of web.nodes) {
+    if (node.kind === 'signature') continue;
+    const text = describeNode(web, node.id, 1, lookup);
+    const hay = [text.name, text.kind, ...text.lines].join(' ').normalize('NFKC').toLowerCase();
+    if (words.every((word) => hay.includes(word))) found.add(node.id);
+  }
+  return found;
+}
+
+/**
+ * 外盤篩選 (gd §8 item 4): an outer's own board, its fusion's and the center and hub nodes that
+ * lead to it (the center and the hub stay lit so the path reads), as one set.
+ */
+export function outerMatches(web: AssembledWeb, outer: OuterId): ReadonlySet<string> {
+  const found = new Set<string>();
+  for (const node of web.nodes) {
+    if (node.kind === 'signature') continue;
+    const board = node.board;
+    if (
+      board === `outer.${outer}` ||
+      (board.startsWith('fusion.') && board.endsWith(`.${outer}`))
+    ) {
+      found.add(node.id);
+    }
+  }
+  return found;
+}
+
+/** The two filters together: both when both are on, else whichever is; null for neither. */
+export function highlightOf(
+  search: ReadonlySet<string> | null,
+  outer: ReadonlySet<string> | null,
+): ReadonlySet<string> | null {
+  if (search === null) return outer;
+  if (outer === null) return search;
+  return new Set([...search].filter((id) => outer.has(id)));
 }
 
 // Prices and the click plan (§8 item 5).

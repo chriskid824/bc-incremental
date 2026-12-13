@@ -21,10 +21,12 @@ import {
   freshProfile,
   LEGACY_WAVES,
   legacyMilestones,
+  legacyOf,
   recordRun,
   recordSeenEnemies,
   selectCharacter,
   serializeProfile,
+  setLoadout,
   setProgress,
   setSpeed,
   setStartWave,
@@ -457,6 +459,26 @@ describe('derived values (T7; F7)', () => {
       p = withProgress(p, c, { bestWave, cycleBest: 0 });
     }
     expect(legacyMilestones(p).waves).toEqual({ fire: 0, ice: 30, lightning: 60, summon: 100 });
+  });
+
+  it('saves a loadout to a slot, copied, and empties it with null (setLoadout)', () => {
+    const ranks = { 'fire.center.a': 2 };
+    const p = setLoadout(FRESH, 'ice', 1, ranks);
+    expect(p.characters.ice.loadouts).toEqual([null, ranks, null]);
+    expect(p.characters.ice.loadouts[1]).not.toBe(ranks);
+    expect(p.characters.fire.loadouts).toEqual([null, null, null]);
+    expect(setLoadout(p, 'ice', 1, null).characters.ice.loadouts).toEqual([null, null, null]);
+    expect(() => setLoadout(FRESH, 'ice', 3, ranks)).toThrow(RangeError);
+  });
+
+  it('turns the milestones into every run’s bonus (legacyOf)', () => {
+    expect(legacyOf(FRESH)).toEqual({ shardMore: 0, damageMore: 0, startWaveFloor: 1 });
+    let p = withProgress(FRESH, 'fire', { prestiges: 1, bestWave: 60 });
+    p = withProgress(p, 'ice', { bestWave: 30 });
+    const bonus = legacyOf(p);
+    expect(bonus.shardMore).toBe(0.1);
+    expect(bonus.startWaveFloor).toBe(10);
+    expect(bonus.damageMore).toBeCloseTo(1.1 * 1.05 - 1, 12);
   });
 
   it('counts a first prestige from 1, on any character', () => {

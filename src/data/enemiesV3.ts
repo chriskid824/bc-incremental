@@ -180,4 +180,30 @@ export const V3_ENEMIES = {
       maxLifePctPerSec: 0.1,
     },
   },
+  /**
+   * 奇點, the final boss at wave 100 (gd:725 「三階段：旋轉護盾片 → 每 5 秒召喚一組隨機敵人 → 狂暴
+   * 並反射擊中傷害」, src/sim/systems/singularity.ts): 1.5 × the onion's hp over its three phases,
+   * the shards' armour halving the first, and drops for an ending. Its summons are the plain types
+   * (a summon must have no behaviour, src/data/validate.ts); its rage reflects half 稜鏡's budget,
+   * since it lasts the whole last phase. All 初始值.
+   */
+  singularity: {
+    id: 'singularity',
+    shape: 'singularity',
+    hpMult: 42,
+    speed: 40,
+    radius: 84,
+    contactDamage: 100,
+    dropMult: 30,
+    cores: 5,
+    color: NEUTRAL,
+    tough: true,
+    boss: true,
+    behaviour: {
+      kind: 'singularity',
+      layers: 3,
+      summon: { periodSec: 5, count: 6, pool: ['triangle', 'square', 'pentagon'] },
+      rage: { speedMult: 1.5, lifePctPerHit: 0.01, maxLifePctPerSec: 0.05 },
+    },
+  },
 } satisfies Readonly<Partial<Record<EnemyId, EnemyDef>>>;

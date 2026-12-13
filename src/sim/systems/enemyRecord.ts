@@ -29,6 +29,8 @@ export const AI_SHOOT = 2;
 export const AI_SUMMON = 3;
 export const AI_TREASURE = 4;
 export const AI_REFLECT = 5;
+/** 奇點 (src/sim/systems/singularity.ts). */
+export const AI_SINGULARITY = 6;
 
 /**
  * Bits of EnemyV3.defence (docs/v3 C7 design §2.4): the defences defend
@@ -201,6 +203,8 @@ function aiOf(def: EnemyDef): number {
       return AI_TREASURE;
     case 'reflect':
       return AI_REFLECT;
+    case 'singularity':
+      return AI_SINGULARITY;
     default:
       return AI_NONE;
   }
@@ -269,6 +273,8 @@ export function createEnemyV3(
     extra: (origin?.extra ?? false) || def.behaviour?.kind === 'treasure',
     defence:
       (shield === null ? 0 : SHIELDED) |
+      // 奇點's shield shards: its first phase is armoured (src/sim/systems/singularity.ts).
+      (def.behaviour?.kind === 'singularity' ? ARMOURED : 0) |
       ((affixes & AFFIX_ARMOURED) !== 0 ? ARMOURED : 0) |
       (warded ? WARDED : 0),
     blockPct: shield === null ? 0 : shield.blockBelowPct,
@@ -287,7 +293,10 @@ export function createEnemyV3(
     nextAct: Infinity,
     affixes,
     wardLeft: warded ? mul(maxHp, WARD_BREAK_PCT) : ZERO,
-    layersLeft: def.behaviour?.kind === 'layers' ? def.behaviour.layers : 0,
+    layersLeft:
+      def.behaviour?.kind === 'layers' || def.behaviour?.kind === 'singularity'
+        ? def.behaviour.layers
+        : 0,
     poolStart: -Infinity,
     poolSum: ZERO,
     reflectSecStart: 0,

@@ -16,6 +16,8 @@ import { ENEMY_IDS } from '../data/types';
 import type { EnemyId } from '../data/types';
 import { parseNodeId } from '../data/web/ids';
 import type { FusionKey } from '../data/web/types';
+import { legacyBonus } from '../meta/web/legacy';
+import type { LegacyBonus } from '../meta/web/legacy';
 import type { AccountProgress, CharacterProgress } from '../meta/web/types';
 import type { AccountSave, CodexEntry, PendingV1, SaveProfile, Speed } from './profile';
 
@@ -173,6 +175,29 @@ export function setStartWave(p: SaveProfile, c: CharacterId, wave: number | null
   return { ...p, characters: { ...p.characters, [c]: { ...slot, startWave: wave } } };
 }
 
+/**
+ * c's loadout slot `slot` (0, 1 or 2) set to `ranks` (配置, gd:808), copied; null empties it.
+ * Throws for another slot.
+ */
+export function setLoadout(
+  p: SaveProfile,
+  c: CharacterId,
+  slot: number,
+  ranks: Readonly<Record<string, number>> | null,
+): SaveProfile {
+  if (slot !== 0 && slot !== 1 && slot !== 2) {
+    throw new RangeError(`setLoadout: slot ${slot} is not 0, 1 or 2`);
+  }
+  const current = p.characters[c];
+  const loadouts = [...current.loadouts] as [
+    (typeof current.loadouts)[0],
+    (typeof current.loadouts)[1],
+    (typeof current.loadouts)[2],
+  ];
+  loadouts[slot] = ranks === null ? null : { ...ranks };
+  return { ...p, characters: { ...p.characters, [c]: { ...current, loadouts } } };
+}
+
 /** The game speed: 1, 2 or 4. */
 export function setSpeed(p: SaveProfile, speed: Speed): SaveProfile {
   if (speed !== 1 && speed !== 2 && speed !== 4) {
@@ -222,7 +247,7 @@ function legacyWave(bestWave: number): LegacyWave {
   return reached;
 }
 
-/** The legacy milestones reached (B5 gives them their effects). */
+/** The legacy milestones reached; legacyOf gives their effects. */
 export function legacyMilestones(p: SaveProfile): LegacyMilestones {
   const { characters, account } = p;
   return {
@@ -233,6 +258,15 @@ export function legacyMilestones(p: SaveProfile): LegacyMilestones {
     anySingularity: accountProgress(p).singularityBeaten,
     singularity: account.singularity,
   };
+}
+
+/** 傳承's bonus for every character's run now (legacy.ts in src/meta/web). */
+export function legacyOf(p: SaveProfile): LegacyBonus {
+  const m = legacyMilestones(p);
+  return legacyBonus({
+    firstPrestige: m.firstPrestige,
+    waves: CHARACTER_IDS.map((c) => m.waves[c]),
+  });
 }
 
 /** c's challenge mode is unlocked once c has beaten 奇點 (gd:789; F7). */

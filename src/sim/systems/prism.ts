@@ -27,6 +27,12 @@ import type { EnemyV3 } from './enemyRecord';
 
 type ReflectBehaviour = Extract<EnemyBehaviour, { readonly kind: 'reflect' }>;
 
+/** The reflection's budget: 稜鏡's behaviour, or 奇點's rage (its last phase). */
+function reflectBudget(enemy: Enemy): Pick<ReflectBehaviour, 'lifePctPerHit' | 'maxLifePctPerSec'> {
+  const behaviour = enemy.def.behaviour;
+  return behaviour?.kind === 'singularity' ? behaviour.rage : (behaviour as ReflectBehaviour);
+}
+
 /**
  * A hit that landed damage above 0 on `prism`, REFLECTING: its bounded reflection on the player,
  * if the player is alive and the second's budget has room. Returns the damage before the shield,
@@ -35,7 +41,7 @@ type ReflectBehaviour = Extract<EnemyBehaviour, { readonly kind: 'reflect' }>;
 export function reflectHit(ctx: RunContext, prism: Enemy, v: EnemyV3): number {
   const player = ctx.player;
   if (player.life <= 0) return 0;
-  const behaviour = prism.def.behaviour as ReflectBehaviour;
+  const behaviour = reflectBudget(prism);
   const now = ctx.now;
   if (now - v.reflectSecStart >= TICK_RATE) {
     v.reflectSecStart += Math.floor((now - v.reflectSecStart) / TICK_RATE) * TICK_RATE;

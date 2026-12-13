@@ -61,6 +61,7 @@ import {
   AI_DASH,
   AI_REFLECT,
   AI_SHOOT,
+  AI_SINGULARITY,
   AI_SUMMON,
   AI_TREASURE,
   CHARGING,
@@ -74,6 +75,7 @@ import {
   STOPPED,
 } from './enemyRecord';
 import type { EnemyV3 } from './enemyRecord';
+import { stepSingularity } from './singularity';
 import { spawnOrSkip } from './spawn';
 import type { EnemyAiState } from './systemState';
 
@@ -166,6 +168,9 @@ export function stepEnemyAi(ctx: RunContext): void {
         break;
       case AI_REFLECT:
         stepReflect(ctx, enemy, v, now);
+        break;
+      case AI_SINGULARITY:
+        stepSingularity(ctx, enemy, v, now);
         break;
     }
   }

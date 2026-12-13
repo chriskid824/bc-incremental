@@ -18,6 +18,7 @@ import type { EnemyBehaviour } from '../../data/types';
 import type { Enemy, RunContext } from './context';
 import { EXTRA_ORIGIN } from './enemyRecord';
 import type { EnemyV3 } from './enemyRecord';
+import { singularityBreak } from './singularity';
 import { spawnOrSkip } from './spawn';
 
 const TAU = Math.PI * 2;
@@ -36,6 +37,7 @@ type LayersBehaviour = Extract<EnemyBehaviour, { readonly kind: 'layers' }>;
  * damage as a surviving one. False for the last shell, which bursts too: the caller kills it.
  */
 export function onionBreak(ctx: RunContext, onion: Enemy): boolean {
+  if (onion.def.behaviour?.kind === 'singularity') return singularityBreak(ctx, onion);
   const v = onion.v3 as EnemyV3;
   const layersLeft = --v.layersLeft;
   const burst = (onion.def.behaviour as LayersBehaviour).burst;

@@ -4,7 +4,7 @@ import type { WaveEntry } from './compose';
 import { ENEMIES } from './enemies';
 import { characterGameData, loadGameData } from './index';
 import { TALENTS } from './talents';
-import type { EnemyId, GameData, WaveTable } from './types';
+import type { EnemyId, GameData, V3WaveRules, WaveTable } from './types';
 import { WAVES } from './waves';
 import { V3_WAVES } from './wavesV3';
 
@@ -144,7 +144,8 @@ describe('composeWave: v3 waves (docs/v3 C7 design §1.2)', () => {
       [10, 'onion'],
       [20, 'brood'],
       [30, 'prism'],
-      [100, 'onion'],
+      [100, 'singularity'],
+      [110, 'brood'],
     ] as const) {
       const entries = composeWave(wave, V3_WAVES);
       expect(entries.at(-1), String(wave)).toEqual({ enemy: boss, count: 1 });
@@ -152,6 +153,13 @@ describe('composeWave: v3 waves (docs/v3 C7 design §1.2)', () => {
     }
   });
 });
+
+/** `v3` without its final boss (奇點, whose summons would be reached too). */
+function withoutFinal(v3: V3WaveRules): V3WaveRules {
+  const copy = { ...v3 };
+  delete (copy as { finalBoss?: unknown }).finalBoss;
+  return copy;
+}
 
 describe('bossOf', () => {
   it('names M1’s boss on M1 boss waves and game-design-v3 §6.3’s on v3 ones: the onion at 10, 40, 70, 母巢 at 20, 50, 80, 稜鏡 at 30, 60, 90', () => {
@@ -168,8 +176,9 @@ describe('bossOf', () => {
       'brood',
       'prism',
     ]);
-    // Wave 100 takes the rotation's turn until 奇點 (B5) has its own boss.
-    expect(bossOf(100, V3_WAVES)).toBe('onion');
+    // Wave 100 is 奇點's (finalBoss); the rotation goes on past it.
+    expect(bossOf(100, V3_WAVES)).toBe('singularity');
+    expect(bossOf(110, V3_WAVES)).toBe('brood');
   });
 
   it('takes the rotation in turn from the first boss wave', () => {
@@ -206,7 +215,7 @@ describe('reachableEnemies', () => {
     ]);
   });
 
-  it('is every type but M1’s boss for the v3 data: the rules’, the rotation’s and the treasure', () => {
+  it('is every type but M1’s boss for the v3 data: the rules’, the rotation’s, the treasure and the final boss', () => {
     expect(reachableEnemies(characterGameData())).toEqual([
       'triangle',
       'square',
@@ -222,6 +231,7 @@ describe('reachableEnemies', () => {
       'onion',
       'brood',
       'prism',
+      'singularity',
     ]);
   });
 
@@ -244,7 +254,7 @@ describe('reachableEnemies', () => {
         ...V3_WAVES,
         rules: [{ enemy: 'summoner', fromWave: 1, base: 1, perWave: 0, maxCount: 1 }],
         // The onion alone: 母巢's triangles would be reached too.
-        v3: { ...V3_WAVES.v3, bossRotation: ['onion'] },
+        v3: { ...withoutFinal(V3_WAVES.v3), bossRotation: ['onion'] },
       },
       talents: TALENTS,
     };

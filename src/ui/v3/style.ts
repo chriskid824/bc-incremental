@@ -81,6 +81,38 @@ const CSS = `
   font-weight: 700;
   pointer-events: none;
 }
+.v3p-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 16px;
+  background: #0e121a;
+  border-bottom: 1px solid #1b2130;
+  font-size: 13px;
+}
+.v3p-search, .v3p-filter {
+  background: #161b27;
+  color: #e6ebf5;
+  border: 1px solid #2c3446;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: inherit;
+}
+.v3p-search { width: 220px; }
+.v3p-loadouts { display: flex; align-items: center; gap: 8px; margin-left: 8px; }
+.v3p-loadouts[hidden] { display: none; }
+.v3p-loadouts-label { color: #8e98b3; font-weight: 700; }
+.v3p-loadout {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid #2c3446;
+  border-radius: 6px;
+}
+.v3p .v3p-loadout button { padding: 2px 8px; font-size: 12px; }
+.v3p-tools-note { color: #7fe7ff; }
 .v3p-slots {
   display: flex;
   align-items: center;

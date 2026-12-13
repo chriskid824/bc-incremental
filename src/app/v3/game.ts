@@ -23,15 +23,19 @@ import { t } from '../../i18n';
 import type { Locale } from '../../i18n';
 import { suggest } from '../../meta/web';
 import type { CharacterProgress, Suggestions } from '../../meta/web';
+import type { Achievements } from '../../platform/achievements';
 import { FLAVOR } from '../../platform/flavor';
+import { earnedAchievements } from '../../save/achievements';
 import { Renderer } from '../../render';
 import { killTier } from '../../render/killTier';
 import {
   accountProgress,
+  legacyOf,
   addPlaySeconds,
   recordRun,
   recordSeenEnemies,
   selectCharacter,
+  setLoadout,
   setProgress,
   setSpeed,
   setStartWave,
@@ -47,6 +51,7 @@ import { V3ResultPanel } from '../../ui/v3/result';
 import type { V3ResultInfo } from '../../ui/v3/result';
 import { damageBreakdown } from '../../ui/v3/damageBreakdown';
 import { ControlTally } from './controlTally';
+import { codexModel } from '../../ui/v3/codexModel';
 import { SelectScreen } from '../../ui/v3/select';
 import { WebPanel } from '../../ui/v3/webPanel';
 import { nodeName } from '../../ui/web/names';
@@ -80,6 +85,8 @@ export interface GamePageOptions {
   readonly locale: Locale;
   readonly content: Content;
   readonly store: ProfileStore;
+  /** Steam's achievements, or the local record; none in the tests. */
+  readonly achievements?: Achievements;
   /** The scope the webs are assembled in; gameScope(FLAVOR) when omitted. */
   readonly scope?: WebScope;
 }
@@ -90,6 +97,7 @@ export class GamePage {
   private readonly locale: Locale;
   private readonly content: Content;
   private readonly store: ProfileStore;
+  private readonly achievements: Achievements | null;
   private readonly scope: WebScope;
   private readonly data: GameData = characterGameData();
   private readonly webs = new Map<CharacterId, AssembledWeb | null>();
@@ -128,6 +136,7 @@ export class GamePage {
     this.locale = options.locale;
     this.content = options.content;
     this.store = options.store;
+    this.achievements = options.achievements ?? null;
     this.scope = options.scope ?? gameScope(FLAVOR);
     const doc = this.root.ownerDocument;
     this.hud = new Hud(doc, SPEEDS, (speed) => this.setSpeed(speed));
@@ -173,6 +182,7 @@ export class GamePage {
   /** Opens the store, shows its notices and the select screen, and starts the frame loop. */
   start(): void {
     const opened = this.store.open();
+    this.unlockAchievements();
     this.notices.show(opened.notices, () => {
       const again = this.store.startOver();
       this.notices.show(again.notices);
@@ -226,6 +236,20 @@ export class GamePage {
     }
     const outcome = this.store.save();
     if (outcome === 'failed' || outcome === 'invalid') console.warn(`The save was ${outcome}`);
+    this.unlockAchievements();
+  }
+
+  /**
+   * Unlocks every achievement the profile has earned (src/save/achievements.ts): at start and
+   * after each save, so an unlock a lost call missed is made good the next time. The Demo app
+   * lists the Demo's only.
+   */
+  private unlockAchievements(): void {
+    const achievements = this.achievements;
+    if (achievements === null) return;
+    for (const id of earnedAchievements(this.profile, FLAVOR === 'demo')) {
+      if (!achievements.isUnlocked(id)) achievements.unlock(id);
+    }
   }
 
   private def(c: CharacterId): CharacterDef {
@@ -270,6 +294,7 @@ export class GamePage {
       firstPick: FIRST_PICK,
       mountPreview: mountCardPreview(this.stills),
       onPick: (c) => this.pick(c),
+      codex: () => codexModel(this.profile.account.codex, this.scope),
     });
     this.root.append(this.select.root);
   }
@@ -294,6 +319,14 @@ export class GamePage {
     this.panel = new WebPanel(this.root, {
       web,
       account: accountProgress(this.profile),
+      legacy: () => legacyOf(this.profile),
+      loadouts: {
+        slots: () => this.profile.characters[c].loadouts,
+        onSave: (slot, loadout) => {
+          this.update(setLoadout(this.profile, c, slot, loadout));
+          this.save();
+        },
+      },
       locale: this.locale,
       initial: this.progressOf(c),
       onChange: (progress) => {
@@ -316,15 +349,21 @@ export class GamePage {
     const { c, web } = this.current();
     const progress = this.progressOf(c);
     this.picker.set(
-      startWaveOf(web, progress, this.profile.characters[c].startWave),
-      maxStartWave(web, progress),
+      startWaveOf(web, progress, this.profile.characters[c].startWave, legacyOf(this.profile)),
+      maxStartWave(web, progress, legacyOf(this.profile)),
     );
     this.picker.root.hidden = false;
   }
 
   private pickStartWave(wave: number): void {
     const { c, web } = this.current();
-    this.update(setStartWave(this.profile, c, storedPick(web, this.progressOf(c), wave)));
+    this.update(
+      setStartWave(
+        this.profile,
+        c,
+        storedPick(web, this.progressOf(c), wave, legacyOf(this.profile)),
+      ),
+    );
     this.showPicker();
     this.save();
   }
@@ -365,10 +404,11 @@ export class GamePage {
     if (this.screen !== 'web' && this.screen !== 'result') return;
     const { c, web } = this.current();
     const progress = this.progressOf(c);
-    const startWave = startWaveOf(web, progress, this.profile.characters[c].startWave);
+    const legacy = legacyOf(this.profile);
+    const startWave = startWaveOf(web, progress, this.profile.characters[c].startWave, legacy);
     this.leaveScreens();
     this.screen = 'run';
-    const run = new CharacterRunState(web, progress, startWave, this.data);
+    const run = new CharacterRunState(web, progress, startWave, this.data, legacy);
     this.run = run;
     this.rendererFor(web, progress).beginRun(run.typicalHit);
     this.simAudio.reset();
@@ -401,10 +441,12 @@ export class GamePage {
   private finishRun(run: CharacterRunState): void {
     const { c, web } = this.current();
     const finished = run.finish();
+    const firstClear =
+      finished.result.beatSingularity === true && !accountProgress(this.profile).singularityBeaten;
     let profile = setProgress(this.profile, c, finished.progress);
     profile = recordRun(profile, c, {
       highestWave: finished.result.highestWaveReached,
-      beatSingularity: false,
+      beatSingularity: finished.result.beatSingularity === true,
     });
     this.update(profile);
     this.save();
@@ -417,7 +459,10 @@ export class GamePage {
         : null;
     this.suggested =
       suggestions === null ? null : { character: c, ids: suggestions.nodes.map((s) => s.id) };
-    this.results.show(this.resultInfo(run, finished, web, suggestions));
+    this.results.show({
+      ...this.resultInfo(run, finished, web, suggestions),
+      cleared: finished.result.beatSingularity === true ? { firstClear } : null,
+    });
   }
 
   private resultInfo(
@@ -434,7 +479,12 @@ export class GamePage {
       endReason: result.endReason,
       startWave: result.startWave,
       clearedStartWave: result.clearedStartWave,
-      nextStartWave: startWaveOf(web, progress, this.profile.characters[web.character].startWave),
+      nextStartWave: startWaveOf(
+        web,
+        progress,
+        this.profile.characters[web.character].startWave,
+        legacyOf(this.profile),
+      ),
       highestWave: result.highestWaveReached,
       limitSec: (run.config.maxTicks ?? MAX_RUN_SECONDS * TICK_RATE) / TICK_RATE,
       maxLife: run.sim.state.player.maxLife,

@@ -12,6 +12,8 @@ import type { CharacterId } from '../../data/sources';
 import { ROW_ENEMIES } from '../../data/web';
 import type { CharacterDef } from '../../data/web';
 import { isMessageKey, t } from '../../i18n';
+import { CodexScreen } from './codex';
+import type { CodexModel } from './codexModel';
 import { enemyIcon } from './enemyIcons';
 import { el } from '../style';
 
@@ -43,6 +45,8 @@ export interface SelectOptions {
   /** Mounts a card's preview into `host`: a replay for a playable card, a still otherwise. */
   mountPreview(host: HTMLElement, card: SelectCard): CardPreview;
   onPick(character: CharacterId): void;
+  /** The fusion codex's model; the header shows its button when given. */
+  codex?(): CodexModel;
 }
 
 /** The preview area's size in CSS px. */
@@ -59,6 +63,7 @@ export class SelectScreen {
   readonly root: HTMLElement;
   private readonly mounted: Mounted[] = [];
   private cursor: CharacterId;
+  private codex: CodexScreen | null = null;
   private readonly onKey = (event: KeyboardEvent): void => this.key(event);
 
   constructor(
@@ -72,6 +77,13 @@ export class SelectScreen {
       el(doc, 'div', 'bc-game-select-title', t('select.title')),
       el(doc, 'div', 'bc-game-select-sub', t('select.subtitle')),
     );
+    const codexOf = options.codex;
+    if (codexOf !== undefined) {
+      const open = el(doc, 'button', 'bc-game-select-codex', t('select.codex'));
+      open.type = 'button';
+      open.addEventListener('click', () => this.openCodex(codexOf()));
+      header.append(open);
+    }
     const row = el(doc, 'div', 'bc-game-select-cards');
     this.root.append(header, row, el(doc, 'div', 'bc-game-select-hint', t('select.hint')));
     for (const card of options.cards) row.append(this.cardOf(doc, card));
@@ -79,7 +91,17 @@ export class SelectScreen {
     this.moveCursor(this.cursor);
   }
 
+  /** Opens the codex over the cards; the cards ignore keys while it is open. */
+  openCodex(model: CodexModel): void {
+    if (this.codex !== null) return;
+    this.codex = new CodexScreen(this.root.ownerDocument, model, () => {
+      this.codex = null;
+    });
+    this.root.append(this.codex.root);
+  }
+
   destroy(): void {
+    this.codex?.close();
     this.root.ownerDocument.defaultView?.removeEventListener('keydown', this.onKey);
     for (const { preview } of this.mounted) preview.destroy();
     this.mounted.length = 0;
@@ -178,6 +200,7 @@ export class SelectScreen {
   }
 
   private key(event: KeyboardEvent): void {
+    if (this.codex !== null) return;
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const index = this.mounted.findIndex((m) => m.card.def.id === this.cursor);
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {

@@ -33,7 +33,7 @@ vi.mock('../rules', async (importOriginal) => {
 const BATCHES: readonly Batch[] = ['B1', 'B2', 'B3', 'B4', 'B5'];
 
 /** src/data/rules.ts' POLICY_RULES as landed (rules.test.ts pins the real list). */
-const POLICY_RULES_LANDED = ['chainFork', 'chainRebound', 'capacitor'];
+const POLICY_RULES_LANDED = ['chainFork', 'chainRebound', 'capacitor', 'vortex'];
 
 /** Writes `value` at `key` of `target`, whatever their types: a planted fault. */
 function set(target: object, key: string, value: unknown): void {

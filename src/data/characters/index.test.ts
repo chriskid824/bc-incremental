@@ -82,18 +82,18 @@ describe('the characters (D14, F44)', () => {
     },
   );
 
-  it('builds ice (B3) with its center and its 預設 build; its ascendancies are B5s', () => {
+  it('builds ice (B3) with its center and its 預設 build, and its ascendancies 冰后 and 永冬 (B5)', () => {
     const def = CHARACTERS.ice;
     expect(def.center?.nodes).toHaveLength(40);
-    expect(def.ascendancies).toBeNull();
+    expect(def.ascendancies?.map((asc) => asc.slug)).toEqual(['frost-queen', 'endless-winter']);
     expect(def.defaultOrder.length).toBeGreaterThan(0);
     expect(CharacterDefSchema.safeParse(def).success).toBe(true);
   });
 
-  it('builds lightning (B4) with its center and its 預設 build; its ascendancies are B5s', () => {
+  it('builds lightning (B4) with its center and its 預設 build, and its ascendancies 暴風眼 and 避雷塔 (B5)', () => {
     const def = CHARACTERS.lightning;
     expect(def.center?.nodes).toHaveLength(40);
-    expect(def.ascendancies).toBeNull();
+    expect(def.ascendancies?.map((asc) => asc.slug)).toEqual(['storm-eye', 'lightning-rod']);
     expect(def.defaultOrder.length).toBeGreaterThan(0);
     expect(def.archetype).toBe('lightning');
     expect(def.arena).toBe('lightning');

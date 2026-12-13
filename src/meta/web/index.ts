@@ -49,6 +49,10 @@ export { suggest, SUGGESTED_NODES, threatsOf } from './suggest';
 export type { SuggestedNode, SuggestedOuter, Suggestions, ThreatTallies } from './suggest';
 export { settleWebRun, webBuild, webRunConfig, webStartWave } from './build';
 export type { WebRun } from './build';
+export { LEGACY_RULES, legacyBonus, legacyWaveMark, NO_LEGACY } from './legacy';
+export type { LegacyBonus, LegacyInput, LegacyWaveMark } from './legacy';
+export { applyLoadout, loadoutOf, loadoutSummary } from './loadout';
+export type { LoadedLoadout, Loadout } from './loadout';
 export { defaultProgress, progressFromOrder, unlockInvestment } from './invest';
 export {
   canPrestige,

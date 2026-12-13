@@ -39,6 +39,8 @@ export interface ReplaySpec {
   readonly loop: boolean;
   /** The renderer's seed; deriveSeed(seed, 'render') when omitted. */
   readonly renderSeed?: number;
+  /** showcase: the 展示模式 camera's slow push-in and back over each loop (showcaseZoom). */
+  readonly camera?: 'showcase';
 }
 
 export interface ReplayOptions {

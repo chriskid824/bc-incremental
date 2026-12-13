@@ -535,6 +535,7 @@ describe('damage taken', () => {
       onion: { hits: 0, damage: 0 },
       brood: { hits: 0, damage: 0 },
       prism: { hits: 0, damage: 0 },
+      singularity: { hits: 0, damage: 0 },
     });
     expect(eventsOf(ticks, 'playerHit').map((hit) => hit.damage)).toEqual([8, 8, 15]);
   });

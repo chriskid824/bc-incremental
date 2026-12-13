@@ -93,6 +93,7 @@ const ROW_OF: Readonly<Record<EnemyId, RowEnemy | null>> = {
   onion: 'boss',
   brood: 'boss',
   prism: 'boss',
+  singularity: 'boss',
 };
 
 /** The gd §6.4 column enemy type `id` counts in, null for the elite (ROW_OF). */

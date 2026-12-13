@@ -425,7 +425,17 @@ describe('thornsArea 1 compiles as the base (E16, lead ruling 21)', () => {
     });
     const build = compileBuild(stats, []);
     const ctx = placedEnemies([], { stats });
-    const { thornsFactor, interestHeld, goldRing, ...flags } = build.flags;
+    // B5's flags (永夜, 避雷針) came after d45dd0b: at their defaults they leave the hash alone.
+    const {
+      thornsFactor,
+      interestHeld,
+      goldRing,
+      bossFreezeTicks,
+      bossFreezeGapTicks,
+      lightningRods,
+      ...flags
+    } = build.flags;
+    expect([bossFreezeTicks, bossFreezeGapTicks, lightningRods]).toEqual([0, 0, false]);
     expect(thornsFactor).toBe(1);
     expect(interestHeld).toBe(false);
     expect(goldRing).toBeNull();

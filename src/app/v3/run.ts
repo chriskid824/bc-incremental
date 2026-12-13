@@ -9,8 +9,8 @@
 import { deriveSeed } from '../../core/rng';
 import type { GameData } from '../../data/types';
 import type { AssembledWeb } from '../../data/web';
-import { settleWebRun, webBuild, webRunConfig, webStartWave } from '../../meta/web';
-import type { CharacterProgress, WebRun } from '../../meta/web';
+import { NO_LEGACY, settleWebRun, webBuild, webRunConfig, webStartWave } from '../../meta/web';
+import type { CharacterProgress, LegacyBonus, WebRun } from '../../meta/web';
 import type { Settlement } from '../../meta';
 import { createSimulation, NO_INPUT } from '../../sim';
 import type { RunConfig, RunResult, SimEvent, Simulation } from '../../sim';
@@ -38,9 +38,16 @@ export function runSeed(progress: CharacterProgress): number {
   return deriveSeed(1000 + progress.runs, `run.${progress.character}`);
 }
 
-/** The highest start wave `progress` may pick on `web`: webStartWave, under the scope's cap. */
-export function maxStartWave(web: AssembledWeb, progress: CharacterProgress): number {
-  const allowed = webStartWave(progress);
+/**
+ * The highest start wave `progress` may pick on `web`: webStartWave with 傳承's floor, under the
+ * scope's cap.
+ */
+export function maxStartWave(
+  web: AssembledWeb,
+  progress: CharacterProgress,
+  legacy: LegacyBonus = NO_LEGACY,
+): number {
+  const allowed = webStartWave(progress, undefined, legacy);
   const cap = web.scope.waveCap;
   return cap === null ? allowed : Math.max(1, Math.min(allowed, cap));
 }
@@ -53,8 +60,9 @@ export function startWaveOf(
   web: AssembledWeb,
   progress: CharacterProgress,
   picked: number | null,
+  legacy: LegacyBonus = NO_LEGACY,
 ): number {
-  const max = maxStartWave(web, progress);
+  const max = maxStartWave(web, progress, legacy);
   return picked === null ? max : Math.max(1, Math.min(max, Math.round(picked)));
 }
 
@@ -63,8 +71,9 @@ export function storedPick(
   web: AssembledWeb,
   progress: CharacterProgress,
   wave: number,
+  legacy: LegacyBonus = NO_LEGACY,
 ): number | null {
-  const max = maxStartWave(web, progress);
+  const max = maxStartWave(web, progress, legacy);
   const clamped = Math.max(1, Math.min(max, Math.round(wave)));
   return clamped >= max ? null : clamped;
 }
@@ -83,8 +92,9 @@ export class CharacterRunState {
     private readonly start: CharacterProgress,
     startWave: number,
     private readonly data: GameData,
+    legacy: LegacyBonus = NO_LEGACY,
   ) {
-    this.build = webBuild(web, start);
+    this.build = webBuild(web, start, legacy);
     const cap = web.scope.waveCap ?? undefined;
     this.config = webRunConfig(
       this.build,

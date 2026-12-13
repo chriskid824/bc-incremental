@@ -67,6 +67,8 @@ const GLOW_OUTER = 2.6;
 const GLOW_OUTER_ALPHA = 0.17;
 const GLOW_INNER = 1.7;
 const GLOW_INNER_ALPHA = 0.29;
+/** 奇點's shield shards (singularityShards). */
+const SINGULARITY_SHARDS = 8;
 /** 洋蔥's three shells, outermost first, as shares of r; a shell drops with each layer lost. */
 export const ONION_SHELLS = [1, 0.7, 0.42] as const;
 /** A shell's faint fill and its line, as a share of its own radius. */
@@ -275,6 +277,21 @@ export const HULLS: Readonly<Record<EnemyShape, HullDrawer>> = {
   },
   diamond: marked(diamond),
   onion: (r) => new Graphics().circle(0, 0, r).fill({ color: 0x000000, alpha: 0.6 }),
+  singularity: (r) =>
+    // A black hole: a dark disc that swallows light, a bright horizon, a faint accretion halo
+    // and a small white eye at its heart. Its shards and rage are apart (singularityShards,
+    // singularityRage).
+    new Graphics()
+      .circle(0, 0, r * 1.25)
+      .stroke({ width: r * 0.18, color: 0xffffff, alpha: 0.12 })
+      .circle(0, 0, r)
+      .fill({ color: 0x000000, alpha: 0.92 })
+      .circle(0, 0, r)
+      .stroke({ width: Math.max(HULL_LINE_MIN, r * 0.07), color: 0xffffff, alpha: 1 })
+      .circle(0, 0, r * 0.62)
+      .stroke({ width: Math.max(2, r * 0.03), color: 0xffffff, alpha: 0.45 })
+      .circle(0, 0, r * 0.14)
+      .fill({ color: 0xffffff, alpha: 0.9 }),
   brood: (r) => {
     // M1's big triangle, its middle hollowed out by a dark triangle pointing down, an egg
     // waiting at each of its three corners.
@@ -343,6 +360,33 @@ export function onionShells(r: number): Graphics[] {
     .circle(0, 0, r * ONION_CORE)
     .fill({ color: 0xffffff, alpha: ONION_CORE_ALPHA });
   return [...shells, core];
+}
+
+/** 奇點's shield shards in its first phase: SINGULARITY_SHARDS diamonds round it; the view spins it. */
+export function singularityShards(r: number): Container {
+  const ring = new Container({ label: 'shards' });
+  for (let i = 0; i < SINGULARITY_SHARDS; i++) {
+    const angle = (i / SINGULARITY_SHARDS) * TAU;
+    const shard = new Graphics()
+      .poly([0, -r * 0.2, r * 0.09, 0, 0, r * 0.2, -r * 0.09, 0])
+      .fill({ color: 0xffffff, alpha: 0.35 })
+      .stroke({ width: Math.max(2, r * 0.03), color: 0xffffff, alpha: 1 });
+    shard.position.set(Math.cos(angle) * r * 1.45, Math.sin(angle) * r * 1.45);
+    shard.rotation = angle;
+    ring.addChild(shard);
+  }
+  return ring;
+}
+
+/** 奇點's rage in its last phase: a doubled bright horizon, added light; the view pulses it. */
+export function singularityRage(r: number): Graphics {
+  const g = new Graphics({ label: 'rage' })
+    .circle(0, 0, r * 1.08)
+    .stroke({ width: r * 0.12, color: 0xffffff, alpha: 0.5 })
+    .circle(0, 0, r * 1.3)
+    .stroke({ width: r * 0.05, color: 0xffffff, alpha: 0.35 });
+  g.blendMode = 'add';
+  return g;
 }
 
 /** 召喚者's three small triangles on a ring outside its collision radius; the view turns it. */

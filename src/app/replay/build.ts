@@ -177,6 +177,8 @@ export interface ReplayView {
   start(typicalHit: number, renderSeed: number): void;
   /** One tick's events. */
   events(events: readonly SimEvent[]): void;
+  /** The camera's zoom for the next frame (a showcase spec only); 1 = the whole arena. */
+  camera?(zoom: number): void;
   /** One frame of `state`, `frameMs` of effect time after the last. */
   frame(state: Readonly<SimState>, alpha: number, frameMs: number): void;
 }
@@ -187,6 +189,7 @@ export interface RestartingRenderer {
   restart(typicalHit: number): void;
   handleEvents(events: readonly SimEvent[]): void;
   render(state: Readonly<SimState>, alpha: number, frameMs: number): void;
+  setCamera?(zoom: number): void;
   destroy(): void;
 }
 
@@ -212,6 +215,9 @@ export function rendererView(
     events(events) {
       renderer?.handleEvents(events);
     },
+    camera(zoom) {
+      renderer?.setCamera?.(zoom);
+    },
     frame(state, alpha, frameMs) {
       renderer?.render(state, alpha, frameMs);
     },
@@ -220,6 +226,19 @@ export function rendererView(
       renderer = null;
     },
   };
+}
+
+/** The showcase camera's deepest zoom (初始值): the construct and the nearest crowd fill the frame. */
+export const SHOWCASE_ZOOM = 1.35;
+
+/**
+ * The showcase camera at clip tick `tick` of `duration`: 1 at the start and end of each loop, so a
+ * loop joins seamlessly, SHOWCASE_ZOOM at the middle, eased (half a cosine).
+ */
+export function showcaseZoom(tick: number, duration: number): number {
+  if (duration <= 0) return 1;
+  const phase = Math.min(1, Math.max(0, tick / duration));
+  return 1 + ((SHOWCASE_ZOOM - 1) * (1 - Math.cos(2 * Math.PI * phase))) / 2;
 }
 
 /** The ms of effect time a step-mode frame of `frameTicks` ticks shows. */
@@ -280,6 +299,9 @@ export class ReplayRun {
 
   /** Draws the state, interpolated by `alpha`, `frameMs` of effect time after the last frame. */
   draw(alpha: number, frameMs: number): void {
+    if (this.spec.camera === 'showcase') {
+      this.view.camera?.(showcaseZoom(this.tickValue, this.spec.durationTicks));
+    }
     this.view.frame(this.sim.state, alpha, frameMs);
   }
 

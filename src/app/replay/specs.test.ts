@@ -18,6 +18,11 @@ import {
   PREVIEW_SECONDS,
   PREVIEW_WAVE,
   previewSpec,
+  RUN_MAX_SECONDS,
+  runSpec,
+  SHOWCASE_SECONDS,
+  SHOWCASE_WAVE,
+  showcaseSpec,
   RENDER_STRESS_TICKS,
   renderStressSpec,
 } from './specs';
@@ -306,5 +311,40 @@ describe('&seconds= and &fps= (the lead’s ruling H8: gif.ts captures any form 
         error: `&fps=${fps}: a divisor of 60: 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30 or 60`,
       });
     }
+  });
+});
+
+describe('B5: showcase:<c> (展示模式) and run:<c> (the dev start options)', () => {
+  it('loops c’s whole defaultOrder from SHOWCASE_WAVE with the showcase camera', () => {
+    expect(parseReplayParam('?replay=showcase:ice')).toEqual(showcaseSpec('ice'));
+    expect(showcaseSpec('ice')).toMatchObject({
+      build: { kind: 'default', character: 'ice' },
+      startWave: SHOWCASE_WAVE,
+      durationTicks: SHOWCASE_SECONDS * TICK_RATE,
+      loop: true,
+      camera: 'showcase',
+    });
+  });
+
+  it('plays a run once from wave 1 by default, or from &wave= with &count= or &buy=', () => {
+    expect(parseReplayParam('?replay=run:fire')).toEqual(runSpec('fire'));
+    expect(runSpec('fire')).toMatchObject({ startWave: 1, loop: false, warmupTicks: 0 });
+    expect(parseReplayParam('?replay=run:fire&wave=35&count=40')).toMatchObject({
+      startWave: 35,
+      build: { kind: 'default', character: 'fire', count: 40 },
+    });
+    expect(parseReplayParam('?replay=run:lightning&buy=a,b,,a')).toMatchObject({
+      build: { kind: 'web', character: 'lightning', purchases: ['a', 'b', 'a'] },
+    });
+    expect(parseReplayParam(`?replay=run:fire&seconds=${RUN_MAX_SECONDS}`)).toMatchObject({
+      durationTicks: RUN_MAX_SECONDS * TICK_RATE,
+    });
+  });
+
+  it('says why for an empty &buy=, a bad &count= or a showcase past 60 s', () => {
+    expect(parseReplayParam('?replay=run:fire&buy=,')).toHaveProperty('error');
+    expect(parseReplayParam('?replay=run:fire&count=x')).toHaveProperty('error');
+    expect(parseReplayParam('?replay=showcase:fire&seconds=61')).toHaveProperty('error');
+    expect(parseReplayParam('?replay=showcase:nobody')).toHaveProperty('error');
   });
 });

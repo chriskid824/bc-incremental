@@ -288,6 +288,12 @@ hub.economy.treasure-sense
 hub.might.might
 hub.rules.gigantism
 hub.rules.glass-cannon
+ice.asc.endless-winter.final
+ice.asc.endless-winter.n1
+ice.asc.endless-winter.n2
+ice.asc.frost-queen.final
+ice.asc.frost-queen.n1
+ice.asc.frost-queen.n2
 ice.center.frost.brittle
 ice.center.frost.glacier
 ice.center.frost.mastery
@@ -328,6 +334,12 @@ ice.center.wall.r3
 ice.center.wall.r4
 ice.center.wall.r5
 ice.center.wall.r6
+lightning.asc.lightning-rod.final
+lightning.asc.lightning-rod.n1
+lightning.asc.lightning-rod.n2
+lightning.asc.storm-eye.final
+lightning.asc.storm-eye.n1
+lightning.asc.storm-eye.n2
 lightning.center.amplify.capacitor
 lightning.center.amplify.mastery
 lightning.center.amplify.overcharge

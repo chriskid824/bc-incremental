@@ -10,11 +10,15 @@
 
 import {
   answers,
+  ascendancy,
+  ascFinal,
+  ascNode,
   centerBranch,
   defineCharacter,
   flat,
   inc,
   keystone,
+  more,
   mastery,
   notable,
   ranked,
@@ -28,6 +32,11 @@ const C = 'ice.center.';
 
 /** The center's cone damage (碎裂's damage ranks): the fan's and its chains'. */
 const CONES = { scope: 'center' } as const;
+/**
+ * The fan's more attack speed on each chain's first and last ascendancy node (B5): ×2.89 with
+ * both, after the first prestige only, where 霜晶's late waves were bound by its rounds.
+ */
+const ASC_RATE = 0.7;
 /** ◆凍土's own live-zone cap (E11): its zones keep their own count apart from the center's 16. */
 const PERMAFROST_MAX_LIVE = 8;
 
@@ -250,7 +259,35 @@ export const ICE = defineCharacter({
       ranked('maxLife', 0.1, 3),
     ],
   },
-  ascendancies: null,
+  ascendancies: [
+    // 冰后: longer freezes, frozen enemies break easier, and a shatter freezes those around it.
+    ascendancy('frost-queen', {
+      // 冰封: freezes last +50%, and the fan +40% more rounds (B5: a late wave is cleared by how
+      // many rounds find a fresh target, not by their damage; balance sim).
+      n1: ascNode({
+        modifiers: [inc('freezeDuration', 0.5), more('attackSpeed', ASC_RATE, CONES)],
+      }),
+      // 寒冠: frozen enemies take +30% → +50% damage.
+      n2: ascNode({ modifiers: [flat('frozenDamageTaken', 0.2)] }),
+      // 冰后之握: a shatter freezes the enemies within 90 of it (a full meter's frost).
+      final: ascFinal({
+        modifiers: [more('attackSpeed', ASC_RATE, CONES)],
+        triggers: [{ on: 'shatter', do: [{ kind: 'addFrost', amount: 1, radius: 90 }] }],
+      }),
+    }),
+    // 永冬: deeper slows, and the cold finally reaches the bosses.
+    ascendancy('endless-winter', {
+      // 酷寒: the slow cap +20 points (50% for an enemy, 35% for a boss).
+      n1: ascNode({ modifiers: [flat('frostSlowCap', 0.2), more('attackSpeed', ASC_RATE, CONES)] }),
+      // 霜蝕: a boss takes frost ×1.5.
+      n2: ascNode({ rules: [{ id: 'frostBite', gain: 0.5 }] }),
+      // 永夜: a boss can freeze for 0.5 s, at most once every 10 s.
+      final: ascFinal({
+        modifiers: [more('attackSpeed', ASC_RATE, CONES)],
+        rules: [{ id: 'eternalNight', freezeSec: 0.5, everySec: 10 }],
+      }),
+    }),
+  ],
   recommendedOuter: ['fire', 'poison', 'crit'],
   revealAt15: ['lightning', 'bleed', 'summon'],
   enemyRow: {

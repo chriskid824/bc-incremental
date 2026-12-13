@@ -95,6 +95,7 @@ import type {
 } from '../types';
 import type { EnemyV3 } from './enemyRecord';
 import { createEnemyGrid } from './grid';
+import { LIGHTNING_RODS } from '../rules/ascendancyB5';
 import { createShotPool } from './shots';
 import type { ShotHits, ShotPool } from './shots';
 import {
@@ -259,6 +260,11 @@ export interface Enemy extends EnemyState {
   inbound: number;
   /** Serial of the last volley that targeted this enemy. */
   volleyMark: number;
+  /**
+   * The tick a fan round's cones aimed at this enemy can reach it (fanTarget,
+   * src/sim/emitters/fan.ts); 0 before any.
+   */
+  fanCoverUntil: number;
   /** An elite or boss: a focus target once within FOCUS_RANGE (src/sim/targeting.ts). */
   readonly tough: boolean;
   /** A boss (targetKind); `tough` without it is an elite. */
@@ -563,6 +569,8 @@ export interface RunContext {
 
   // ---- Run tallies (RunResult) ----
   kills: number;
+  /** 奇點 was killed this run (RunResult.beatSingularity; src/sim/systems/singularity.ts). */
+  singularityKilled: boolean;
   overkillTicks: number;
   damageHit: Num;
   damageCrit: Num;
@@ -868,6 +876,7 @@ function playerRings(build: CompiledBuild, emitters: readonly EmitterRuntime[]):
     goldRingRadius: goldRingRadius(build),
     comboFull: flags.combo ? (flags.comboFull ?? flags.comboCap) : 0,
     orbits,
+    rods: flags.lightningRods ? LIGHTNING_RODS : [],
   };
 }
 
@@ -1330,6 +1339,7 @@ export function createRunContext(
     projectilesDirty: false,
 
     kills: 0,
+    singularityKilled: false,
     overkillTicks: 0,
     damageHit: ZERO,
     damageCrit: ZERO,

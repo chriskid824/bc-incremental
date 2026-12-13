@@ -4,8 +4,10 @@
  * meter (BOSS_SLOW_CAP_OFFSET less for a boss). When it fills, a normal enemy freezes for
  * freezeDuration: it stands still, takes frozenDamageTaken more damage (takenMult in shock.ts),
  * and shatters if it dies frozen (SHATTER_TRIGGER, src/sim/effects/types.ts). Its meter is then
- * empty and locked for the freeze plus BuildFlags.frostImmuneTicks. A boss never freezes: its
- * full meter empties and locks for BuildFlags.bossLockTicks (at least bossMinGapTicks). Either
+ * empty and locked for the freeze plus BuildFlags.frostImmuneTicks. A boss does not freeze: its
+ * full meter empties and locks for BuildFlags.bossLockTicks (at least bossMinGapTicks), unless
+ * 永夜 (BuildFlags.bossFreezeTicks) lets it freeze that long, its meter then locked for at least
+ * bossFreezeGapTicks. Either
  * way the freeze center event follows (freeze in src/sim/effects/centerEvents.ts). A thaw effect
  * (E6, thawEnemy) ends a normal enemy's freeze early, its lock then frostImmuneTicks from the
  * thaw; and the build's frost gain (E6) scales every frost an enemy takes while shocked or a boss.
@@ -95,7 +97,15 @@ export function addFrost(ctx: RunContext, enemy: Enemy, amount: number, applier:
   }
   enemy.frost = 0;
   if (enemy.boss) {
-    enemy.frostLockUntil = now + ctx.bossFrostLockTicks;
+    const freeze = flags.bossFreezeTicks;
+    if (freeze > 0) {
+      // 永夜: the boss freezes, and its meter stays locked until its next freeze may come.
+      enemy.frozenUntil = now + freeze;
+      enemy.frostApplier = applier;
+      enemy.frostLockUntil = now + Math.max(ctx.bossFrostLockTicks, flags.bossFreezeGapTicks);
+    } else {
+      enemy.frostLockUntil = now + ctx.bossFrostLockTicks;
+    }
   } else {
     enemy.frozenUntil = now + ctx.freezeTicks;
     enemy.frostLockUntil = enemy.frozenUntil + ctx.frostImmuneTicks;
