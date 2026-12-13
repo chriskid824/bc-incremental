@@ -117,7 +117,13 @@ export class SelectScreen {
       this.root.append(languagePicker(doc, locale, onLocale));
     }
     const row = el(doc, 'div', 'bc-game-select-cards');
-    this.root.append(header, row, el(doc, 'div', 'bc-game-select-hint', t('select.hint')));
+    this.root.append(
+      header,
+      row,
+      el(doc, 'div', 'bc-game-select-hint', t('select.hint')),
+      // The music is CC0 (assets/music/CREDITS.md); its author asks for this credit, optionally.
+      el(doc, 'div', 'bc-game-select-credit', t('select.musicCredit')),
+    );
     for (const card of options.cards) row.append(this.cardOf(doc, card));
     doc.defaultView?.addEventListener('keydown', this.onKey);
     this.moveCursor(this.cursor);

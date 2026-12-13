@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MUTED_KEY, readMuted, writeMuted } from './prefs';
+import { MUSIC_KEY, MUTED_KEY, readMusicOn, readMuted, writeMusicOn, writeMuted } from './prefs';
 
 function memory(): { getItem(key: string): string | null; setItem(key: string, v: string): void } {
   const map = new Map<string, string>();
@@ -28,5 +28,30 @@ describe('the mute choice', () => {
     };
     expect(readMuted(broken)).toBe(false);
     expect(() => writeMuted(broken, true)).not.toThrow();
+  });
+});
+
+describe('the music switch', () => {
+  it('is on until turned off, and reads back what was written', () => {
+    const store = memory();
+    expect(readMusicOn(store)).toBe(true);
+    writeMusicOn(store, false);
+    expect(store.getItem(MUSIC_KEY)).toBe('0');
+    expect(readMusicOn(store)).toBe(false);
+    writeMusicOn(store, true);
+    expect(readMusicOn(store)).toBe(true);
+  });
+
+  it('stays on with a store that throws', () => {
+    const broken = {
+      getItem: (): string | null => {
+        throw new Error('blocked');
+      },
+      setItem: (): void => {
+        throw new Error('quota');
+      },
+    };
+    expect(readMusicOn(broken)).toBe(true);
+    expect(() => writeMusicOn(broken, false)).not.toThrow();
   });
 });

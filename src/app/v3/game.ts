@@ -12,11 +12,17 @@ import type { Application } from 'pixi.js';
 import {
   AudioEngine,
   browserAudioContext,
+  MusicPlayer,
   progressCue,
+  readMusicOn,
   readMuted,
+  RunMusic,
   SimAudio,
+  writeMusicOn,
   writeMuted,
 } from '../../audio';
+import type { MusicPieceId } from '../../audio';
+import { MUSIC_PIECES } from '../../audio/musicPieces';
 import { add, div, ZERO } from '../../core/num';
 import type { Num } from '../../core/num';
 import { characterGameData } from '../../data';
@@ -53,7 +59,13 @@ import type { RunResult } from '../../sim';
 import { EnemyBanner } from '../../ui/banner';
 import { BannerLine } from '../../ui/bannerView';
 import { Hud } from '../../ui/hud';
-import { MuteControl, NoticeList, PauseControl, StartWavePicker } from '../../ui/v3/controls';
+import {
+  MusicControl,
+  MuteControl,
+  NoticeList,
+  PauseControl,
+  StartWavePicker,
+} from '../../ui/v3/controls';
 import { V3ResultPanel } from '../../ui/v3/result';
 import type { V3ResultInfo } from '../../ui/v3/result';
 import { damageBreakdown } from '../../ui/v3/damageBreakdown';
@@ -76,6 +88,10 @@ import { cardLock, gameScope, showsSwitchHint } from './scope';
 
 /** Becomes a settings toggle later (docs/ARCHITECTURE.md §10). */
 const REDUCED_MOTION = false;
+
+/** The pieces a run keeps loaded so a boss's music starts at once; the Demo never meets 奇點. */
+const RUN_PRELOADS: readonly MusicPieceId[] =
+  FLAVOR === 'demo' ? ['boss'] : ['boss', 'final1', 'final2', 'final3'];
 
 type Screen = 'select' | 'web' | 'run' | 'result';
 
@@ -123,6 +139,10 @@ export class GamePage {
   private readonly prefs: KeyValueStore = openKeyValueStore();
   private readonly audio: AudioEngine;
   private readonly simAudio: SimAudio;
+  /** The background music (src/audio/music.ts), switched per device like the mute. */
+  private readonly music: MusicPlayer;
+  private readonly runMusic: RunMusic;
+  private readonly musicControl: MusicControl;
   private readonly notices: NoticeList;
   private readonly bannerLine: BannerLine;
   private readonly stills = new ConstructStills();
@@ -161,14 +181,19 @@ export class GamePage {
     });
     this.picker = new StartWavePicker(doc, (wave) => this.pickStartWave(wave));
     this.pause = new PauseControl(doc, () => this.togglePause());
+    this.music = new MusicPlayer({ pieces: MUSIC_PIECES, enabled: readMusicOn(this.prefs) });
     this.audio = new AudioEngine({
       createContext: browserAudioContext,
       muted: readMuted(this.prefs),
+      music: this.music,
     });
     this.simAudio = new SimAudio(this.audio, (id) => killTier(this.data.enemies[id]));
+    this.runMusic = new RunMusic((id) => killTier(this.data.enemies[id]));
     this.mute = new MuteControl(doc, () => this.toggleMute());
     this.mute.muted = this.audio.muted;
-    this.pause.root.append(this.mute.button);
+    this.musicControl = new MusicControl(doc, () => this.toggleMusic());
+    this.musicControl.on = this.music.enabled;
+    this.pause.root.append(this.mute.button, this.musicControl.button);
     this.notices = new NoticeList(doc, (c) => t(this.def(c).nameKey));
     this.bannerLine = new BannerLine(doc);
     this.loop = new GameLoop(
@@ -220,7 +245,9 @@ export class GamePage {
       }
     });
     if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('audioDebug')) {
-      (window as { bcAudio?: AudioEngine }).bcAudio = this.audio;
+      const debug = window as { bcAudio?: AudioEngine; bcMusic?: MusicPlayer };
+      debug.bcAudio = this.audio;
+      debug.bcMusic = this.music;
     }
     // Not before the first pick: a fresh profile written by a visit that picked nothing would
     // take the place of the M1 save's one-time import (profileStore.ts' fresh path).
@@ -292,6 +319,7 @@ export class GamePage {
   private showSelect(): void {
     this.leaveScreens();
     this.screen = 'select';
+    this.menuMusic();
     const last = this.profile.account.lastCharacter;
     const cursor = last !== null && this.webOf(last) !== null ? last : FIRST_PICK;
     this.select = new SelectScreen(this.root.ownerDocument, {
@@ -328,6 +356,7 @@ export class GamePage {
     const { c, web } = this.current();
     this.leaveScreens();
     this.screen = 'web';
+    this.menuMusic();
     this.panel = new WebPanel(this.root, {
       web,
       account: accountProgress(this.profile),
@@ -424,6 +453,9 @@ export class GamePage {
     this.run = run;
     this.rendererFor(web, progress).beginRun(run.typicalHit);
     this.simAudio.reset();
+    this.runMusic.reset(c);
+    this.music.preload(RUN_PRELOADS);
+    this.music.play(this.runMusic.piece());
     this.control.reset();
     this.banner = new EnemyBanner(
       this.data.enemies,
@@ -444,6 +476,8 @@ export class GamePage {
     const events = run.step();
     this.renderer?.handleEvents(events);
     this.simAudio.handleEvents(events);
+    this.runMusic.handleEvents(events);
+    this.music.play(this.runMusic.piece());
     this.control.handleEvents(events);
     this.control.observe(run.sim.state);
     this.banner?.events(events);
@@ -463,6 +497,7 @@ export class GamePage {
     this.update(profile);
     this.save();
     this.screen = 'result';
+    this.menuMusic();
     this.hud.setHint(null);
     this.pause.root.hidden = true;
     const suggestions =
@@ -542,6 +577,7 @@ export class GamePage {
   }
 
   private frame(alpha: number, elapsedMs: number, speed: Speed): void {
+    this.music.update();
     if (document.visibilityState === 'visible') this.unsavedSeconds += elapsedMs / 1000;
     const run = this.run;
     if (run === null || (this.screen !== 'run' && this.screen !== 'result')) return;
@@ -574,6 +610,18 @@ export class GamePage {
     writeMuted(this.prefs, this.audio.muted);
   }
 
+  private toggleMusic(): void {
+    this.music.enabled = !this.music.enabled;
+    this.musicControl.on = this.music.enabled;
+    writeMusicOn(this.prefs, this.music.enabled);
+  }
+
+  /** The select, web and result screens' music; a run's preloads are let go. */
+  private menuMusic(): void {
+    this.music.preload([]);
+    this.music.play('menu');
+  }
+
   private togglePause(): void {
     if (this.screen !== 'run') return;
     this.pause.paused = !this.pause.paused;
@@ -587,6 +635,8 @@ export class GamePage {
       this.togglePause();
     } else if (event.key === 'm' || event.key === 'M') {
       this.toggleMute();
+    } else if (event.key === 'b' || event.key === 'B') {
+      this.toggleMusic();
     } else if (event.key === ' ' || event.key === 'Enter') {
       if (this.screen === 'web') {
         event.preventDefault();

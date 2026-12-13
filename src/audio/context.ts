@@ -8,6 +8,7 @@ export interface AudioParamLike {
   setValueAtTime(value: number, time: number): unknown;
   linearRampToValueAtTime(value: number, time: number): unknown;
   exponentialRampToValueAtTime(value: number, time: number): unknown;
+  cancelScheduledValues(time: number): unknown;
 }
 
 export interface AudioNodeLike {
@@ -40,6 +41,8 @@ export interface AudioBufferLike {
 export interface BufferSourceLike extends ScheduledSourceLike {
   buffer: AudioBufferLike | null;
   loop: boolean;
+  loopStart: number;
+  loopEnd: number;
   readonly playbackRate: AudioParamLike;
 }
 

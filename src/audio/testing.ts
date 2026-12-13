@@ -14,7 +14,7 @@ import type {
   OscillatorLike,
 } from './context';
 
-class FakeParam implements AudioParamLike {
+export class FakeParam implements AudioParamLike {
   value = 0;
   readonly calls: string[] = [];
   setValueAtTime(value: number, time: number): void {
@@ -26,6 +26,9 @@ class FakeParam implements AudioParamLike {
   }
   exponentialRampToValueAtTime(value: number, time: number): void {
     this.calls.push(`exp ${value} @${time}`);
+  }
+  cancelScheduledValues(time: number): void {
+    this.calls.push(`cancel @${time}`);
   }
 }
 
@@ -41,7 +44,7 @@ class FakeNode implements AudioNodeLike {
   }
 }
 
-class FakeSource extends FakeNode {
+export class FakeSource extends FakeNode {
   onended: (() => unknown) | null = null;
   startedAt: number | null = null;
   stoppedAt: number | null = null;
@@ -62,13 +65,15 @@ class FakeOscillator extends FakeSource implements OscillatorLike {
   readonly frequency = new FakeParam();
 }
 
-class FakeBufferSource extends FakeSource implements BufferSourceLike {
+export class FakeBufferSource extends FakeSource implements BufferSourceLike {
   buffer: AudioBufferLike | null = null;
   loop = false;
+  loopStart = 0;
+  loopEnd = 0;
   readonly playbackRate = new FakeParam();
 }
 
-class FakeGain extends FakeNode implements GainNodeLike {
+export class FakeGain extends FakeNode implements GainNodeLike {
   readonly gain = new FakeParam();
 }
 
@@ -86,6 +91,8 @@ export class FakeAudioContext implements AudioContextLike {
   readonly started: FakeSource[] = [];
   readonly gains: FakeGain[] = [];
   resumes = 0;
+  /** A decoded file's length in seconds, from its byte count; 0.5 s for any file by default. */
+  decodedSeconds: (bytes: number) => number = () => 0.5;
 
   resume(): Promise<void> {
     this.resumes++;
@@ -112,6 +119,7 @@ export class FakeAudioContext implements AudioContextLike {
   }
   decodeAudioData(data: ArrayBuffer): Promise<AudioBufferLike> {
     const samples = new Float32Array(Math.max(1, data.byteLength));
-    return Promise.resolve({ duration: 0.5, getChannelData: () => samples });
+    const duration = this.decodedSeconds(data.byteLength);
+    return Promise.resolve({ duration, getChannelData: () => samples });
   }
 }
