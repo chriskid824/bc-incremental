@@ -189,3 +189,13 @@ describe('LOCALE_NAMES', () => {
     for (const locale of LOCALES) expect(LOCALE_NAMES[locale].trim(), locale).not.toBe('');
   });
 });
+
+describe('translations', () => {
+  // A locale left as a copy of English would pass every key check, so make
+  // sure each one is really translated (names like "Combo" may stay as is).
+  it.each(LOCALES.filter((locale) => locale !== 'en'))('%s differs from English', (locale) => {
+    const keys = Object.keys(MESSAGES.en) as MessageKey[];
+    const same = keys.filter((key) => MESSAGES[locale][key] === MESSAGES.en[key]).length;
+    expect(same / keys.length).toBeLessThan(0.1);
+  });
+});
