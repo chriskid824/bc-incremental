@@ -31,6 +31,12 @@ const DRONE = { tags: ['minion', 'area'], notTags: ['projectile', 'trigger'] } a
 const TURRET = { tags: ['minion', 'projectile'] } as const;
 /** Every summon's hits. */
 const SUMMONS = { tags: ['minion'] } as const;
+/**
+ * 工兵's attack speed. The turret fires on its emitter's cadence, which only modifiers matching the
+ * drone payload's row can raise (src/sim/systems/combo.ts), so a TURRET attackSpeed changed
+ * nothing; on every summon it speeds the drones and the turret alike.
+ */
+const TURRET_SPEED = SUMMONS;
 
 /** `id` repeated `n` times: n ranks of it in a purchase order. */
 const ranks = (id: string, n: number): string[] => Array.from({ length: n }, () => id);
@@ -144,21 +150,21 @@ export const SUMMON = defineCharacter({
         }),
         mastery: mastery(),
       }),
-      // 工兵: turret damage and attack speed.
+      // 工兵: turret damage, and attack speed for the whole swarm (TURRET_SPEED).
       centerBranch('engineer', {
         r1: ranked('damage', 0.15, 4, 'increased', TURRET),
-        r2: ranked('attackSpeed', 0.06, 4, 'more', TURRET),
+        r2: ranked('attackSpeed', 0.06, 4, 'more', TURRET_SPEED),
         // 量產: +2 turrets, each −20% damage.
         a: notable('mass-production', {
           modifiers: [more('damage', -0.2, TURRET)],
           rules: [{ id: 'swarmTune', turrets: 2, dockSecMult: 1 }],
         }),
         r3: ranked('damage', 0.45, 3, 'increased', TURRET),
-        r4: ranked('attackSpeed', 0.06, 3, 'more', TURRET),
+        r4: ranked('attackSpeed', 0.06, 3, 'more', TURRET_SPEED),
         // 前哨: the turrets sit at radius 220, reaching farther (E4 turretRadius).
         b: notable('outpost', { rules: [{ id: 'outpost', turretRadius: 220 }] }),
         r5: ranked('damage', 0.45, 3, 'increased', TURRET),
-        r6: ranked('attackSpeed', 0.06, 3, 'more', TURRET),
+        r6: ranked('attackSpeed', 0.06, 3, 'more', TURRET_SPEED),
         // 集火指令: every summon goes for the enemy with the most hp (E4 summonHighestHp), +25%
         // damage (答案：Boss).
         c: answers(
