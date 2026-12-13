@@ -29,11 +29,22 @@ export const MAX_SAVE_BYTES = 8 * 1024 * 1024;
 /** The largest report the check mode saves, in UTF-8 bytes. */
 export const MAX_REPORT_BYTES = 64 * 1024;
 
+/** The game window, as the bridge's window calls reach it (main.ts; bridge version 3). */
+export interface ShellWindow {
+  /** Whether the game window is fullscreen; false before it exists. */
+  isFullScreen(): boolean;
+  /** Turns fullscreen on or off; the shell remembers it for the next start. */
+  setFullScreen(on: boolean): void;
+  /** Quits the game, after the page has its answer. */
+  quit(): void;
+}
+
 /** What the handlers answer from. */
 export interface HandlerDeps {
   readonly info: () => ShellInfo;
   readonly saves: Pick<SaveFiles, 'read' | 'write' | 'list'>;
   readonly steam: Pick<SteamSession, 'unlock' | 'isUnlocked' | 'clear' | 'openOverlay'>;
+  readonly window: ShellWindow;
   /** `--steam-check`: without it, every bc:check:* call gets its fallback. */
   readonly checkMode: boolean;
   /** Saves a report as `<userData>/steam-check/report-<stamp>.txt`. */
@@ -76,8 +87,8 @@ const NONE: readonly never[] = Object.freeze([]);
 
 /**
  * Each channel's handler: the shell info and void calls fall back to null, a save's read and its
- * write to a failed result naming the channel, Steam to false, lists to an empty list. Outside the
- * check mode a bc:check:* handler answers its fallback.
+ * write to a failed result naming the channel, Steam and the window's fullscreen to false, lists
+ * to an empty list. Outside the check mode a bc:check:* handler answers its fallback.
  */
 export function createHandlers(deps: HandlerDeps): Readonly<Record<Channel, SyncHandler>> {
   const check = (handle: SyncHandler['handle'], fallback: unknown): SyncHandler => ({
@@ -101,6 +112,22 @@ export function createHandlers(deps: HandlerDeps): Readonly<Record<Channel, Sync
     [CHANNELS.achIsUnlocked]: {
       handle: (id) => isAchievementId(id) && deps.steam.isUnlocked(id),
       fallback: false,
+    },
+    [CHANNELS.windowIsFullScreen]: { handle: () => deps.window.isFullScreen(), fallback: false },
+    [CHANNELS.windowSetFullScreen]: {
+      handle: (on) => {
+        if (typeof on !== 'boolean') return deps.window.isFullScreen();
+        deps.window.setFullScreen(on);
+        return on;
+      },
+      fallback: false,
+    },
+    [CHANNELS.windowQuit]: {
+      handle: () => {
+        deps.window.quit();
+        return null;
+      },
+      fallback: null,
     },
     [CHANNELS.checkClear]: check((id) => isAchievementId(id) && deps.steam.clear(id), false),
     [CHANNELS.checkOverlay]: check((dialog) => {

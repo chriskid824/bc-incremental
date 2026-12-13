@@ -11,11 +11,16 @@
  * panel (design §2.2): clearing the achievement, the overlay's dialogs, the save files, and the
  * report saved beside them in userData's steam-check/ folder.
  *
+ * The window opens fullscreen or not as userData's window.json says (./windowState.ts; a release
+ * defaults to fullscreen): F11 and Alt+Enter switch it here, before the page sees the keys, and so
+ * does the settings panel through the bridge. A release has no application menu: Alt would show
+ * it, and its Reload, developer tools and zoom are no player's business.
+ *
  * Never restartAppIfNecessary (this is a dev run from a terminal), and never
  * disableHardwareAcceleration (it can break the overlay; C9/F7).
  */
 
-import { BrowserWindow, app, dialog, ipcMain, session, shell } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, session, shell } from 'electron';
 import type { WebContents } from 'electron';
 import { existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -37,6 +42,13 @@ import { openSaveFiles, writeReport } from './saveFiles';
 import { builtRelease } from './release';
 import { startSteam } from './steam';
 import type { SteamworksModule } from './steam';
+import {
+  defaultWindowState,
+  isFullScreenKey,
+  readWindowState,
+  windowStateFile,
+  writeWindowState,
+} from './windowState';
 
 /**
  * The one permission the page may have, in every mode: writing the clipboard (only [Copy report],
@@ -83,6 +95,16 @@ function start(): void {
   const saveDir = saveDirOf(userData);
   const saves = openSaveFiles(saveDir);
   let game: WebContents | null = null;
+  const gameWindow = (): BrowserWindow | null =>
+    game === null ? null : BrowserWindow.fromWebContents(game);
+  // The fullscreen choice, read before the window opens in it.
+  const windowFile = windowStateFile(userData);
+  let windowState = readWindowState(windowFile, defaultWindowState(build.release));
+  const rememberFullScreen = (fullScreen: boolean): void => {
+    if (windowState.fullScreen === fullScreen) return;
+    windowState = { fullScreen };
+    writeWindowState(windowFile, windowState);
+  };
   const info = (): ShellInfo => ({
     bridgeVersion: BRIDGE_VERSION,
     checkMode: args.checkMode,
@@ -128,6 +150,12 @@ function start(): void {
           : saveDir,
       ),
     recentErrors: () => errors.list(),
+    window: {
+      isFullScreen: () => gameWindow()?.isFullScreen() ?? false,
+      setFullScreen: (on) => gameWindow()?.setFullScreen(on),
+      // After the page has its answer: quitting closes the window, and so the page.
+      quit: () => setImmediate(() => app.quit()),
+    },
   });
   for (const [channel, { handle, fallback }] of Object.entries(handlers)) {
     registerSync(ipcMain, channel as Channel, handle, fallback, (event) =>
@@ -150,6 +178,7 @@ function start(): void {
     );
     pages.setPermissionCheckHandler((_contents, permission) => permission === PERMITTED);
 
+    if (build.release !== 'dev' && process.platform !== 'darwin') Menu.setApplicationMenu(null);
     const page = join(pageDir, build.page);
     if (!existsSync(page)) {
       dialog.showErrorBox(build.title, `${page} is missing: run npm run build:electron.`);
@@ -159,6 +188,7 @@ function start(): void {
     const window = new BrowserWindow({
       width: 1280,
       height: 800,
+      fullscreen: windowState.fullScreen,
       backgroundColor: '#0b0d12',
       autoHideMenuBar: true,
       webPreferences: {
@@ -170,6 +200,14 @@ function start(): void {
     });
     const contents = window.webContents;
     game = contents;
+    window.on('enter-full-screen', () => rememberFullScreen(true));
+    window.on('leave-full-screen', () => rememberFullScreen(false));
+    // Before the page and the menu: a game switches fullscreen on F11 and Alt+Enter.
+    contents.on('before-input-event', (event, input) => {
+      if (!isFullScreenKey(input)) return;
+      event.preventDefault();
+      window.setFullScreen(!window.isFullScreen());
+    });
     // Only a reload of the game page itself gets through (isSamePage).
     contents.on('will-navigate', (event, url) => {
       if (!isSamePage(url, contents.getURL())) event.preventDefault();

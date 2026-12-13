@@ -17,6 +17,12 @@ export const CHANNELS = {
   achUnlock: 'bc:ach:unlock',
   /** Whether Steam has the achievement unlocked. */
   achIsUnlocked: 'bc:ach:is-unlocked',
+  /** Whether the game window is fullscreen (bridge version 3). */
+  windowIsFullScreen: 'bc:window:is-full-screen',
+  /** Fullscreen on or off, remembered for the next start; answers the state asked for. */
+  windowSetFullScreen: 'bc:window:set-full-screen',
+  /** Quits the game once the answer is back. */
+  windowQuit: 'bc:window:quit',
   /** Steam's clear of one achievement; answers whether it was accepted. */
   checkClear: 'bc:check:clear',
   /** Opens Steam's overlay on one dialog, `achievements` or `friends`. */

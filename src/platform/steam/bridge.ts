@@ -2,9 +2,9 @@
  * The bridge between the Steam build's page and its Electron shell (docs/v3 C9 design §1.3). The
  * shell's preload exposes one frozen NativeBridge on the page's global object under
  * NATIVE_BRIDGE_KEY, with contextIsolation and the sandbox on (ARCH §11's minimal API: storage,
- * achievements, steamInfo); each call is a synchronous IPC to the main process, which owns the
- * save files and steamworks.js. Types and constants only, no DOM and no globals: the page
- * (./index.ts) and the preload both import this module.
+ * achievements, steamInfo, and since version 3 the game window); each call is a synchronous IPC to
+ * the main process, which owns the save files, steamworks.js and the window. Types and constants
+ * only, no DOM and no globals: the page (./index.ts) and the preload both import this module.
  */
 
 import type { SaveReadResult, SaveSlot } from '../storage';
@@ -12,10 +12,11 @@ import type { SaveReadResult, SaveSlot } from '../storage';
 export const NATIVE_BRIDGE_KEY = 'bcNative';
 /**
  * Version 2 reads a save slot as a SaveReadResult, so that a file the shell could not read never
- * reaches the page as an empty slot (version 1 answered null for both). The shell and the page ship
- * together, and a page refuses a bridge of another version (MissingBridgeError).
+ * reaches the page as an empty slot (version 1 answered null for both). Version 3 adds `window`,
+ * the settings panel's fullscreen and quit. The shell and the page ship together, and a page
+ * refuses a bridge of another version (MissingBridgeError).
  */
-export const BRIDGE_VERSION = 2;
+export const BRIDGE_VERSION = 3;
 
 export type SteamStatus =
   | {
@@ -28,7 +29,7 @@ export type SteamStatus =
   | { readonly ok: false; readonly stage: 'load' | 'init'; readonly error: string };
 
 export interface ShellInfo {
-  readonly bridgeVersion: 2;
+  readonly bridgeVersion: 3;
   readonly checkMode: boolean;
   readonly steam: SteamStatus;
   /** Empty unless Steam started. */
@@ -69,7 +70,7 @@ export interface SaveFileInfo {
 }
 
 export interface NativeBridge {
-  readonly version: 2;
+  readonly version: 3;
   steamInfo(): ShellInfo;
   readonly storage: {
     /**
@@ -80,8 +81,21 @@ export interface NativeBridge {
     write(slot: SaveSlot, text: string): SaveWriteResult;
   };
   readonly achievements: { unlock(id: string): boolean; isUnlocked(id: string): boolean };
+  /** The game window (version 3). */
+  readonly window: WindowBridge;
   /** Only under `--steam-check`. */
   readonly check?: CheckBridge;
+}
+
+/**
+ * The game window's calls (version 3): fullscreen, which the shell also remembers for the next
+ * start (electron/windowState.ts), and quitting the game.
+ */
+export interface WindowBridge {
+  isFullScreen(): boolean;
+  /** Answers the state asked for; the window gets there a moment later. */
+  setFullScreen(on: boolean): boolean;
+  quit(): void;
 }
 
 /** The Steam check's extra calls (C9/F13), refused by the main process outside check mode. */

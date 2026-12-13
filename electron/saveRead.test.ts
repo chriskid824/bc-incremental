@@ -118,6 +118,7 @@ function chain(held: ReadonlyMap<string, number>) {
     saveReport: unused,
     showSaves: unused,
     recentErrors: unused,
+    window: { isFullScreen: unused, setFullScreen: unused, quit: unused },
   });
   // The preload's storage, its sendSync answered by the handlers as registerSync would.
   const bridge: NativeBridge['storage'] = {

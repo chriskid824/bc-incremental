@@ -47,7 +47,7 @@ function event(sender: unknown, url: string | null, parent: unknown = null): Syn
   return { sender, senderFrame: url === null ? null : { url, parent }, returnValue: UNSET };
 }
 
-const INFO = { bridgeVersion: 2, checkMode: false } as ShellInfo;
+const INFO = { bridgeVersion: 3, checkMode: false } as ShellInfo;
 const SAVE_FILES: readonly SaveFileInfo[] = [
   { name: 'main.json', bytes: 812, modified: '2026-10-23T09:00:00.000Z' },
 ];
@@ -73,6 +73,11 @@ function deps(checkMode = false) {
     saveReport: vi.fn((_text: string): ReportResult => ({ ok: true, where: REPORT_FILE })),
     showSaves: vi.fn(() => {}),
     recentErrors: vi.fn(() => ERRORS),
+    window: {
+      isFullScreen: vi.fn(() => true),
+      setFullScreen: vi.fn((_on: boolean) => {}),
+      quit: vi.fn(() => {}),
+    },
   } satisfies HandlerDeps;
 }
 
@@ -90,6 +95,9 @@ function reached(given: ReturnType<typeof deps>): string[] {
     saveReport: given.saveReport,
     showSaves: given.showSaves,
     recentErrors: given.recentErrors,
+    'window.isFullScreen': given.window.isFullScreen,
+    'window.setFullScreen': given.window.setFullScreen,
+    'window.quit': given.window.quit,
   };
   return Object.entries(fakes)
     .filter(([, fake]) => fake.mock.calls.length > 0)
@@ -117,7 +125,7 @@ function registered(given = deps()) {
 
 /**
  * Each channel's fallback (§1.3): the shell info and void calls null, a save's read and write
- * not-ok with an error (bridge version 2's read), Steam false, lists empty.
+ * not-ok with an error (bridge version 2's read), Steam and fullscreen false, lists empty.
  */
 const FALLBACKS: Readonly<Record<Channel, unknown>> = {
   [CHANNELS.info]: null,
@@ -125,6 +133,9 @@ const FALLBACKS: Readonly<Record<Channel, unknown>> = {
   [CHANNELS.saveWrite]: { ok: false, error: 'bc:save:write failed' },
   [CHANNELS.achUnlock]: false,
   [CHANNELS.achIsUnlocked]: false,
+  [CHANNELS.windowIsFullScreen]: false,
+  [CHANNELS.windowSetFullScreen]: false,
+  [CHANNELS.windowQuit]: null,
   [CHANNELS.checkClear]: false,
   [CHANNELS.checkOverlay]: null,
   [CHANNELS.checkSaves]: [],
@@ -140,6 +151,9 @@ const VALID_ARGS: Readonly<Record<Channel, readonly unknown[]>> = {
   [CHANNELS.saveWrite]: ['main', 'x'],
   [CHANNELS.achUnlock]: ['ACH_WIN_ONE_GAME'],
   [CHANNELS.achIsUnlocked]: ['ACH_WIN_ONE_GAME'],
+  [CHANNELS.windowIsFullScreen]: [],
+  [CHANNELS.windowSetFullScreen]: [true],
+  [CHANNELS.windowQuit]: [],
   [CHANNELS.checkClear]: ['ACH_WIN_ONE_GAME'],
   [CHANNELS.checkOverlay]: ['achievements'],
   [CHANNELS.checkSaves]: [],
@@ -232,6 +246,22 @@ describe('createHandlers', () => {
     expect(call(CHANNELS.saveWrite, 'main', 'x'.repeat(MAX_SAVE_BYTES))).toEqual({ ok: true });
     expect(call(CHANNELS.saveWrite, 'main', 'é'.repeat(MAX_SAVE_BYTES / 2))).toEqual({ ok: true });
     expect(given.saves.write).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes the window's calls through, fullscreen's only with a boolean", () => {
+    const { call, deps: given } = registered();
+    expect(call(CHANNELS.windowIsFullScreen)).toBe(true);
+    expect(call(CHANNELS.windowSetFullScreen, false)).toBe(false);
+    expect(call(CHANNELS.windowSetFullScreen, true, 'extra')).toBe(true);
+    expect(given.window.setFullScreen.mock.calls).toEqual([[false], [true]]);
+    // Anything else changes nothing and answers the window as it is.
+    given.window.isFullScreen.mockReturnValue(false);
+    for (const on of ['true', 1, null, undefined, { on: true }]) {
+      expect(call(CHANNELS.windowSetFullScreen, on), String(on)).toBe(false);
+    }
+    expect(given.window.setFullScreen).toHaveBeenCalledTimes(2);
+    expect(call(CHANNELS.windowQuit, 'now')).toBeNull();
+    expect(given.window.quit.mock.calls).toEqual([[]]);
   });
 
   it('checks an achievement id before Steam sees it', () => {
@@ -350,6 +380,9 @@ describe('registerSync', () => {
     failing.saveReport.mockImplementation(thrown);
     failing.showSaves.mockImplementation(thrown);
     failing.recentErrors.mockImplementation(thrown);
+    failing.window.isFullScreen.mockImplementation(thrown);
+    failing.window.setFullScreen.mockImplementation(thrown);
+    failing.window.quit.mockImplementation(thrown);
     const { call, log } = registered(failing);
     expect(call(CHANNELS.info)).toBeNull();
     expect(call(CHANNELS.saveRead, 'main')).toEqual({ ok: false, error: 'bc:save:read failed' });
@@ -359,11 +392,14 @@ describe('registerSync', () => {
     });
     expect(call(CHANNELS.achUnlock, 'ACH_WIN_ONE_GAME')).toBe(false);
     expect(call(CHANNELS.achIsUnlocked, 'ACH_WIN_ONE_GAME')).toBe(false);
+    expect(call(CHANNELS.windowIsFullScreen)).toBe(false);
+    expect(call(CHANNELS.windowSetFullScreen, true)).toBe(false);
+    expect(call(CHANNELS.windowQuit)).toBeNull();
     for (const channel of CHECK_CHANNELS) {
       expect(call(channel, ...VALID_ARGS[channel]), channel).toEqual(FALLBACKS[channel]);
     }
-    expect(reached(failing)).toHaveLength(11);
-    expect(log).toHaveBeenCalledTimes(11);
+    expect(reached(failing)).toHaveLength(14);
+    expect(log).toHaveBeenCalledTimes(14);
     expect(log.mock.calls[0]?.[0]).toMatch(/^bc:info failed: Error: disk on fire/);
     expect(log.mock.calls.at(-1)?.[0]).toMatch(/^bc:check:errors failed: Error: disk on fire/);
   });

@@ -1,11 +1,11 @@
 /**
  * The web build's platform (docs/ARCHITECTURE.md §7; docs/v3 C9 design §1.1): the save slots in
- * localStorage, or in memory when the page may not use it; achievements in a local record; and
- * the web playtest's analytics policy.
+ * localStorage, or in memory when the page may not use it; achievements in a local record; the
+ * web playtest's analytics policy; and the browser's Fullscreen API for the window.
  */
 
 import { LocalAchievements } from './achievements';
-import { openKeyValueStore, pageLocalStorage } from './platform';
+import { browserGameWindow, openKeyValueStore, pageLocalStorage } from './platform';
 import type { AnalyticsPolicy, Platform, PlatformSetup } from './platform';
 import { LocalSaveStorage, MemorySaveStorage } from './storage';
 import type { SaveStorage } from './storage';
@@ -27,6 +27,7 @@ export function createWebPlatform(
     storage: openStorage(env, setup.savePrefix),
     achievements: new LocalAchievements(openKeyValueStore(env.localStorage)),
     analytics: setup.analytics(WEB_ANALYTICS_POLICY),
+    window: browserGameWindow(),
   };
 }
 

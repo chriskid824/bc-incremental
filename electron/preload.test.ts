@@ -27,7 +27,7 @@ vi.mock('electron', () => electron);
 
 /** A ShellInfo, as far as the preload reads it. */
 function infoOf(checkMode: boolean): unknown {
-  return { bridgeVersion: 2, checkMode };
+  return { bridgeVersion: 3, checkMode };
 }
 
 /** Main's answer on each channel: `answer:<channel>`, and `info` on bc:info. */
@@ -78,6 +78,9 @@ const SENDS: Record<string, readonly [string, number]> = {
   'storage.write': [CHANNELS.saveWrite, 2],
   'achievements.unlock': [CHANNELS.achUnlock, 1],
   'achievements.isUnlocked': [CHANNELS.achIsUnlocked, 1],
+  'window.isFullScreen': [CHANNELS.windowIsFullScreen, 0],
+  'window.setFullScreen': [CHANNELS.windowSetFullScreen, 1],
+  'window.quit': [CHANNELS.windowQuit, 0],
   'check.clearAchievement': [CHANNELS.checkClear, 1],
   'check.openOverlay': [CHANNELS.checkOverlay, 1],
   'check.listSaves': [CHANNELS.checkSaves, 0],
@@ -87,7 +90,7 @@ const SENDS: Record<string, readonly [string, number]> = {
 };
 
 /** The functions that return nothing, whatever main answers. */
-const VOID = ['check.openOverlay', 'check.showSaves'];
+const VOID = ['check.openOverlay', 'check.showSaves', 'window.quit'];
 
 const MINIMAL = Object.keys(SENDS).filter((name) => !name.startsWith('check.'));
 
@@ -96,15 +99,28 @@ describe('the preload', () => {
     const { key, bridge, loadCalls } = await load(false);
     expect(key).toBe(NATIVE_BRIDGE_KEY);
     expect(key).toBe('bcNative');
-    expect(Object.keys(bridge).sort()).toEqual(['achievements', 'steamInfo', 'storage', 'version']);
+    expect(Object.keys(bridge).sort()).toEqual([
+      'achievements',
+      'steamInfo',
+      'storage',
+      'version',
+      'window',
+    ]);
     expect(Object.keys(bridge.storage as object).sort()).toEqual(['read', 'write']);
     expect(Object.keys(bridge.achievements as object).sort()).toEqual(['isUnlocked', 'unlock']);
+    expect(Object.keys(bridge.window as object).sort()).toEqual([
+      'isFullScreen',
+      'quit',
+      'setFullScreen',
+    ]);
     expect(bridge.version).toBe(BRIDGE_VERSION);
-    // Version 2: a read answers a SaveReadResult (src/platform/storage.ts), the page refusing 1.
-    expect(bridge.version).toBe(2);
+    // Version 3 adds window (the settings panel's fullscreen and quit); since 2 a read answers a
+    // SaveReadResult (src/platform/storage.ts).
+    expect(bridge.version).toBe(3);
     expect(Object.isFrozen(bridge)).toBe(true);
     expect(Object.isFrozen(bridge.storage)).toBe(true);
     expect(Object.isFrozen(bridge.achievements)).toBe(true);
+    expect(Object.isFrozen(bridge.window)).toBe(true);
     expect([...walk(bridge).functions.keys()].sort()).toEqual(MINIMAL.sort());
     // The design's one bc:info, to learn whether this is the check mode, and nothing else.
     expect(loadCalls).toEqual([[CHANNELS.info]]);
@@ -120,6 +136,7 @@ describe('the preload', () => {
       'steamInfo',
       'storage',
       'version',
+      'window',
     ]);
     const check: Record<keyof CheckBridge, true> = {
       clearAchievement: true,
@@ -194,6 +211,8 @@ describe('the preload', () => {
       [CHANNELS.checkSaves]: files,
       [CHANNELS.checkReport]: saved,
       [CHANNELS.checkErrors]: errors,
+      [CHANNELS.windowIsFullScreen]: false,
+      [CHANNELS.windowSetFullScreen]: false,
     };
     electron.ipcRenderer.sendSync.mockImplementation((channel: string) =>
       Object.hasOwn(answers, channel) ? answers[channel] : true,
@@ -202,6 +221,9 @@ describe('the preload', () => {
     expect(shell.storage.read('backup')).toBe(read);
     expect(shell.achievements.unlock('ACH_WIN_ONE_GAME')).toBe(true);
     expect(shell.achievements.isUnlocked('ACH_WIN_ONE_GAME')).toBe(true);
+    expect(shell.window.isFullScreen()).toBe(false);
+    expect(shell.window.setFullScreen(true)).toBe(false);
+    expect(shell.window.quit()).toBeUndefined();
     const check = shell.check;
     if (check === undefined) throw new Error('no check in the check mode');
     expect(check.clearAchievement('ACH_WIN_ONE_GAME')).toBe(false);
@@ -215,6 +237,9 @@ describe('the preload', () => {
       [CHANNELS.saveRead, 'backup'],
       [CHANNELS.achUnlock, 'ACH_WIN_ONE_GAME'],
       [CHANNELS.achIsUnlocked, 'ACH_WIN_ONE_GAME'],
+      [CHANNELS.windowIsFullScreen],
+      [CHANNELS.windowSetFullScreen, true],
+      [CHANNELS.windowQuit],
       [CHANNELS.checkClear, 'ACH_WIN_ONE_GAME'],
       [CHANNELS.checkOverlay, 'friends'],
       [CHANNELS.checkSaves],
