@@ -79,7 +79,7 @@ describe('a coef-scaled field in a hand description (D10, §4.7)', () => {
       `key '${SUMMON}' (src/i18n/web.zh-TW.json): quotes ×1.45, which the fusion's coef scales; write {damageMore} in its place`,
     ]);
     expect(issuesOf(LIGHTNING, literal)).toEqual([
-      `key '${LIGHTNING}' (src/i18n/web.zh-TW.json): placeholders {chainCountMultiplier} differ from en's none; use the same placeholders in both locales`,
+      `key '${LIGHTNING}' (src/i18n/web.zh-TW.json): placeholders {chainCountMultiplier} differ from en's none; use the same placeholders in every locale`,
       `key '${LIGHTNING}' (src/i18n/web.en.json): quotes ×2, which the fusion's coef scales; write {chainCountMultiplier} in its place`,
     ]);
   });

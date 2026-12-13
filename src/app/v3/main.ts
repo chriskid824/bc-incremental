@@ -1,28 +1,27 @@
 /**
- * Entry point of the v3 game page (game.html): the locale (the browser's, or `?lang=`), the
+ * Entry point of the v3 game page (game.html): the locale (./locale.ts), the
  * PixiJS application, the registered v3 content and the save v2 store, then the page itself
  * (game.ts). The M1 page (index.html, src/app/main.ts) is a separate entry and unchanged.
  */
 
 import { Application } from 'pixi.js';
 import { loadContent } from '../../data/web';
-import { LOCALES, pickLocale, setLocale, t } from '../../i18n';
+import { setLocale, t } from '../../i18n';
 import type { Locale } from '../../i18n';
+import { pageLocalStorage } from '../../platform/platform';
 import { COLORS } from '../../render/palette';
 import { injectStyle } from '../../ui/style';
 import { injectGameStyle } from '../../ui/v3/gameStyle';
 import { GamePage } from './game';
+import { bridgeSteamLanguage, chooseLocale, readPickedLocale, storePickedLocale } from './locale';
 import { openGameServices } from './store';
 
-function isLocale(tag: string): tag is Locale {
-  return (LOCALES as readonly string[]).includes(tag);
-}
-
-/** The browser's language, or `?lang=` in the page URL (e.g. `?lang=zh-TW`) to override it. */
-function chooseLocale(): Locale {
-  const requested = new URLSearchParams(window.location.search).get('lang');
-  if (requested !== null && isLocale(requested)) return requested;
-  return pickLocale(navigator.languages.length > 0 ? navigator.languages : [navigator.language]);
+/** Stores the player's pick and reloads the page in it; `?lang=` would win, so it is dropped. */
+function switchLocale(locale: Locale): void {
+  storePickedLocale(pageLocalStorage, locale);
+  const url = new URL(window.location.href);
+  url.searchParams.delete('lang');
+  window.location.replace(url.href);
 }
 
 function showFatal(root: HTMLElement, error: unknown): void {
@@ -48,11 +47,24 @@ async function main(root: HTMLElement, locale: Locale): Promise<void> {
   root.appendChild(app.canvas);
   const content = loadContent();
   const { store, achievements } = openGameServices(content);
-  const page = new GamePage({ root, app, locale, content, store, achievements });
+  const page = new GamePage({
+    root,
+    app,
+    locale,
+    content,
+    store,
+    achievements,
+    onLocale: switchLocale,
+  });
   page.start();
 }
 
-const locale = chooseLocale();
+const locale = chooseLocale({
+  url: new URLSearchParams(window.location.search).get('lang'),
+  picked: readPickedLocale(pageLocalStorage),
+  steam: bridgeSteamLanguage(window),
+  browser: navigator.languages.length > 0 ? navigator.languages : [navigator.language],
+});
 setLocale(locale);
 document.documentElement.lang = locale;
 

@@ -384,6 +384,7 @@
   "select.bestWave": "最遠第 {wave} 波",
   "select.hint": "點一張卡，或按 Space 選目前的角色",
   "select.codex": "融合圖鑑",
+  "select.language": "語言",
   "codex.title": "融合圖鑑",
   "codex.count": "已發現 {found} / {total}",
   "codex.close": "關閉",

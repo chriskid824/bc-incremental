@@ -4,7 +4,19 @@ import { AFFIX_IDS } from '../data/affixes';
 import { STAT_IDS } from '../data/stats';
 import { TALENTS } from '../data/talents';
 import { BANNER_KEYS } from '../ui/banner';
-import { LOCALES, MESSAGES, fill, getLocale, isMessageKey, pickLocale, setLocale, t } from '.';
+import {
+  LOCALE_NAMES,
+  LOCALES,
+  MESSAGES,
+  fill,
+  getLocale,
+  isMessageKey,
+  matchLocale,
+  pickLocale,
+  setLocale,
+  steamLocale,
+  t,
+} from '.';
 import type { MessageKey } from '.';
 import en from './en.json';
 import webEn from './web.en.json';
@@ -138,11 +150,42 @@ describe('pickLocale', () => {
     }
   });
 
+  it('maps other Chinese tags to zh-CN, any Portuguese to pt-BR and any Spanish to es', () => {
+    for (const tag of ['zh', 'zh-CN', 'zh-Hans', 'zh-Hans-TW', 'zh-SG']) {
+      expect(pickLocale([tag]), tag).toBe('zh-CN');
+    }
+    expect(pickLocale(['pt-PT'])).toBe('pt-BR');
+    expect(pickLocale(['pt'])).toBe('pt-BR');
+    expect(pickLocale(['es-MX'])).toBe('es');
+    expect(pickLocale(['de-AT'])).toBe('de');
+    expect(pickLocale(['ja-JP'])).toBe('ja');
+    expect(pickLocale(['ko-KR'])).toBe('ko');
+  });
+
   it('takes the first supported tag and falls back to English', () => {
-    expect(pickLocale(['fr-FR', 'zh-TW', 'en-US'])).toBe('zh-TW');
+    expect(pickLocale(['it-IT', 'fr-FR', 'en-US'])).toBe('fr');
     expect(pickLocale(['en-GB', 'zh-TW'])).toBe('en');
-    expect(pickLocale(['zh-CN', 'ja'])).toBe('en');
-    expect(pickLocale(['zh-Hans-TW'])).toBe('en');
+    expect(pickLocale(['it', 'nl'])).toBe('en');
     expect(pickLocale([])).toBe('en');
+    expect(matchLocale(['it', 'nl'])).toBeNull();
+  });
+});
+
+describe('steamLocale', () => {
+  it("maps Steam's API language names to the shipped locales", () => {
+    expect(steamLocale('english')).toBe('en');
+    expect(steamLocale('tchinese')).toBe('zh-TW');
+    expect(steamLocale('schinese')).toBe('zh-CN');
+    expect(steamLocale('koreana')).toBe('ko');
+    expect(steamLocale('latam')).toBe('es');
+    expect(steamLocale('brazilian')).toBe('pt-BR');
+    expect(steamLocale('italian')).toBeNull();
+    expect(steamLocale('toString')).toBeNull();
+  });
+});
+
+describe('LOCALE_NAMES', () => {
+  it('names every locale', () => {
+    for (const locale of LOCALES) expect(LOCALE_NAMES[locale].trim(), locale).not.toBe('');
   });
 });

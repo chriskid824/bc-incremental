@@ -35,7 +35,7 @@ import {
 } from '../data/web';
 import type { AssembledWeb, Content, WebScope } from '../data/web';
 import { fixtureContent } from '../data/web/testing';
-import { LOCALES, MESSAGES } from '../i18n';
+import { LOCALES } from '../i18n';
 import type { Locale } from '../i18n';
 import {
   buyabilityIssues,
@@ -46,19 +46,19 @@ import {
 } from '../meta/web';
 import { previewCard } from '../ui/web/card';
 import type { PreviewCard } from '../ui/web/card';
-import { textIssues } from '../ui/web/check';
+import { shippedLookups, textIssues } from '../ui/web/check';
+import type { LocaleLookups } from '../ui/web/check';
 import { webSvg } from '../ui/web/svg';
 import type { SvgIssue } from '../ui/web/svg';
 import { fixtureLookups } from '../ui/web/testing';
-import { describeNode, messageLookup } from '../ui/web/text';
-import type { TextLookup } from '../ui/web/text';
+import { describeNode } from '../ui/web/text';
 
 /** What the viewer shows: the registered content, or the fixture with its text. */
 interface Source {
   readonly name: string;
   readonly content: Content;
   readonly firstPick: string;
-  readonly lookups: Readonly<Record<Locale, TextLookup>>;
+  readonly lookups: LocaleLookups;
   readonly ids: string;
   readonly layouts: Readonly<Record<CharacterId, string>>;
 }
@@ -107,7 +107,7 @@ function source(): Source {
       acceptedFails: ACCEPTED_FAILS,
     },
     firstPick: FIRST_PICK,
-    lookups: { en: messageLookup(MESSAGES.en), 'zh-TW': messageLookup(MESSAGES['zh-TW']) },
+    lookups: shippedLookups(),
     ...snapshots(''),
   };
 }
@@ -335,7 +335,7 @@ function start(root: HTMLElement): void {
         web === undefined
           ? `<p class="empty">No character has a center in this scope yet (製作中). Open <a href="?fixture">?fixture</a> for the fixture's webs.</p>`
           : webSvg(layoutWeb(web), web, placed, {
-              lookup: src.lookups[state.labels],
+              lookup: src.lookups[state.labels] ?? src.lookups.en,
               collapsed: state.collapsed,
             })
       }</section>` +

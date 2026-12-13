@@ -14,8 +14,8 @@ import { FULL_SCOPE } from '../../data/web/scope';
 import { fixtureContent } from '../../data/web/testing';
 import { NAMED_KINDS } from '../../data/web/types';
 import type { AssembledWeb, WebNode } from '../../data/web/types';
-import { MESSAGES } from '../../i18n';
-import type { Locale } from '../../i18n';
+import { MESSAGES, SOURCE_LOCALES } from '../../i18n';
+import type { Locale, SourceLocale } from '../../i18n';
 import { messageLookup } from './text';
 import type { TextLookup } from './text';
 
@@ -170,8 +170,8 @@ function descOf(web: AssembledWeb, node: WebNode): Text | null {
 }
 
 /** The fixture's content keys in both locales, from its full-scope webs. */
-function contentKeys(): Readonly<Record<Locale, Record<string, string>>> {
-  const keys: Record<Locale, Record<string, string>> = { en: {}, 'zh-TW': {} };
+function contentKeys(): Readonly<Record<SourceLocale, Record<string, string>>> {
+  const keys: Record<SourceLocale, Record<string, string>> = { en: {}, 'zh-TW': {} };
   const put = (key: string, [en, zh]: Text): void => {
     keys.en[key] = en;
     keys['zh-TW'][key] = zh;
@@ -209,7 +209,7 @@ function contentKeys(): Readonly<Record<Locale, Record<string, string>>> {
 }
 
 /** Fresh copies of each locale's messages with the fixture's content keys, for a test to patch. */
-export function fixtureMessages(): Record<Locale, Record<string, string>> {
+export function fixtureMessages(): Record<SourceLocale, Record<string, string>> {
   const keys = contentKeys();
   return {
     en: { ...shippedMessages('en'), ...keys.en },
@@ -231,7 +231,9 @@ export function shippedMessages(locale: Locale): Record<string, string> {
 
 /** One lookup per locale over `messages` (default: fixtureMessages()). */
 export function fixtureLookups(
-  messages: Readonly<Record<Locale, Readonly<Record<string, string>>>> = fixtureMessages(),
-): Readonly<Record<Locale, TextLookup>> {
-  return { en: messageLookup(messages.en), 'zh-TW': messageLookup(messages['zh-TW']) };
+  messages: Readonly<Record<SourceLocale, Readonly<Record<string, string>>>> = fixtureMessages(),
+): Readonly<Record<SourceLocale, TextLookup>> {
+  return Object.fromEntries(
+    SOURCE_LOCALES.map((locale) => [locale, messageLookup(messages[locale])]),
+  ) as Record<SourceLocale, TextLookup>;
 }

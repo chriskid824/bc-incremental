@@ -96,12 +96,15 @@ export interface GamePageOptions {
   readonly achievements?: Achievements;
   /** The scope the webs are assembled in; gameScope(FLAVOR) when omitted. */
   readonly scope?: WebScope;
+  /** Switches to the language the player picked; the select screen shows no picker without it. */
+  readonly onLocale?: (locale: Locale) => void;
 }
 
 export class GamePage {
   private readonly root: HTMLElement;
   private readonly app: Application;
   private readonly locale: Locale;
+  private readonly onLocale: ((locale: Locale) => void) | null;
   private readonly content: Content;
   private readonly store: ProfileStore;
   private readonly achievements: Achievements | null;
@@ -141,6 +144,7 @@ export class GamePage {
     this.root = options.root;
     this.app = options.app;
     this.locale = options.locale;
+    this.onLocale = options.onLocale ?? null;
     this.content = options.content;
     this.store = options.store;
     this.achievements = options.achievements ?? null;
@@ -302,6 +306,7 @@ export class GamePage {
       mountPreview: mountCardPreview(this.stills),
       onPick: (c) => this.pick(c),
       codex: () => codexModel(this.profile.account.codex, this.scope),
+      ...(this.onLocale === null ? {} : { locale: this.locale, onLocale: this.onLocale }),
     });
     this.root.append(this.select.root);
   }

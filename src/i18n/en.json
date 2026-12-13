@@ -384,6 +384,7 @@
   "select.bestWave": "Best wave {wave}",
   "select.hint": "Click a card, or Space for the highlighted one",
   "select.codex": "Fusion codex",
+  "select.language": "Language",
   "codex.title": "Fusion codex",
   "codex.count": "{found} / {total} found",
   "codex.close": "Close",

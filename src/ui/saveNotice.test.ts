@@ -10,7 +10,6 @@ import { formatNum } from '../core/format';
 import { num } from '../core/num';
 import { loadContent } from '../data/web';
 import { LOCALES, MESSAGES, setLocale, t } from '../i18n';
-import type { Locale } from '../i18n';
 import type { SaveNotice } from '../save/profile';
 import { saveNoticeText } from './saveNotice';
 import type { NoticeFormat } from './saveNotice';
@@ -40,7 +39,7 @@ const NOTICES: { readonly [K in Kind]: Extract<SaveNotice, { readonly kind: K }>
 };
 
 /** What each notice says in each locale. */
-const TEXTS: Readonly<Record<Locale, Readonly<Record<Kind, string>>>> = {
+const TEXTS: Readonly<Record<'en' | 'zh-TW', Readonly<Record<Kind, string>>>> = {
   en: {
     restored: 'Your latest save could not be read; the backup was loaded.',
     v1Waiting:
@@ -87,13 +86,16 @@ describe('saveNoticeText (T10)', () => {
     }
   });
 
-  it.each(LOCALES)('%s: says what §2.3 drafts, shards formatted, the character named', (locale) => {
-    setLocale(locale);
-    for (const notice of Object.values(NOTICES)) {
-      const { key, values } = saveNoticeText(notice, FORMAT);
-      expect(t(key, values), `${locale} ${notice.kind}`).toBe(TEXTS[locale][notice.kind]);
-    }
-  });
+  it.each(['en', 'zh-TW'] as const)(
+    '%s: says what §2.3 drafts, shards formatted, the character named',
+    (locale) => {
+      setLocale(locale);
+      for (const notice of Object.values(NOTICES)) {
+        const { key, values } = saveNoticeText(notice, FORMAT);
+        expect(t(key, values), `${locale} ${notice.kind}`).toBe(TEXTS[locale][notice.kind]);
+      }
+    },
+  );
 
   it('defines the nine save keys, the start-over button among them', () => {
     for (const locale of LOCALES) {
