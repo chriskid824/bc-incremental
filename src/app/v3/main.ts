@@ -16,12 +16,19 @@ import { GamePage } from './game';
 import { bridgeSteamLanguage, chooseLocale, readPickedLocale, storePickedLocale } from './locale';
 import { openGameServices } from './store';
 
-/** Stores the player's pick and reloads the page in it; `?lang=` would win, so it is dropped. */
+/**
+ * Stores the player's pick and reloads the page in it. `?lang=` would win, so it is dropped first
+ * with replaceState: the Steam shell blocks every navigation (electron/main.ts, will-navigate),
+ * and a reload is the one way to restart the page there.
+ */
 function switchLocale(locale: Locale): void {
   storePickedLocale(pageLocalStorage, locale);
   const url = new URL(window.location.href);
-  url.searchParams.delete('lang');
-  window.location.replace(url.href);
+  if (url.searchParams.has('lang')) {
+    url.searchParams.delete('lang');
+    window.history.replaceState(window.history.state, '', url.href);
+  }
+  window.location.reload();
 }
 
 function showFatal(root: HTMLElement, error: unknown): void {
