@@ -51,7 +51,7 @@ const NO_STEAM: SteamStatus = { ok: false, stage: 'init', error: 'Steam is not r
 
 function shellInfo(steam: SteamStatus, checkMode = false): ShellInfo {
   return {
-    bridgeVersion: 2,
+    bridgeVersion: 3,
     checkMode,
     steam,
     overlaySwitches: steam.ok ? ['in-process-gpu', 'disable-direct-composition'] : [],
@@ -78,8 +78,9 @@ function fakeBridge(steam: SteamStatus = STEAM_OK, checkMode = false) {
   const steamUnlocked = new Set<string>();
   const calls: string[] = [];
   const state = { writeResult: { ok: true } as SaveWriteResult };
+  const shell = { fullScreen: false };
   const bridge = {
-    version: 2,
+    version: 3,
     steamInfo: vi.fn((): ShellInfo => shellInfo(steam, checkMode)),
     storage: {
       read: vi.fn((slot: SaveSlot): SaveReadResult => {
@@ -103,8 +104,19 @@ function fakeBridge(steam: SteamStatus = STEAM_OK, checkMode = false) {
         return steamUnlocked.has(id);
       }),
     },
+    window: {
+      isFullScreen: vi.fn((): boolean => shell.fullScreen),
+      setFullScreen: vi.fn((on: boolean): boolean => {
+        calls.push(`fullScreen ${on}`);
+        shell.fullScreen = on;
+        return on;
+      }),
+      quit: vi.fn((): void => {
+        calls.push('quit');
+      }),
+    },
   } satisfies NativeBridge;
-  return { bridge, files, steamUnlocked, calls, state };
+  return { bridge, files, steamUnlocked, calls, state, shell };
 }
 
 /** The check's calls, as the preload exposes them under --steam-check. */
@@ -432,6 +444,31 @@ describe('createSteamPlatform', () => {
     for (const call of Object.values(check)) expect(call).not.toHaveBeenCalled();
   });
 
+  it("drives the shell's window through the bridge; a failing call leaves the game as it was", () => {
+    const { bridge, calls, shell } = fakeBridge();
+    const { env, analytics } = page(bridge);
+    const { window } = createSteamPlatform({ analytics }, env);
+    expect(window.isFullScreen()).toBe(false);
+    window.setFullScreen(true);
+    expect(shell.fullScreen).toBe(true);
+    expect(window.isFullScreen()).toBe(true);
+    expect(window.quit).not.toBeNull();
+    window.quit?.();
+    expect(calls).toEqual(['fullScreen true', 'quit']);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const thrown = (): never => {
+      throw new Error('shell gone');
+    };
+    bridge.window.isFullScreen.mockImplementation(thrown);
+    bridge.window.setFullScreen.mockImplementation(thrown);
+    bridge.window.quit.mockImplementation(thrown);
+    expect(window.isFullScreen()).toBe(false);
+    expect(() => window.setFullScreen(false)).not.toThrow();
+    expect(() => window.quit?.()).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
   it('builds the analytics once, local only and off by default (C9/F12)', () => {
     const { bridge } = fakeBridge();
     const { env, analytics } = page(bridge);
@@ -448,13 +485,14 @@ describe('createSteamPlatform', () => {
     const cases: readonly (readonly [unknown, string])[] = [
       [undefined, 'no bcNative bridge on this page'],
       [null, 'no bcNative bridge on this page'],
-      [{ ...bridge, version: 1 }, 'needs bcNative bridge version 2 (this page has version 1)'],
-      [{ ...bridge, version: 3 }, 'needs bcNative bridge version 2 (this page has version 3)'],
-      [{ ...bridge, version: '2' }, 'version 2 (this page has an unversioned one)'],
-      [{ storage: bridge.storage }, 'version 2 (this page has an unversioned one)'],
-      ['bcNative', 'version 2 (this page has an unversioned one)'],
+      [{ ...bridge, version: 1 }, 'needs bcNative bridge version 3 (this page has version 1)'],
+      [{ ...bridge, version: 2 }, 'needs bcNative bridge version 3 (this page has version 2)'],
+      [{ ...bridge, version: 4 }, 'needs bcNative bridge version 3 (this page has version 4)'],
+      [{ ...bridge, version: '3' }, 'version 3 (this page has an unversioned one)'],
+      [{ storage: bridge.storage }, 'version 3 (this page has an unversioned one)'],
+      ['bcNative', 'version 3 (this page has an unversioned one)'],
     ];
-    expect(BRIDGE_VERSION).toBe(2);
+    expect(BRIDGE_VERSION).toBe(3);
     for (const [found, message] of cases) {
       const { env, storage, analytics } = page();
       Object.assign(env.global, { [NATIVE_BRIDGE_KEY]: found });

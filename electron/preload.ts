@@ -2,10 +2,11 @@
  * The Steam build's preload (docs/v3 C9 design §1.3): it runs sandboxed, as CommonJS that may
  * require only `electron`, before the page, and puts one frozen NativeBridge on the page's global
  * object under bcNative (src/platform/steam/bridge.ts; ARCH §11's minimal API: storage,
- * achievements, steamInfo). Each function sends exactly its declared arguments on its own channel
- * (./channels.ts) and returns the main process's answer; the page gets no ipcRenderer, no channel
- * of its choosing and no listener. Only when main says the shell runs `--steam-check` (one bc:info
- * while loading) does the bridge carry `check`, the check mode's calls (design §2.2).
+ * achievements, steamInfo, and since bridge version 3 the game window). Each function sends exactly
+ * its declared arguments on its own channel (./channels.ts) and returns the main process's answer;
+ * the page gets no ipcRenderer, no channel of its choosing and no listener. Only when main says the
+ * shell runs `--steam-check` (one bc:info while loading) does the bridge carry `check`, the check
+ * mode's calls (design §2.2).
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
@@ -51,6 +52,13 @@ const bridge: NativeBridge = Object.freeze({
   achievements: Object.freeze({
     unlock: (id: string): boolean => ipcRenderer.sendSync(CHANNELS.achUnlock, id),
     isUnlocked: (id: string): boolean => ipcRenderer.sendSync(CHANNELS.achIsUnlocked, id),
+  }),
+  window: Object.freeze({
+    isFullScreen: (): boolean => ipcRenderer.sendSync(CHANNELS.windowIsFullScreen),
+    setFullScreen: (on: boolean): boolean => ipcRenderer.sendSync(CHANNELS.windowSetFullScreen, on),
+    quit: (): void => {
+      ipcRenderer.sendSync(CHANNELS.windowQuit);
+    },
   }),
   ...(checkMode() ? { check } : {}),
 });

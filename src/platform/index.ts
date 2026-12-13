@@ -12,7 +12,7 @@ import { createSteamPlatform } from './steam';
 import { createWebPlatform } from './web';
 
 export { openKeyValueStore } from './platform';
-export type { AnalyticsPolicy, Platform, PlatformId, PlatformSetup } from './platform';
+export type { AnalyticsPolicy, GameWindow, Platform, PlatformId, PlatformSetup } from './platform';
 
 export function createPlatform(setup: PlatformSetup): Platform {
   return import.meta.env.MODE === 'steam' ? createSteamPlatform(setup) : createWebPlatform(setup);

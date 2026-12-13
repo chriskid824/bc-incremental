@@ -3,7 +3,8 @@ import { HIVE_SAVE_PREFIX } from '../app/devFlags';
 import { ACHIEVEMENTS_KEY } from './achievements';
 import type { Analytics } from './analytics';
 import { createPlatform } from './index';
-import type { AnalyticsPolicy } from './platform';
+import { browserGameWindow } from './platform';
+import type { AnalyticsPolicy, FullscreenDocument } from './platform';
 import { WEB_ANALYTICS_POLICY, createWebPlatform } from './web';
 import type { WebEnv } from './web';
 
@@ -143,5 +144,79 @@ describe('createPlatform', () => {
     expect(platform.id).toBe('web');
     expect(analytics).toHaveBeenCalledTimes(1);
     expect(analytics).toHaveBeenCalledWith(WEB_ANALYTICS_POLICY);
+  });
+});
+
+describe('browserGameWindow', () => {
+  /** A document with the Fullscreen API that switches at once, and logs what it was asked. */
+  function page(asked: string[], refuse = false) {
+    const doc = {
+      fullscreenElement: null as unknown,
+      documentElement: {
+        requestFullscreen: (): Promise<void> => {
+          asked.push('request');
+          if (refuse) return Promise.reject(new TypeError('Permissions check failed'));
+          doc.fullscreenElement = doc.documentElement;
+          return Promise.resolve();
+        },
+      },
+      exitFullscreen: (): Promise<void> => {
+        asked.push('exit');
+        doc.fullscreenElement = null;
+        return Promise.resolve();
+      },
+    };
+    return doc;
+  }
+
+  it("drives the page's Fullscreen API and cannot quit", () => {
+    const asked: string[] = [];
+    const doc = page(asked);
+    const window = browserGameWindow(() => doc);
+    expect(window.quit).toBeNull();
+    expect(window.isFullScreen()).toBe(false);
+    window.setFullScreen(true);
+    expect(window.isFullScreen()).toBe(true);
+    window.setFullScreen(false);
+    expect(window.isFullScreen()).toBe(false);
+    // Leaving fullscreen when not in it asks nothing (exitFullscreen would reject).
+    window.setFullScreen(false);
+    expect(asked).toEqual(['request', 'exit']);
+  });
+
+  it('leaves the page as it was where the browser refuses or has no API', async () => {
+    const asked: string[] = [];
+    const refusing = browserGameWindow(() => page(asked, true));
+    refusing.setFullScreen(true);
+    await Promise.resolve();
+    expect(refusing.isFullScreen()).toBe(false);
+    expect(asked).toEqual(['request']);
+
+    const throwing = browserGameWindow(() => ({
+      fullscreenElement: undefined,
+      documentElement: {
+        requestFullscreen: (): Promise<void> => {
+          throw new TypeError('not allowed');
+        },
+      },
+    }));
+    expect(() => throwing.setFullScreen(true)).not.toThrow();
+
+    const bare: FullscreenDocument = { fullscreenElement: undefined, documentElement: {} };
+    const old = browserGameWindow(() => bare);
+    expect(old.isFullScreen()).toBe(false);
+    expect(() => old.setFullScreen(true)).not.toThrow();
+    expect(() => old.setFullScreen(false)).not.toThrow();
+
+    const none = browserGameWindow(() => undefined);
+    expect(none.isFullScreen()).toBe(false);
+    expect(() => none.setFullScreen(true)).not.toThrow();
+  });
+
+  it("is the web platform's window, which reads no document in Node", () => {
+    const platform = createWebPlatform(setup().setup, pageWith(new MapStorage()));
+    expect(platform.window.quit).toBeNull();
+    expect(platform.window.isFullScreen()).toBe(false);
+    expect(() => platform.window.setFullScreen(true)).not.toThrow();
   });
 });

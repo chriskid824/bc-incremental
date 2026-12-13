@@ -11,11 +11,28 @@ import type { SaveStorage } from './storage';
 
 export type PlatformId = 'web' | 'steam';
 
+/**
+ * The game's window, for the settings panel: the Steam shell's (electron/main.ts), or the
+ * browser's Fullscreen API on the web.
+ */
+export interface GameWindow {
+  /** Whether the game fills the screen now; false when the platform cannot tell. */
+  isFullScreen(): boolean;
+  /**
+   * Asks for fullscreen on or off. The shell remembers the choice for the next start; a browser
+   * honours it only during a click, and may refuse.
+   */
+  setFullScreen(on: boolean): void;
+  /** Closes the game; null where the page cannot (a browser tab). */
+  readonly quit: (() => void) | null;
+}
+
 export interface Platform {
   readonly id: PlatformId;
   readonly storage: SaveStorage;
   readonly achievements: Achievements;
   readonly analytics: Analytics;
+  readonly window: GameWindow;
 }
 
 /**
@@ -55,4 +72,46 @@ export function openKeyValueStore(localStorage: () => Storage = pageLocalStorage
     const map = new Map<string, string>();
     return { getItem: (key) => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) };
   }
+}
+
+/** The part of a page's document that browserGameWindow uses (its Fullscreen API). */
+export interface FullscreenDocument {
+  readonly fullscreenElement: unknown;
+  readonly documentElement: { requestFullscreen?(): Promise<void> };
+  exitFullscreen?(): Promise<void>;
+}
+
+/**
+ * The browser's GameWindow over `doc`'s Fullscreen API (the page's document when omitted): no
+ * quit, since a tab cannot close itself. A browser without the API, or one that refuses, leaves
+ * the page as it was.
+ */
+export function browserGameWindow(
+  doc: () => FullscreenDocument | undefined = pageDocument,
+): GameWindow {
+  return {
+    isFullScreen: () => {
+      const page = doc();
+      return page !== undefined && (page.fullscreenElement ?? null) !== null;
+    },
+    setFullScreen: (on) => {
+      const page = doc();
+      if (page === undefined) return;
+      try {
+        let asked: Promise<void> | undefined;
+        if (on) asked = page.documentElement.requestFullscreen?.();
+        else if ((page.fullscreenElement ?? null) !== null) asked = page.exitFullscreen?.();
+        void asked?.catch(() => undefined);
+      } catch {
+        // A refusal thrown at once: the page stays as it was.
+      }
+    },
+    quit: null,
+  };
+}
+
+/** The page's document; undefined outside a browser (the tests in Node). */
+function pageDocument(): FullscreenDocument | undefined {
+  const doc: unknown = Reflect.get(globalThis, 'document');
+  return typeof doc === 'object' && doc !== null ? (doc as FullscreenDocument) : undefined;
 }

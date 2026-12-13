@@ -81,7 +81,12 @@ export class HitStop {
   private cooldownMs = 0;
   private budgetMs = HIT_STOP_BUDGET_MS;
 
-  constructor(private readonly enabled: boolean) {}
+  /** Off under reduced motion: every request is refused. */
+  enabled: boolean;
+
+  constructor(enabled: boolean) {
+    this.enabled = enabled;
+  }
 
   /** Wall-clock ms left in the current stop. */
   get remaining(): number {
@@ -133,7 +138,7 @@ export class HitStop {
 }
 
 export interface GameLoopOptions {
-  /** Turns hit-stop off (settings toggle later, docs/ARCHITECTURE.md §10). */
+  /** Turns hit-stop off; the settings panel switches it later through GameLoop.reducedMotion. */
   readonly reducedMotion: boolean;
 }
 
@@ -157,6 +162,18 @@ export class GameLoop {
     options: GameLoopOptions = { reducedMotion: false },
   ) {
     this.hitStopper = new HitStop(!options.reducedMotion);
+  }
+
+  /** Whether hit-stop is off (the settings panel's 減少動態效果, docs/ARCHITECTURE.md §10.3). */
+  get reducedMotion(): boolean {
+    return !this.hitStopper.enabled;
+  }
+
+  /** Turning it on ends a running stop at once. */
+  set reducedMotion(on: boolean) {
+    if (on === this.reducedMotion) return;
+    this.hitStopper.enabled = !on;
+    if (on) this.hitStopper.reset();
   }
 
   get speed(): Speed {

@@ -80,6 +80,8 @@ export interface WebPanelOptions {
   readonly onStartRun: () => void;
   /** Back to the character select. */
   readonly onBack: () => void;
+  /** Opens the settings panel; the header shows ⚙ beside 返回 when given. */
+  readonly onSettings?: () => void;
   /** The last death's suggested nodes (gd §8 item 8): ringed until maxed or the next run ends. */
   readonly suggested?: readonly string[];
   /** The run's game data: with it the tooltip previews the node's DPS change (gd §8 item 7). */
@@ -205,8 +207,15 @@ export class WebPanel {
     const start = el(doc, 'button', 'v3p-start', t('panel.start'));
     start.type = 'button';
     start.onclick = () => options.onStartRun();
+    top.append(back);
+    const onSettings = options.onSettings;
+    if (onSettings !== undefined) {
+      const settings = el(doc, 'button', 'v3p-settings', `⚙ ${t('settings.open')}`);
+      settings.type = 'button';
+      settings.onclick = () => onSettings();
+      top.append(settings);
+    }
     top.append(
-      back,
       title,
       this.wallet,
       el(doc, 'div', 'v3p-spacer'),

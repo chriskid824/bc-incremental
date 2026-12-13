@@ -11,11 +11,13 @@
 import type { CharacterId } from '../../data/sources';
 import { ROW_ENEMIES } from '../../data/web';
 import type { CharacterDef } from '../../data/web';
-import { isMessageKey, LOCALE_NAMES, LOCALES, t } from '../../i18n';
+import { isMessageKey, t } from '../../i18n';
 import type { Locale } from '../../i18n';
 import { CodexScreen } from './codex';
 import type { CodexModel } from './codexModel';
 import { enemyIcon } from './enemyIcons';
+import { languageSelect } from './language';
+import { settingsButton } from './settings';
 import { el } from '../style';
 
 /** A card's preview, mounted by the page (a replay, or a still). */
@@ -51,6 +53,8 @@ export interface SelectOptions {
   /** The current language; the header shows the language picker when given with onLocale. */
   readonly locale?: Locale;
   onLocale?(locale: Locale): void;
+  /** Opens the settings panel; the corner shows ⚙ when given. */
+  onSettings?(): void;
 }
 
 /** The preview area's size in CSS px. */
@@ -63,27 +67,17 @@ interface Mounted {
   readonly preview: CardPreview;
 }
 
-/** The language picker: each locale under its own name; picking another calls `onLocale`. */
+/** The language picker: 🌐 and the language list (./language.ts). */
 function languagePicker(
   doc: Document,
   locale: Locale,
   onLocale: (locale: Locale) => void,
 ): HTMLElement {
   const root = el(doc, 'label', 'bc-game-select-lang');
-  const select = el(doc, 'select', 'bc-game-select-lang-list');
-  select.setAttribute('aria-label', t('select.language'));
-  for (const id of LOCALES) {
-    const option = el(doc, 'option', '', LOCALE_NAMES[id]);
-    option.value = id;
-    option.lang = id;
-    option.selected = id === locale;
-    select.append(option);
-  }
-  select.addEventListener('change', () => {
-    const picked = LOCALES.find((id) => id === select.value);
-    if (picked !== undefined && picked !== locale) onLocale(picked);
-  });
-  root.append(el(doc, 'span', 'bc-game-select-lang-icon', '🌐'), select);
+  root.append(
+    el(doc, 'span', 'bc-game-select-lang-icon', '🌐'),
+    languageSelect(doc, locale, onLocale),
+  );
   return root;
 }
 
@@ -112,10 +106,16 @@ export class SelectScreen {
       open.addEventListener('click', () => this.openCodex(codexOf()));
       header.append(open);
     }
-    const { locale, onLocale } = options;
-    if (locale !== undefined && onLocale !== undefined) {
-      this.root.append(languagePicker(doc, locale, onLocale));
+    // The top-right corner: ⚙ and the language picker.
+    const corner = el(doc, 'div', 'bc-game-select-corner');
+    const { locale, onLocale, onSettings } = options;
+    if (onSettings !== undefined) {
+      corner.append(settingsButton(doc, 'bc-game-select-settings', () => onSettings()));
     }
+    if (locale !== undefined && onLocale !== undefined) {
+      corner.append(languagePicker(doc, locale, onLocale));
+    }
+    if (corner.childElementCount > 0) this.root.append(corner);
     const row = el(doc, 'div', 'bc-game-select-cards');
     this.root.append(
       header,

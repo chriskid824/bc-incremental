@@ -1,9 +1,9 @@
 /**
  * The Steam build's platform, its page half (docs/v3 C9 design §1.1, §1.3). The Electron shell's
- * bridge (./bridge.ts) carries the save slots, files the main process writes, and Steam's
- * achievements; while Steam is not running the achievements go to a local record and the build
- * plays on (C9/F6). Without the bridge, or with another version of it, the page has nowhere to
- * save: createSteamPlatform throws MissingBridgeError, which src/app/main.ts shows as a fatal
+ * bridge (./bridge.ts) carries the save slots, files the main process writes, Steam's achievements
+ * and the game window; while Steam is not running the achievements go to a local record and the
+ * build plays on (C9/F6). Without the bridge, or with another version of it, the page has nowhere
+ * to save: createSteamPlatform throws MissingBridgeError, which src/app/main.ts shows as a fatal
  * error. Playtest events stay in the local log (C9/F12) until M3 applies ARCH §9's table. Under
  * `--steam-check` the shell's bridge also carries the check's calls, and the page shows the check
  * panel (./checkPanel.ts, design §2.2).
@@ -14,7 +14,7 @@
 import { LocalAchievements, isAchievementId } from '../achievements';
 import type { Achievements } from '../achievements';
 import { openKeyValueStore, pageLocalStorage } from '../platform';
-import type { AnalyticsPolicy, Platform, PlatformSetup } from '../platform';
+import type { AnalyticsPolicy, GameWindow, Platform, PlatformSetup } from '../platform';
 import type { SaveReadResult, SaveSlot, SaveStorage } from '../storage';
 import { BRIDGE_VERSION, NATIVE_BRIDGE_KEY } from './bridge';
 import type { NativeBridge, ShellInfo } from './bridge';
@@ -101,6 +101,36 @@ export class SteamAchievements implements Achievements {
   }
 }
 
+/**
+ * The shell's game window (bridge version 3): a call that throws leaves the window as it was, and
+ * reads as windowed.
+ */
+export class ShellGameWindow implements GameWindow {
+  readonly quit: () => void;
+
+  constructor(private readonly shell: NativeBridge['window']) {
+    this.quit = () => {
+      try {
+        this.shell.quit();
+      } catch (error) {
+        console.warn('Quit failed', error);
+      }
+    };
+  }
+
+  isFullScreen(): boolean {
+    return answer(() => this.shell.isFullScreen());
+  }
+
+  setFullScreen(on: boolean): void {
+    try {
+      this.shell.setFullScreen(on);
+    } catch (error) {
+      console.warn('Fullscreen failed', error);
+    }
+  }
+}
+
 /** A bridge call's boolean: true only for true, so a throw or a missing answer reads as false. */
 function answer(call: () => boolean): boolean {
   try {
@@ -165,6 +195,7 @@ export function createSteamPlatform(
       ? new SteamAchievements(bridge.achievements)
       : new LocalAchievements(openKeyValueStore(env.localStorage)),
     analytics: setup.analytics(STEAM_ANALYTICS_POLICY),
+    window: new ShellGameWindow(bridge.window),
   };
   // Only under --steam-check, where the preload also exposes the check's calls (design §2.2).
   const check = bridge.check;

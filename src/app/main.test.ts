@@ -170,6 +170,7 @@ function stubPlatform(): Platform {
       flush: () => undefined,
       exportLocal: () => '[]',
     },
+    window: { isFullScreen: () => false, setFullScreen: () => undefined, quit: null },
   };
 }
 

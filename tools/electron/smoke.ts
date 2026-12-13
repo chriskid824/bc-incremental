@@ -83,8 +83,8 @@ const INTRO = '.bc-intro:not([hidden])';
 const TALENTS = '.bc-talents:not([hidden])';
 const HUD = '.bc-hud:not([hidden])';
 
-const BRIDGE_KEYS = '["achievements","steamInfo","storage","version"]';
-const CHECK_BRIDGE_KEYS = '["achievements","check","steamInfo","storage","version"]';
+const BRIDGE_KEYS = '["achievements","steamInfo","storage","version","window"]';
+const CHECK_BRIDGE_KEYS = '["achievements","check","steamInfo","storage","version","window"]';
 const CHECK_KEYS =
   '["clearAchievement","listSaves","openOverlay","recentErrors","saveReport","showSaves"]';
 /** The check panel (src/platform/steam/checkPanel.ts) and its parts. */

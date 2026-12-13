@@ -85,7 +85,7 @@ import { SwarmLayer, swarmDroneSkin, swarmLooks } from './swarm';
 import { ZoneLayer } from './zones';
 
 export interface RendererOptions {
-  /** Disables screen shake (settings toggle later, docs/ARCHITECTURE.md §10). */
+  /** Disables screen shake at the start; Renderer.reducedMotion switches it later. */
   readonly reducedMotion: boolean;
   /** Asks the game loop for a hit-stop of `ms` wall-clock ms (src/app/loop.ts). */
   readonly hitStop?: (ms: number) => void;
@@ -374,6 +374,16 @@ export class Renderer {
     app.stage.addChild(this.world, this.letterbox);
     app.renderer.on('resize', this.onResize);
     this.fit();
+  }
+
+  /** Whether screen shake is off (the settings panel's 減少動態效果). */
+  get reducedMotion(): boolean {
+    return this.shake.reducedMotion;
+  }
+
+  /** Switches screen shake off or on at once. */
+  set reducedMotion(on: boolean) {
+    this.shake.reducedMotion = on;
   }
 
   /** Resets per-run views. `typicalHit` is the damage of a plain hit this run. */

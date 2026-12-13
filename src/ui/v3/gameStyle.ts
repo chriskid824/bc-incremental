@@ -62,16 +62,32 @@ const CSS = `
   overflow: auto;
 }
 .bc-game-select-header { text-align: center; }
-.bc-game-select-lang {
+.bc-game-select-corner {
   position: absolute;
   top: 16px;
   right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.bc-game-select-lang {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 14px;
   color: #8e98b3;
 }
+.bc-game-select-settings {
+  font: inherit;
+  font-size: 14px;
+  color: #e8ecf6;
+  background: #1a1d28;
+  border: 1px solid #343a4f;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.bc-game-select-settings:hover { border-color: #8e98b3; }
 .bc-game-select-lang-list {
   font: inherit;
   color: #e8ecf6;
@@ -204,6 +220,8 @@ const CSS = `
 }
 .bc-game-wave-hint { font-size: 13px; color: #8e98b3; margin-top: 6px; }
 .bc-game-pause { inset: auto auto 20px 24px; display: flex; gap: 8px; }
+/* The first run's hint sits above the run's bar, which the ⚙ button made too wide to share a row. */
+.bc-hud-hint { bottom: 66px; }
 .bc-game-paused {
   position: fixed;
   top: 50%;
@@ -231,6 +249,52 @@ const CSS = `
   line-height: 1.35;
 }
 .bc-game-notice-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.bc-settings {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 6, 10, 0.72);
+  z-index: 30;
+  outline: none;
+}
+.bc-settings-panel {
+  width: min(460px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+  padding: 18px 22px;
+  background: #11141d;
+  border: 1px solid #2a3042;
+  border-radius: 12px;
+  text-shadow: none;
+  user-select: none;
+}
+.bc-settings-title { font-size: 22px; font-weight: 800; }
+.bc-settings-section { margin-top: 16px; }
+.bc-settings-label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #8e98b3;
+}
+.bc-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  font-size: 15px;
+}
+.bc-settings-check { cursor: pointer; }
+.bc-settings-box { width: 18px; height: 18px; margin: 0; accent-color: #9fe8ff; cursor: pointer; }
+.bc-settings-level .bc-settings-name { flex: 1; padding-left: 28px; color: #c8d0e4; }
+.bc-settings-range { width: 170px; accent-color: #9fe8ff; cursor: pointer; }
+.bc-settings-range:disabled { opacity: 0.4; cursor: default; }
+.bc-settings-value { min-width: 48px; text-align: right; color: #b6bfd6; }
+.bc-settings-hint { margin: -4px 0 2px 28px; font-size: 13px; color: #8e98b3; }
+.bc-settings-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.bc-settings-quit { margin-right: auto; color: #ff8fa3; border-color: rgba(255, 143, 163, 0.45); }
+.bc-settings-quit:hover { border-color: #ff8fa3; }
 `;
 
 export function injectGameStyle(doc: Document): void {

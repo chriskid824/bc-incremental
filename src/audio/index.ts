@@ -12,7 +12,20 @@ export { AudioEngine, DEFAULT_VOLUME, MAX_VOICES } from './engine';
 export type { AudioEngineOptions, AudioStats, PlayOptions } from './engine';
 export { DEFAULT_MUSIC_VOLUME, MUSIC_PIECE_IDS, MusicPlayer } from './music';
 export type { MusicLoop, MusicPiece, MusicPieceId, MusicPieces, MusicPlayerOptions } from './music';
-export { readMuted, writeMuted, MUTED_KEY, readMusicOn, writeMusicOn, MUSIC_KEY } from './prefs';
+export {
+  clampLevel,
+  levelVolume,
+  MUSIC_KEY,
+  MUSIC_VOLUME_KEY,
+  MUTED_KEY,
+  readLevel,
+  readMusicOn,
+  readMuted,
+  SFX_VOLUME_KEY,
+  writeLevel,
+  writeMusicOn,
+  writeMuted,
+} from './prefs';
 export { progressCue } from './progressCue';
 export { BOSS_HOLD_TICKS, RunMusic } from './runMusic';
 export { SimAudio, explosionOptions, EXPLOSION_RADIUS_REF } from './simAudio';

@@ -53,4 +53,22 @@ describe('ScreenShake', () => {
     expect(shake.offsetX).toBe(0);
     expect(shake.offsetY).toBe(0);
   });
+
+  it('switches reduced motion on the fly, stilling a shake under way', () => {
+    const shake = new ScreenShake(false);
+    expect(shake.reducedMotion).toBe(false);
+    shake.add(1);
+    shake.update(16);
+    expect(shake.level).toBeGreaterThan(0);
+    shake.reducedMotion = true;
+    expect(shake.reducedMotion).toBe(true);
+    expect(shake.level).toBe(0);
+    expect(shake.offsetX).toBe(0);
+    expect(shake.offsetY).toBe(0);
+    shake.add(1);
+    expect(shake.level).toBe(0);
+    shake.reducedMotion = false;
+    shake.add(0.5);
+    expect(shake.level).toBeCloseTo(0.5);
+  });
 });

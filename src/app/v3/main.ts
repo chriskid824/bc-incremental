@@ -53,14 +53,15 @@ async function main(root: HTMLElement, locale: Locale): Promise<void> {
   });
   root.appendChild(app.canvas);
   const content = loadContent();
-  const { store, achievements } = openGameServices(content);
+  const services = openGameServices(content);
   const page = new GamePage({
     root,
     app,
     locale,
     content,
-    store,
-    achievements,
+    store: services.store,
+    achievements: services.achievements,
+    window: services.window,
     onLocale: switchLocale,
   });
   page.start();

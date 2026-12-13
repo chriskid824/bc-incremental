@@ -243,4 +243,24 @@ describe('GameLoop', () => {
     loop.tick(TICK_MS * 2 + 0.01);
     expect(host.steps).toBe(2);
   });
+
+  it('switches reduced motion on the fly, ending a stop under way', () => {
+    const host = new FakeHost(Infinity);
+    const loop = new GameLoop(host);
+    expect(loop.reducedMotion).toBe(false);
+    expect(loop.hitStop(HIT_STOP_MAX_MS)).toBe(HIT_STOP_MAX_MS);
+    loop.reducedMotion = true;
+    expect(loop.reducedMotion).toBe(true);
+    // The stop ended with the switch: the next frame runs at full speed, and no new one starts.
+    loop.tick(TICK_MS * 2 + 0.01);
+    expect(host.steps).toBe(2);
+    expect(loop.hitStop(HIT_STOP_MAX_MS)).toBe(0);
+    loop.reducedMotion = false;
+    expect(loop.reducedMotion).toBe(false);
+    expect(loop.hitStop(HIT_STOP_MAX_MS)).toBe(HIT_STOP_MAX_MS);
+    // Setting it to what it is changes nothing, the stop included.
+    loop.reducedMotion = false;
+    loop.tick(HIT_STOP_MAX_MS);
+    expect(host.steps).toBe(2);
+  });
 });
