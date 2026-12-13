@@ -23,7 +23,9 @@ import { t } from '../../i18n';
 import type { Locale } from '../../i18n';
 import { suggest } from '../../meta/web';
 import type { CharacterProgress, Suggestions } from '../../meta/web';
+import type { Achievements } from '../../platform/achievements';
 import { FLAVOR } from '../../platform/flavor';
+import { earnedAchievements } from '../../save/achievements';
 import { Renderer } from '../../render';
 import { killTier } from '../../render/killTier';
 import {
@@ -83,6 +85,8 @@ export interface GamePageOptions {
   readonly locale: Locale;
   readonly content: Content;
   readonly store: ProfileStore;
+  /** Steam's achievements, or the local record; none in the tests. */
+  readonly achievements?: Achievements;
   /** The scope the webs are assembled in; gameScope(FLAVOR) when omitted. */
   readonly scope?: WebScope;
 }
@@ -93,6 +97,7 @@ export class GamePage {
   private readonly locale: Locale;
   private readonly content: Content;
   private readonly store: ProfileStore;
+  private readonly achievements: Achievements | null;
   private readonly scope: WebScope;
   private readonly data: GameData = characterGameData();
   private readonly webs = new Map<CharacterId, AssembledWeb | null>();
@@ -131,6 +136,7 @@ export class GamePage {
     this.locale = options.locale;
     this.content = options.content;
     this.store = options.store;
+    this.achievements = options.achievements ?? null;
     this.scope = options.scope ?? gameScope(FLAVOR);
     const doc = this.root.ownerDocument;
     this.hud = new Hud(doc, SPEEDS, (speed) => this.setSpeed(speed));
@@ -176,6 +182,7 @@ export class GamePage {
   /** Opens the store, shows its notices and the select screen, and starts the frame loop. */
   start(): void {
     const opened = this.store.open();
+    this.unlockAchievements();
     this.notices.show(opened.notices, () => {
       const again = this.store.startOver();
       this.notices.show(again.notices);
@@ -229,6 +236,20 @@ export class GamePage {
     }
     const outcome = this.store.save();
     if (outcome === 'failed' || outcome === 'invalid') console.warn(`The save was ${outcome}`);
+    this.unlockAchievements();
+  }
+
+  /**
+   * Unlocks every achievement the profile has earned (src/save/achievements.ts): at start and
+   * after each save, so an unlock a lost call missed is made good the next time. The Demo app
+   * lists the Demo's only.
+   */
+  private unlockAchievements(): void {
+    const achievements = this.achievements;
+    if (achievements === null) return;
+    for (const id of earnedAchievements(this.profile, FLAVOR === 'demo')) {
+      if (!achievements.isUnlocked(id)) achievements.unlock(id);
+    }
   }
 
   private def(c: CharacterId): CharacterDef {

@@ -12,7 +12,7 @@ import { COLORS } from '../../render/palette';
 import { injectStyle } from '../../ui/style';
 import { injectGameStyle } from '../../ui/v3/gameStyle';
 import { GamePage } from './game';
-import { openProfileStore } from './store';
+import { openGameServices } from './store';
 
 function isLocale(tag: string): tag is Locale {
   return (LOCALES as readonly string[]).includes(tag);
@@ -47,7 +47,8 @@ async function main(root: HTMLElement, locale: Locale): Promise<void> {
   });
   root.appendChild(app.canvas);
   const content = loadContent();
-  const page = new GamePage({ root, app, locale, content, store: openProfileStore(content) });
+  const { store, achievements } = openGameServices(content);
+  const page = new GamePage({ root, app, locale, content, store, achievements });
   page.start();
 }
 

@@ -13,6 +13,7 @@ import { createPlatform } from '../../platform';
 import { FLAVOR } from '../../platform/flavor';
 import type { Flavor } from '../../platform/flavor';
 import type { Platform, PlatformId } from '../../platform';
+import type { Achievements } from '../../platform/achievements';
 import type { Analytics } from '../../platform/analytics';
 import { pageLocalStorage } from '../../platform/platform';
 import {
@@ -67,15 +68,27 @@ export function adoptSharedSlots(platform: PlatformId, flavor: Flavor, local: ()
 
 /** The page's ProfileStore in `flavor` (the build's; the tests pass their own), not yet open. */
 export function openProfileStore(content: Content, flavor: Flavor = FLAVOR): ProfileStore {
+  return openGameServices(content, flavor).store;
+}
+
+/** The page's platform services: its ProfileStore, not yet open, and the achievements. */
+export interface GameServices {
+  readonly store: ProfileStore;
+  readonly achievements: Achievements;
+}
+
+/** One platform for the page (the Steam one mounts its check panel once): its store and achievements. */
+export function openGameServices(content: Content, flavor: Flavor = FLAVOR): GameServices {
   const platform = createPlatform({
     savePrefix: profileSavePrefix(flavor),
     analytics: () => NO_ANALYTICS,
   });
   adoptSharedSlots(platform.id, flavor, pageLocalStorage);
-  return new ProfileStore({
+  const store = new ProfileStore({
     storage: platform.storage,
     v1: v1Storage(platform),
     context: profileContext(content, gameScope(flavor)),
     now: () => new Date().toISOString(),
   });
+  return { store, achievements: platform.achievements };
 }
