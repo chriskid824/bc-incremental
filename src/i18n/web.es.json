@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "Gemación",
   "web.node.summon.center.swarm.split.desc": "Cada 5 muertes eclosiona un dron temporal que vive 6 s.",
   "web.node.summon.center.swarm.self-destruct.name": "Protocolo de autodestrucción",
-  "web.node.summon.center.swarm.self-destruct.desc": "El último impacto de un dron antes de volver a casa explota: radio 80, 150% del daño.",
+  "web.node.summon.center.swarm.self-destruct.desc": "El último impacto de un dron antes de volver a casa explota: radio 80, 30% del daño.",
   "web.node.summon.center.swarm.queen.name": "Dron reina",
   "web.node.summon.center.swarm.queen.desc": "Un dron se convierte en la reina: tamaño ×1.5 y daño ×2. Los demás drones infligen +20% de daño al objetivo de la reina.",
   "web.branch.summon.center.engineer": "Ingenieros",

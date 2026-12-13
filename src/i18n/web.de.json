@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "Knospung",
   "web.node.summon.center.swarm.split.desc": "Alle 5 Kills schlüpft eine temporäre Drohne, die 6 s lebt.",
   "web.node.summon.center.swarm.self-destruct.name": "Selbstzerstörungsprotokoll",
-  "web.node.summon.center.swarm.self-destruct.desc": "Der letzte Einschlag einer Drohne, bevor sie heimfliegt, explodiert: Radius 80, 150% Schaden.",
+  "web.node.summon.center.swarm.self-destruct.desc": "Der letzte Einschlag einer Drohne, bevor sie heimfliegt, explodiert: Radius 80, 30% Schaden.",
   "web.node.summon.center.swarm.queen.name": "Königinnendrohne",
   "web.node.summon.center.swarm.queen.desc": "Eine Drohne wird zur Königin: ×1.5 Größe und ×2 Schaden. Die anderen Drohnen verursachen +20% Schaden am Ziel der Königin.",
   "web.branch.summon.center.engineer": "Ingenieure",

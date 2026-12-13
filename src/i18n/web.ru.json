@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "Почкование",
   "web.node.summon.center.swarm.split.desc": "Каждые 5 убийств выводят временного дрона, живущего 6 с.",
   "web.node.summon.center.swarm.self-destruct.name": "Протокол самоуничтожения",
-  "web.node.summon.center.swarm.self-destruct.desc": "Последний удар дрона перед возвращением домой взрывается: радиус 80, 150% урона.",
+  "web.node.summon.center.swarm.self-destruct.desc": "Последний удар дрона перед возвращением домой взрывается: радиус 80, 30% урона.",
   "web.node.summon.center.swarm.queen.name": "Дрон-королева",
   "web.node.summon.center.swarm.queen.desc": "Один дрон становится королевой: размер ×1.5 и урон ×2. Остальные дроны наносят +20% урона цели королевы.",
   "web.branch.summon.center.engineer": "Инженеры",

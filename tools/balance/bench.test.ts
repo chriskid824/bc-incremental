@@ -653,7 +653,7 @@ describe('--share’s report (docs/v3 C5 design §7.3, §9 C5.6)', () => {
     );
     expect(alive).toBe(
       'seed-1 average alive (ticks 301+): stress (v4) 280.983, stressBase 280.894 (difference ' +
-        '0.089; within 3 and 280–320: valid); summons d 0.184, t 0.092, 24 drones + 8 turrets ' +
+        '0.089; within 3 and 280–320: valid); summons d 0.152, t 0.076, 24 drones + 8 turrets ' +
         'at cap 32, m 2',
     );
     expect(shareHead(4, 5, 281, 281)[0]).not.toContain('NOT A GATE RUN');

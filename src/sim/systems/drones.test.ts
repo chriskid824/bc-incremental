@@ -436,10 +436,10 @@ describe('the drone pool', () => {
     expect(Array.from(ds.owner)).toEqual([1, 1, 2, 2, 2]);
     expect(Array.from(ds.seat)).toEqual([0, 1, 0, 1, 2]);
     expect(Array.from(ds.stepBase)).toEqual([0, STEP, STEP]);
-    // Drone 1 takes the farthest enemy; drone 3, stepped after it, the other.
+    // Drone 1 takes the enemy nearest its dock, 2; drone 3, stepped after it, the other.
     expect(impacts(stage(ctx)).map((e) => [e.droneId, e.targetId])).toEqual([
-      [1, 1],
-      [3, 2],
+      [1, 2],
+      [3, 1],
     ]);
   });
 
@@ -451,10 +451,11 @@ describe('the drone pool', () => {
     const sources = (events: readonly SimEvent[]): string[] =>
       eventsOf([events], 'hit').map((hit) => ctx.state.sources[hit.source] as string);
     expect([...ds.owner, ...ds.seat]).toEqual([1, 2, 0, 0]);
-    // hub's drone (id 2) at cadence 0 does nothing; outer.summon's impacts the farthest enemy.
+    // hub's drone (id 2) at cadence 0 does nothing; outer.summon's impacts the enemy nearest
+    // its dock, 2.
     droneEm(ctx, 2).cadence = 0;
     const first = stage(ctx);
-    expect(impacts(first).map((e) => [e.droneId, e.targetId])).toEqual([[1, 1]]);
+    expect(impacts(first).map((e) => [e.droneId, e.targetId])).toEqual([[1, 2]]);
     expect(sources(first)).toEqual(['outer.summon', 'outer.summon']);
     expect([ds.mode[1], ds.x[1], ds.y[1], ds.nextPick[1]]).toEqual([
       DRONE_DOCKED,
@@ -466,9 +467,9 @@ describe('the drone pool', () => {
     droneEm(ctx, 1).cadence = 0;
     droneEm(ctx, 2).cadence = 1;
     const second = next(ctx);
-    expect(impacts(second).map((e) => [e.droneId, e.targetId])).toEqual([[2, 2]]);
+    expect(impacts(second).map((e) => [e.droneId, e.targetId])).toEqual([[2, 1]]);
     expect(sources(second)).toEqual(['hub', 'hub']);
-    expect([ds.x[0], ds.y[0], ds.prevX[0]]).toEqual([PLAYER.x + 60, PLAYER.y, PLAYER.x + 60]);
+    expect([ds.x[0], ds.y[0], ds.prevX[0]]).toEqual([PLAYER.x + 40, PLAYER.y + 10, PLAYER.x + 40]);
   });
 
   it('is skipped by the emitter stage: runEmitters leaves a due drone emitter and its drones alone', () => {
@@ -872,15 +873,15 @@ describe('the drone stage: impacts', () => {
   });
 
   it('skips a listed enemy that dies before its turn: no hit and no draw, though the impact counts it', () => {
-    // The target (60 from the player, 17 from the dock) and two enemies in its splash. A hook
-    // kills enemy 3 on the target's hit, after the list was taken: nothing in C5.1's content
-    // kills inline, so the hook stands in for whatever will.
+    // The target (45 from the player, 2 from the dock, the nearest) and two enemies in its splash.
+    // A hook kills enemy 3 on the target's hit, after the list was taken: nothing in C5.1's
+    // content kills inline, so the hook stands in for whatever will.
     const killer: TestModule = (b) =>
       b.hook('onHit', (c, hit) => {
         const third = enemy(c, 3);
         if (hit.target.id === 1 && third.alive) removeEnemy(c, third);
       });
-    const ctx = fixture([at(60, 0), at(40, 0), at(30, 10)], {
+    const ctx = fixture([at(45, 0), at(75, 0), at(70, 10)], {
       values: { critChance: 0.5 },
       modules: [killer],
     });
@@ -1007,11 +1008,11 @@ describe('the drone stage: the same-enemy cooldown', () => {
     expect(Array.from(ds.memUntil)).toEqual([0, 61, 500, 500]);
   });
 
-  it('writes its fifth id over the expired entry in the scripted worst case, over no live one (D10)', () => {
-    // Five shards, the farthest first: A on the dock, B, C and D around the player, E 20 from
-    // the dock.
+  it('frees its dead targets’ entries in the scripted worst case of picks on its clock, so its fifth id overwrites no live one (D10)', () => {
+    // Five shards, each the nearest one left to where the drone picks it: A on the dock, then B
+    // (18 from A), C (24 from the dock), D (28 from C) and E (32 from the dock).
     const ctx = fixture(
-      [at(43, 0), at(0, 38), at(-33, 0), at(0, -28), at(23, 0)].map((p) => ({
+      [at(43, 0), at(43, 18), at(43, -24), at(23, -44), at(75, 0)].map((p) => ({
         ...p,
         type: 'shard' as const,
       })),
@@ -1076,15 +1077,16 @@ describe('the drone stage: the same-enemy cooldown', () => {
       expect(last?.tick).toBeLessThan(t);
       expect(last?.m).toBeLessThanOrEqual(1 / 3);
     }
-    // At t, E's write took A's entry, which ends at t: expired (live only under the non-strict
-    // reading, until >= now). B's, C's and D's live entries are untouched.
+    // A and C died on the drone, so their entries ended as it lost them (forget, 2026-12-13): B's
+    // write took A's entry and D's C's. Before 2026-12-13 they stayed, A's ending at t, and E's
+    // write took that one (live only under the non-strict reading, until >= now). At t, E's write
+    // takes an entry none has used; B's and D's live entries are untouched.
     const [ids = [], untils = []] = memBefore;
-    expect(ids).toEqual([A.id, B.id, C.id, D.id]);
-    expect(untils[0]).toBe(t);
-    expect(live(untils[0] as number, t)).toBe(false);
-    for (const k of [1, 2, 3]) expect(live(untils[k] as number, t)).toBe(true);
-    expect(Array.from(ds.memId)).toEqual([E.id, B.id, C.id, D.id]);
-    expect(Array.from(ds.memUntil)).toEqual([t + 10, ...untils.slice(1)]);
+    expect(ids).toEqual([B.id, D.id, -1, -1]);
+    for (const k of [0, 1]) expect(live(untils[k] as number, t)).toBe(true);
+    expect(untils.slice(2).every((u) => !live(u as number, t))).toBe(true);
+    expect(Array.from(ds.memId)).toEqual([B.id, D.id, E.id, -1]);
+    expect(Array.from(ds.memUntil)).toEqual([...untils.slice(0, 2), t + 10, untils[3]]);
   });
 });
 
@@ -1140,7 +1142,7 @@ describe('the drone stage: sorties and lost targets', () => {
     expect([ds.mode[0], ds.impactsLeft[0], ds.nextPick[0]]).toEqual([DRONE_RETURN, 0, 31]);
   });
 
-  it('loses a target another drone kills on the same tick, hovers until its clock, then picks without moving', () => {
+  it('loses a target another drone kills on the same tick and picks again at once, its clock not out (Hoshi 2026-12-13)', () => {
     const ctx = fixture([at(300, 0, { hp: 5 }), at(-200, 100)], {
       grants: [on('outer.summon', drone(2))],
     });
@@ -1153,28 +1155,18 @@ describe('the drone stage: sorties and lost targets', () => {
     ds.nextPick[1] = 11;
     stage(ctx);
     expect(X.alive).toBe(false);
-    // Drone 1 picks again at once (Y); drone 2 sees X dead on the same tick and hovers.
+    // Drone 1 picks again at once (Y); drone 2 sees X dead on the same tick and picks at once too,
+    // though its clock runs to tick 11: Y, chased by drone 1, as nothing else is left.
     expect([ds.mode[0], ds.targetId[0], ds.nextPick[0]]).toEqual([DRONE_DASH, Y.id, 31]);
-    expect([ds.mode[1], ds.targetId[1], ds.target[1], ds.x[1], ds.y[1]]).toEqual([
-      DRONE_HOVER,
-      -1,
-      null,
-      X.x - 200,
-      X.y,
-    ]);
-    for (let tick = 2; tick < 11; tick++) {
-      next(ctx);
-      expect([ds.mode[1], ds.x[1], ds.y[1]]).toEqual([DRONE_HOVER, X.x - 200, X.y]);
-    }
-    // Its clock: it picks Y, chased by drone 1, as nothing else is left, and moves from tick 12.
-    next(ctx);
-    expect([ds.mode[1], ds.targetId[1], ds.target[1], ds.nextPick[1]]).toEqual([
+    expect([ds.mode[1], ds.targetId[1], ds.target[1], ds.nextPick[1], ds.x[1], ds.y[1]]).toEqual([
       DRONE_DASH,
       Y.id,
       Y,
-      11 + PICK_TICKS,
+      1 + PICK_TICKS,
+      X.x - 200,
+      X.y,
     ]);
-    expect([ds.x[1], ds.y[1]]).toEqual([X.x - 200, X.y]);
+    // It moves from the next tick.
     next(ctx);
     expect(Math.hypot((ds.x[1] as number) - (X.x - 200), (ds.y[1] as number) - X.y)).toBeCloseTo(
       STEP,
@@ -1191,6 +1183,8 @@ describe('the drone stage: sorties and lost targets', () => {
     X.x = ARENA_WIDTH;
     stage(ctx);
     expect([ds.mode[0], ds.targetId[0], ds.x[0]]).toEqual([DRONE_DASH, X.id, 1500 + STEP]);
+    // Pushed out, alive: it keeps X's entry, so it hovers until its clock (tick 3), unlike past a
+    // dead target.
     X.x = ARENA_WIDTH + 0.5;
     next(ctx);
     expect([ds.mode[0], ds.targetId[0], ds.target[0], ds.x[0]]).toEqual([
@@ -1413,11 +1407,20 @@ describe('the drone stage in a run', () => {
   interface RandomRun {
     readonly writes: number;
     readonly liveOverwrites: string[];
+    /** Live entries ended in place, their id kept: a dead target's, as its slot loses it. */
+    readonly clears: number;
+    /** Those of an enemy still alive: none. */
+    readonly liveClears: string[];
     readonly dashWithoutTarget: string[];
     readonly cooldownBroken: string[];
     readonly impacts: number;
     readonly slowImpacts: number;
+    /** The gap before each pick but those past a dead target, since its last pick of any kind. */
     readonly pickGaps: number[];
+    /** Picks of a dashing drone past its target, dead on that tick: at once, whatever its clock. */
+    readonly deadPicks: number;
+    /** Picks of a dashing drone whose target was still alive in the arena: none. */
+    readonly picksWithoutLoss: string[];
     readonly hovering: number;
     readonly ticks: number;
   }
@@ -1428,7 +1431,8 @@ describe('the drone stage in a run', () => {
    * random value in [0.25, 3] every 7–40 ticks, drawn on a stream of its own (the run's are
    * untouched), 4 times in 10 in [0.25, 1/3], where the cooldown is the longest. After every
    * tick the shadow model checks each memory entry written against its value before the tick,
-   * by D10's predicate written here (live while memUntil > now).
+   * by D10's predicate written here (live while memUntil > now); a live entry ended in place, its
+   * id kept, is a clear (forget), of an enemy that must be dead.
    */
   function randomRun(): RandomRun {
     if (memo !== null) return memo;
@@ -1452,16 +1456,28 @@ describe('the drone stage in a run', () => {
     let memId = Array.from(initial.memId);
     let memUntil = Array.from(initial.memUntil);
     let nextPick = Array.from(initial.nextPick);
+    let mode = Array.from(initial.mode);
+    let targets: (Enemy | null)[] = Array.from(initial.target);
+    let targetIds = Array.from(initial.targetId);
     const lastPick = nextPick.map(() => -1);
+    // drones.ts's outOfArena: the enemy's center is outside the arena.
+    const outOfArena = (e: Enemy): boolean =>
+      e.x < 0 || e.x > ARENA_WIDTH || e.y < 0 || e.y > ARENA_HEIGHT;
     const lastImpact = new Map<string, { tick: number; cooldown: number }>();
+    // Every enemy seen, by id: enemy objects are never reused, so one reads dead once it died.
+    const seenEnemies = new Map<number, Enemy>();
     const run = {
       writes: 0,
       liveOverwrites: [] as string[],
+      clears: 0,
+      liveClears: [] as string[],
       dashWithoutTarget: [] as string[],
       cooldownBroken: [] as string[],
       impacts: 0,
       slowImpacts: 0,
       pickGaps: [] as number[],
+      deadPicks: 0,
+      picksWithoutLoss: [] as string[],
       hovering: 0,
       ticks: 0,
     };
@@ -1473,8 +1489,15 @@ describe('the drone stage in a run', () => {
       const ds = c.sys.drones;
       const now = c.now;
       run.ticks++;
+      for (const e of c.enemies) seenEnemies.set(e.id, e);
       for (let k = 0; k < ds.memId.length; k++) {
         if (ds.memId[k] === memId[k] && ds.memUntil[k] === memUntil[k]) continue;
+        const id = memId[k] as number;
+        if (ds.memId[k] === id && !live(ds.memUntil[k] as number, now)) {
+          run.clears++;
+          if (seenEnemies.get(id)?.alive !== false) run.liveClears.push(`tick ${now}: entry ${k}`);
+          continue;
+        }
         run.writes++;
         if (live(memUntil[k] as number, now)) {
           run.liveOverwrites.push(`tick ${now}: entry ${k} (${memId[k]} until ${memUntil[k]})`);
@@ -1490,7 +1513,14 @@ describe('the drone stage in a run', () => {
       }
       for (let s = 0; s < ds.count; s++) {
         if (ds.nextPick[s] === nextPick[s]) continue;
-        if ((lastPick[s] as number) >= 0) run.pickGaps.push(now - (lastPick[s] as number));
+        // A dashing drone picks only on losing its target: past a dead one at once, off one pushed
+        // out of the arena on its clock.
+        const was = mode[s] === DRONE_DASH ? (targets[s] as Enemy) : null;
+        if (was !== null && was.alive && was.id === targetIds[s] && !outOfArena(was)) {
+          run.picksWithoutLoss.push(`tick ${now}: slot ${s} on ${was.id}`);
+        }
+        if (was !== null && !was.alive) run.deadPicks++;
+        else if ((lastPick[s] as number) >= 0) run.pickGaps.push(now - (lastPick[s] as number));
         lastPick[s] = now;
       }
       for (const hit of impacts(events)) {
@@ -1509,6 +1539,9 @@ describe('the drone stage in a run', () => {
       memId = Array.from(ds.memId);
       memUntil = Array.from(ds.memUntil);
       nextPick = Array.from(ds.nextPick);
+      mode = Array.from(ds.mode);
+      targets = Array.from(ds.target);
+      targetIds = Array.from(ds.targetId);
     }
     memo = run;
     return run;
@@ -1520,6 +1553,9 @@ describe('the drone stage in a run', () => {
     expect(run.liveOverwrites).toEqual([]);
     expect(run.writes).toBeGreaterThan(300);
     expect(run.slowImpacts).toBeGreaterThan(30);
+    // Its slots lose their dead targets often, each entry then ending in place.
+    expect(run.liveClears).toEqual([]);
+    expect(run.clears).toBeGreaterThan(100);
   });
 
   it('holds a target and its id in every DASH slot on every tick of that run (C5CHK4-1)', () => {
@@ -1532,10 +1568,13 @@ describe('the drone stage in a run', () => {
     expect(run.impacts).toBeGreaterThan(500);
   });
 
-  it('never picks twice within PICK_TICKS for one drone in that run, though targets die and drones hover', () => {
+  it('picks on its clock at most once every PICK_TICKS in that run, and off it only past a dead target', () => {
     const run = randomRun();
     expect(Math.min(...run.pickGaps)).toBe(PICK_TICKS);
     expect(run.pickGaps.length).toBeGreaterThan(200);
-    expect(run.hovering).toBeGreaterThan(0);
+    expect(run.picksWithoutLoss).toEqual([]);
+    expect(run.deadPicks).toBeGreaterThan(100);
+    // Nothing in that run pushes an enemy out of the arena, so no drone hovers.
+    expect(run.hovering).toBe(0);
   });
 });

@@ -3,8 +3,9 @@
  * enemy row gd:738), its center board (gd §1.5) and its ascendancies 機械師 and 女王 (gd §1.5,
  * §1.7), B2's. Every number is an initial value for the balance simulator (CLAUDE.md).
  *
- * The swarm's drones impact for 200% tagged hit, minion and area; its turret shoots for 80% tagged
- * hit, minion and projectile (src/sim/rules/swarm.ts), which is how the branches tell them apart.
+ * The swarm's drones impact for 40% tagged hit, minion and area; its turret shoots for 75% tagged
+ * hit, minion and projectile (src/sim/rules/swarm.ts, 2026-12-13; 200% and 80% before), which is
+ * how the branches tell them apart.
  * 自爆協議, 攔截守衛 and 蜂潮 use the engine's E5 swarm fields (lastImpact, guards, surge).
  */
 
@@ -137,9 +138,11 @@ export const SUMMON = defineCharacter({
         }),
         r3: ranked('damage', 0.45, 3, 'increased', DRONE),
         r4: ranked('attackSpeed', 0.3, 3, 'more', DRONE),
-        // 自爆協議: a drone's last impact before it flies home explodes (radius 80, 150%; E5).
+        // 自爆協議: a drone's last impact before it flies home explodes (radius 80, 30%; E5): 0.75
+        // of an impact's 40%, as 150% was of the 200% before the drones picked the enemy nearest
+        // to them (Hoshi 2026-12-13; npm run balance).
         b: notable('self-destruct', {
-          rules: [{ id: 'selfDestruct', radius: 80, damagePct: 1.5 }],
+          rules: [{ id: 'selfDestruct', radius: 80, damagePct: 0.3 }],
         }),
         r5: ranked('damage', 0.45, 3, 'increased', DRONE),
         r6: ranked('attackSpeed', 0.3, 3, 'more', DRONE),

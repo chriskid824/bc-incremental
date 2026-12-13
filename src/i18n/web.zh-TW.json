@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "分巢",
   "web.node.summon.center.swarm.split.desc": "每 5 次擊殺生出 1 架臨時無人機，存在 6 秒",
   "web.node.summon.center.swarm.self-destruct.name": "自爆協議",
-  "web.node.summon.center.swarm.self-destruct.desc": "無人機飛回巢前的最後一擊會爆炸：半徑 80、150% 傷害",
+  "web.node.summon.center.swarm.self-destruct.desc": "無人機飛回巢前的最後一擊會爆炸：半徑 80、30% 傷害",
   "web.node.summon.center.swarm.queen.name": "蜂后",
   "web.node.summon.center.swarm.queen.desc": "1 架無人機變成蜂后：體型 ×1.5、傷害 ×2；其他無人機打蜂后的目標時傷害 +20%",
   "web.branch.summon.center.engineer": "工兵",

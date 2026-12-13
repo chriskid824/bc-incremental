@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "Brotamento",
   "web.node.summon.center.swarm.split.desc": "A cada 5 abates, nasce um drone temporário que vive 6 s.",
   "web.node.summon.center.swarm.self-destruct.name": "Protocolo de Autodestruição",
-  "web.node.summon.center.swarm.self-destruct.desc": "O último impacto de um drone antes de voltar para casa explode: raio 80, 150% de dano.",
+  "web.node.summon.center.swarm.self-destruct.desc": "O último impacto de um drone antes de voltar para casa explode: raio 80, 30% de dano.",
   "web.node.summon.center.swarm.queen.name": "Drone Rainha",
   "web.node.summon.center.swarm.queen.desc": "Um drone vira a rainha: tamanho ×1.5 e dano ×2. Os outros drones causam +20% de dano ao alvo da rainha.",
   "web.branch.summon.center.engineer": "Engenheiros",

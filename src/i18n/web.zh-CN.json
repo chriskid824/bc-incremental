@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "分巢",
   "web.node.summon.center.swarm.split.desc": "每 5 次击杀生出 1 架临时无人机，存在 6 秒",
   "web.node.summon.center.swarm.self-destruct.name": "自爆协议",
-  "web.node.summon.center.swarm.self-destruct.desc": "无人机飞回巢前的最后一击会爆炸：半径 80、150% 伤害",
+  "web.node.summon.center.swarm.self-destruct.desc": "无人机飞回巢前的最后一击会爆炸：半径 80、30% 伤害",
   "web.node.summon.center.swarm.queen.name": "蜂后",
   "web.node.summon.center.swarm.queen.desc": "1 架无人机变成蜂后：体型 ×1.5、伤害 ×2；其他无人机打蜂后的目标时伤害 +20%",
   "web.branch.summon.center.engineer": "工兵",

@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "Pączkowanie",
   "web.node.summon.center.swarm.split.desc": "Co 5 zabójstw wykluwa się tymczasowy dron, który żyje 6 s.",
   "web.node.summon.center.swarm.self-destruct.name": "Protokół Samozniszczenia",
-  "web.node.summon.center.swarm.self-destruct.desc": "Ostatnie uderzenie drona przed powrotem wybucha: promień 80, 150% obrażeń.",
+  "web.node.summon.center.swarm.self-destruct.desc": "Ostatnie uderzenie drona przed powrotem wybucha: promień 80, 30% obrażeń.",
   "web.node.summon.center.swarm.queen.name": "Dron Królowa",
   "web.node.summon.center.swarm.queen.desc": "Jeden dron staje się królową: rozmiar ×1.5 i obrażenia ×2. Pozostałe drony zadają +20% obrażeń celowi królowej.",
   "web.branch.summon.center.engineer": "Inżynierowie",

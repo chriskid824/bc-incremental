@@ -222,7 +222,10 @@ describe('the summon policies at their defaults (lead ruling P8)', () => {
   // on the base by the same runs (c59-bench/scripts/defaults-digest.mts); each case shows its
   // drones, turrets and spirits at work, so a leak on any path moves its hash. E10a re-recorded
   // them for its counter barrageCapped (0 here), whose key the hashed result.counters gained:
-  // without it they are the base's ed0d876d…, 6ee72af6… and 984fa12e….
+  // without it they are the base's ed0d876d…, 6ee72af6… and 984fa12e…. The fixed drones' pick of
+  // the enemy nearest to them, again at once past a dead target (Hoshi 2026-12-13), re-recorded
+  // droneGrant's and swarm's, the swarm's 40% impact and 75% turret too (before it e9e47287… and
+  // 11e31943…); spirits has no fixed drone.
   const VALUES = {
     damage: 1,
     maxLife: 1e9,
@@ -244,9 +247,9 @@ describe('the summon policies at their defaults (lead ruling P8)', () => {
     droneGrant: {
       emitters: [drone({ drones: 3, turrets: 2 })],
       triggers: [],
-      base: 'e9e472874a3e3118',
+      base: '8b457e5503c9041c',
     },
-    swarm: { emitters: [], triggers: [], signature: SWARM, base: '11e319437f344d75' },
+    swarm: { emitters: [], triggers: [], signature: SWARM, base: '686a6dd4314d255e' },
     spirits: {
       emitters: [drone({ turrets: 1 })],
       triggers: [
@@ -268,8 +271,8 @@ describe('the summon policies at their defaults (lead ruling P8)', () => {
   };
   /** [impacts, turret firings, spirit row-ticks] of each case. */
   const SEEN: Record<string, [number, number, number]> = {
-    droneGrant: [110, 160, 0],
-    swarm: [111, 80, 0],
+    droneGrant: [163, 160, 0],
+    swarm: [167, 80, 0],
     spirits: [166, 80, 3490],
   };
   const PER_SLOT = [
@@ -538,9 +541,9 @@ describe('鎖定信標: summonEliteFirst (lead ruling P2)', () => {
     },
   );
 
-  it('launches a drone at the farthest unchased tough enemy, then a chased tough one before an unchased ordinary one, then as today', () => {
+  it('launches a drone at the nearest unchased tough enemy, then a chased tough one before an unchased ordinary one, then as today', () => {
     // Planted bug (wrong tier order): the tough tier kept only for unchased enemies, so a drone
-    // whose every tough enemy is chased takes the farthest ordinary one.
+    // whose every tough enemy is chased takes the nearest ordinary one.
     const placed = [at(600, 0), at(300, 0, { type: 'hexagon' }), at(200, 0, { type: 'boss' })];
     const ctx = field(placed, { grants: [drone({ drones: 3 })], modules: [ELITE_FIRST] });
     const ds = ctx.sys.drones;
@@ -548,15 +551,16 @@ describe('鎖定信標: summonEliteFirst (lead ruling P2)', () => {
     const due = (c: RunContext) => c.sys.drones.nextPick.fill(0);
     due(ctx);
     stage(ctx);
-    // Slot 0 takes the elite (300 from the player, the farthest tough one), slot 1 the boss
-    // (the farthest unchased tough one), slot 2 the elite again (both tough ones are chased,
-    // the elite the farther), never the square 600 away.
-    expect(Array.from(ds.targetId.subarray(0, 3))).toEqual([2, 3, 2]);
-    // Without it: the farthest unchased each, the square first.
+    // The drones pick the enemy nearest to them (Hoshi 2026-12-13), each docked within 43 of the
+    // player. Slot 0 takes the boss (200 from the player, the nearest tough one), slot 1 the
+    // elite (the nearest unchased tough one), slot 2 the boss again (both tough ones are chased,
+    // the boss the nearer), never the square 600 away.
+    expect(Array.from(ds.targetId.subarray(0, 3))).toEqual([3, 2, 3]);
+    // Without it: the nearest unchased each, the square last.
     const plain = field(placed, { grants: [drone({ drones: 3 })] });
     due(plain);
     stage(plain);
-    expect(Array.from(plain.sys.drones.targetId.subarray(0, 3))).toEqual([1, 2, 3]);
+    expect(Array.from(plain.sys.drones.targetId.subarray(0, 3))).toEqual([3, 2, 1]);
     // Every tough one dead: today's pick.
     const none = field(placed, { grants: [drone({ drones: 1 })], modules: [ELITE_FIRST] });
     removeEnemy(none, enemy(none, 2));
@@ -850,7 +854,7 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
 
   /**
    * One drone at E1, 200 right of the player (placed with `first`), on its sortie's last impact;
-   * E2 and E3 farther.
+   * E2 600 from it and E3 360 from it, the nearest of the others to the drone.
    */
   function lastImpact(
     modules: readonly TestModule[],
@@ -877,7 +881,7 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
     const ds = ctx.sys.drones;
     const events = stage(ctx);
     expect(impacts(events).map((e) => e.targetId)).toEqual([1]);
-    expect([ds.mode[0], ds.targetId[0], ds.impactsLeft[0]]).toEqual([DRONE_DASH, 2, 3]);
+    expect([ds.mode[0], ds.targetId[0], ds.impactsLeft[0]]).toEqual([DRONE_DASH, 3, 3]);
     // Its pick clock restarted with the pick.
     expect(ds.nextPick[0]).toBe(ctx.now + PICK_TICKS);
     // Without it: home, its target kept until it docks, no sortie left.
@@ -905,7 +909,7 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
       expect(t.alive).toBe(false);
       return [ds.mode[0], ds.targetId[0], ds.impactsLeft[0]];
     };
-    expect(run([STAY])).toEqual([DRONE_DASH, 2, 3]);
+    expect(run([STAY])).toEqual([DRONE_DASH, 3, 3]);
     expect(run([])).toEqual([DRONE_RETURN, 1, 0]);
   });
 
@@ -924,11 +928,13 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
     ds.nextPick[0] = 0;
     const events = stage(ctx);
     expect([impacts(events).map((e) => e.targetId), t.alive]).toEqual([[1], false]);
-    expect([ds.mode[0], ds.targetId[0], ds.impactsLeft[0]]).toEqual([DRONE_DASH, 2, 3]);
+    expect([ds.mode[0], ds.targetId[0], ds.impactsLeft[0]]).toEqual([DRONE_DASH, 3, 3]);
     expect(ds.nextPick[0]).toBe(ctx.now + PICK_TICKS);
   });
 
-  it('hovers until its pick clock allows, as a drone that lost its target, then dashes on: never home', () => {
+  it('hovers until its pick clock allows, as a drone off a live target does, then dashes on: never home', () => {
+    // A drone leaving a live target picks on its clock, which keeps DRONE_MEMORY enough; past a
+    // dead one it picks at once (2026-12-13).
     const ctx = lastImpact([STAY], true, 6);
     const ds = ctx.sys.drones;
     stage(ctx);
@@ -940,7 +946,8 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
       modes.push(ds.mode[0] as number);
     }
     expect(modes).toEqual([DRONE_HOVER, DRONE_HOVER, DRONE_HOVER, DRONE_HOVER, DRONE_DASH]);
-    expect(ds.targetId[0]).toBe(2);
+    // The enemy nearest to it (Hoshi 2026-12-13).
+    expect(ds.targetId[0]).toBe(3);
   });
 
   it('flies home only when its pick finds nothing and its target is dead or out of the arena, and docks with a full sortie', () => {
@@ -988,7 +995,7 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
         for (let id = 2; id <= n; id++) memorize(ctx, 0, id - 1, id, 1000);
         expect(impacts(stage(ctx)).map((e) => e.targetId)).toEqual([1]);
         while (ctx.now < nextPick) next(ctx);
-        expect(pickOuter(ctx, 0), `${n} enemies, clock ${nextPick}`).toBe(null);
+        expect(pickNearest(ctx, 0), `${n} enemies, clock ${nextPick}`).toBe(null);
         expect([ds.mode[0], ds.targetId[0], ds.impactsLeft[0]], `${n}, ${nextPick}`).toEqual([
           DRONE_DASH,
           1,
@@ -998,7 +1005,7 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
     }
   });
 
-  it('restarts its pick clock when it stays on its target, as every pick does: a loss before the clock allows then hovers', () => {
+  it('restarts its pick clock when it stays on its target, as every pick does: its death before the clock is out then picks at once', () => {
     // Verifier's mutant: the fallback on the kept target leaving the pick clock as it was.
     const ctx = field([at(200, 0), at(-400, 0)], {
       grants: [drone({ drones: 1 })],
@@ -1013,16 +1020,22 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
     ds.nextPick[0] = 0;
     memorize(ctx, 0, 1, 2, 1000);
     expect(impacts(stage(ctx)).map((e) => e.targetId)).toEqual([1]);
-    expect(pickOuter(ctx, 0)).toBe(null);
+    expect(pickNearest(ctx, 0)).toBe(null);
     expect([ds.mode[0], ds.targetId[0], ds.nextPick[0]]).toEqual([
       DRONE_DASH,
       1,
       ctx.now + PICK_TICKS,
     ]);
-    // Its kept target dies on the next tick, before the clock allows: it hovers, not home.
+    // Its kept target dies on the next tick, before the clock is out: it picks at once, finds
+    // only E2, in its memory, and flies home, its clock restarted.
     removeEnemy(ctx, t);
     next(ctx);
-    expect([t.alive, ds.mode[0], ds.targetId[0]]).toEqual([false, DRONE_HOVER, -1]);
+    expect([t.alive, ds.mode[0], ds.targetId[0], ds.nextPick[0]]).toEqual([
+      false,
+      DRONE_RETURN,
+      -1,
+      ctx.now + PICK_TICKS,
+    ]);
   });
 
   it('stays on a lone boss across its sorties, impacting it each time its memory lets it, never home while it lives, and home once it dies', () => {
@@ -1093,10 +1106,10 @@ describe('蟲海: droneCountMult and dronesStay (lead ruling P3)', () => {
       }
       return [returns, impactsSeen];
     };
-    // No tick of 900 in RETURN, and more impacts than the drones that fly home (448 ticks of
+    // No tick of 900 in RETURN, and more impacts than the drones that fly home (410 ticks of
     // RETURN between them).
-    expect(run([STAY])).toEqual([0, 36]);
-    expect(run([])).toEqual([448, 28]);
+    expect(run([STAY])).toEqual([0, 47]);
+    expect(run([])).toEqual([410, 32]);
   });
 
   it('leaves the spirits alone: a spirit’s last impact makes it leave spent', () => {

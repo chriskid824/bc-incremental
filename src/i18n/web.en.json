@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "Budding",
   "web.node.summon.center.swarm.split.desc": "Every 5 kills hatch a temporary drone that lives 6 s.",
   "web.node.summon.center.swarm.self-destruct.name": "Self-Destruct Protocol",
-  "web.node.summon.center.swarm.self-destruct.desc": "A drone's last impact before it flies home explodes: radius 80, 150% damage.",
+  "web.node.summon.center.swarm.self-destruct.desc": "A drone's last impact before it flies home explodes: radius 80, 30% damage.",
   "web.node.summon.center.swarm.queen.name": "Queen Drone",
   "web.node.summon.center.swarm.queen.desc": "One drone becomes the queen: ×1.5 size and ×2 damage. The other drones deal +20% damage to the queen's target.",
   "web.branch.summon.center.engineer": "Engineers",

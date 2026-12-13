@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "분봉",
   "web.node.summon.center.swarm.split.desc": "처치 5회마다 6초 동안 존재하는 임시 드론이 부화합니다.",
   "web.node.summon.center.swarm.self-destruct.name": "자폭 프로토콜",
-  "web.node.summon.center.swarm.self-destruct.desc": "드론이 둥지로 돌아가기 전 마지막 충돌이 폭발합니다: 반경 80, 피해 150%.",
+  "web.node.summon.center.swarm.self-destruct.desc": "드론이 둥지로 돌아가기 전 마지막 충돌이 폭발합니다: 반경 80, 피해 30%.",
   "web.node.summon.center.swarm.queen.name": "여왕 드론",
   "web.node.summon.center.swarm.queen.desc": "드론 1대가 여왕이 됩니다: 크기 ×1.5, 피해 ×2. 다른 드론은 여왕의 대상에게 피해 +20%.",
   "web.branch.summon.center.engineer": "공병",

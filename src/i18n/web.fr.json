@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "Bourgeonnement",
   "web.node.summon.center.swarm.split.desc": "Toutes les 5 éliminations, un drone temporaire éclot et vit 6 s.",
   "web.node.summon.center.swarm.self-destruct.name": "Protocole d'autodestruction",
-  "web.node.summon.center.swarm.self-destruct.desc": "Le dernier impact d'un drone avant son retour au nid explose : rayon 80, 150% des dégâts.",
+  "web.node.summon.center.swarm.self-destruct.desc": "Le dernier impact d'un drone avant son retour au nid explose : rayon 80, 30% des dégâts.",
   "web.node.summon.center.swarm.queen.name": "Drone reine",
   "web.node.summon.center.swarm.queen.desc": "Un drone devient la reine : taille ×1.5 et dégâts ×2. Les autres drones infligent +20% de dégâts à la cible de la reine.",
   "web.branch.summon.center.engineer": "Ingénieurs",

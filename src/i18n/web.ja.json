@@ -515,7 +515,7 @@
   "web.node.summon.center.swarm.split.name": "分巣",
   "web.node.summon.center.swarm.split.desc": "5 キルごとに 6 秒間存在する一時的なドローンが孵化する。",
   "web.node.summon.center.swarm.self-destruct.name": "自爆プロトコル",
-  "web.node.summon.center.swarm.self-destruct.desc": "ドローンが巣に戻る前の最後の衝突が爆発する：半径 80、150% ダメージ。",
+  "web.node.summon.center.swarm.self-destruct.desc": "ドローンが巣に戻る前の最後の衝突が爆発する：半径 80、30% ダメージ。",
   "web.node.summon.center.swarm.queen.name": "女王ドローン",
   "web.node.summon.center.swarm.queen.desc": "ドローン 1 機が女王になる：サイズ ×1.5、ダメージ ×2。他のドローンは女王の対象へのダメージ +20%。",
   "web.branch.summon.center.engineer": "工兵",

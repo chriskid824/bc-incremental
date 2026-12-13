@@ -656,11 +656,14 @@ describe('Session with a signature and a minimum start wave (?hive)', () => {
       'waveCap',
     ]);
     expect(config.signature).toEqual(SWARM);
-    // An impact's plain hit: the impact's share of the damage stat through its hit row.
+    // A turret shot's plain hit, the swarm's bigger since its impacts are 40% (Hoshi 2026-12-13):
+    // the turret's share of the damage stat through the hit row.
     const typical = compileBuild(config.stats, config.rules, SWARM);
     const impact = typical.emitters[0] as EmitterSpec;
+    const turret = typical.signature.swarm?.turretDamagePct as number;
+    expect([impact.damagePct, turret]).toEqual([0.4, 0.75]);
     expect(hive.session.run.typicalHit).toBe(
-      typical.values.damage * impact.damagePct * typical.table.damage(signatureRows(typical).hit),
+      typical.values.damage * turret * typical.table.damage(signatureRows(typical).hit),
     );
 
     const m1 = createSession({ waveCap: WAVE_CAP });
@@ -792,6 +795,14 @@ function payloadHit(run: ActiveRun): number {
   return toNumber(payload.baseDamage) * build.table.damage(signatureRows(build).hit);
 }
 
+/** The plain hit of the swarm's turret shot: its SwarmParams share of the damage stat. */
+function turretHit(run: ActiveRun): number {
+  const { stats, rules, signature } = run.config;
+  const build = compileBuild(stats, rules, signature);
+  const share = build.signature.swarm?.turretDamagePct as number;
+  return build.values.damage * share * build.table.damage(signatureRows(build).hit);
+}
+
 /** Makes the swarm's impacts 200% of the damage stat, as C5.R's options (A) and (C) tune them. */
 function tuneImpacts() {
   const untuned = SIGNATURES.swarm.emitter;
@@ -808,9 +819,21 @@ describe('Session typical hit', () => {
       const { stats, rules } = run.config;
       // The thorns grant (300%) follows the signature emitter, and the typical hit never reads it.
       expect(compileBuild(stats, rules, { id }).emitters[1]?.kind).toBe('thorns');
-      expect(run.typicalHit).toBe(payloadHit(run));
+      // The swarm's is its turret's shot's, over its 40% impact's (Hoshi 2026-12-13).
+      expect(run.typicalHit).toBe(id === 'swarm' ? turretHit(run) : payloadHit(run));
     },
   );
+
+  it("takes the swarm's bigger plain hit: its impact's at C5.R's 200%, over its turret's 75%", () => {
+    // Planted bug: the turret's share always, whatever the impact's.
+    const spy = tuneImpacts();
+    try {
+      const run = shareRun({ id: 'swarm' }, ['keenEye']);
+      expect(run.typicalHit).toBe(payloadHit(run));
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
   it("takes 六線圈's damageMult into the arc's share, as the arc's payload does", () => {
     const arc: SignatureSpec = { id: 'triphaseArc' };
