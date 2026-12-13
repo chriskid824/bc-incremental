@@ -31,7 +31,7 @@ import {
   isGamePage,
   registerSync,
 } from './ipc';
-import { autoCloudRow, reportDirOf, saveDirOf, shownPath, userDataDir } from './paths';
+import { autoCloudRow, isSamePage, reportDirOf, saveDirOf, shownPath, userDataDir } from './paths';
 import { openSaveFiles, writeReport } from './saveFiles';
 import { SPACEWAR_APP_ID, startSteam } from './steam';
 import type { SteamworksModule } from './steam';
@@ -161,7 +161,10 @@ function start(): void {
     });
     const contents = window.webContents;
     game = contents;
-    contents.on('will-navigate', (event) => event.preventDefault());
+    // Only a reload of the game page itself gets through (isSamePage).
+    contents.on('will-navigate', (event, url) => {
+      if (!isSamePage(url, contents.getURL())) event.preventDefault();
+    });
     contents.setWindowOpenHandler(({ url }) => {
       if (isHttps(url)) void shell.openExternal(url);
       return { action: 'deny' };

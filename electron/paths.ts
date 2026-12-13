@@ -113,3 +113,18 @@ export function autoCloudRow(platform: NodeJS.Platform = process.platform): Shel
       return { root: 'LinuxHome', subdirectory: `.config/${saves}`, pattern: '*.json' };
   }
 }
+
+/**
+ * Whether a navigation goes to the page that is open (a file: URL with the same path; the query
+ * may differ). The shell allows only that one, so the game can reload itself, e.g. to switch
+ * language (src/app/v3/main.ts); every other navigation is blocked.
+ */
+export function isSamePage(target: string, current: string): boolean {
+  try {
+    const to = new URL(target);
+    const from = new URL(current);
+    return to.protocol === 'file:' && from.protocol === 'file:' && to.pathname === from.pathname;
+  } catch {
+    return false;
+  }
+}
