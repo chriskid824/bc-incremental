@@ -1,16 +1,16 @@
 /**
  * The web panel's drawing (docs/v3/game-design-v3.md §2.4, §3, §8 items 1, 2, 9, 11, 12): the
- * view model as SVG markup at a zoom level. Shapes are the dev viewer's (SHAPE_OF, shapeSvg in
- * src/ui/web/svg.ts) filled by the node's state; text is sized in screen pixels, so it reads the
+ * view model as SVG markup at a zoom level. Each node is a hexagon badge sized by its tier with an
+ * icon of what it does (src/ui/v3/badge.ts), framed by its state; text is sized in screen pixels, so it reads the
  * same at every level, and each level draws what LEVEL_SHOWS lists. Pure: a string the panel puts
  * inside its <svg>.
  */
 
 import type { OuterId } from '../../data/sources';
-import type { AssembledWeb, FusionKey, Point, ShapeId, WebBoard } from '../../data/web/types';
+import type { AssembledWeb, FusionKey, Point, WebBoard } from '../../data/web/types';
 import { contentText, fusionName, nodeName, say } from '../web/names';
-import { SHAPE_OF, shapeSvg } from '../web/svg';
 import type { TextLookup } from '../web/text';
+import { badgeSvg, hexPoints, iconSvg, nodeIcon, pipsSvg, TIER_OF, TIER_RADIUS } from './badge';
 import type { NodeView, OuterBoardView, WebModel } from './model';
 import { spokeText } from './model';
 import { LEVEL_SHOWS } from './zoom';
@@ -59,6 +59,8 @@ const esc = (text: string): string =>
     .replaceAll("'", '&#39;');
 
 const n = (value: number): string => String(Math.round(value * 10) / 10 || 0);
+
+export { iconSvg };
 
 const hex = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
 
@@ -117,38 +119,6 @@ function text(
     `<text class="${attrs.cls ?? 'v3p-text'}" x="${n(x)}" y="${n(y)}" font-size="${n(size)}" stroke-width="${n(3 / scale)}"` +
     ` fill="${attrs.fill ?? PALETTE.text}" text-anchor="${attrs.anchor ?? 'middle'}"${weight}>${esc(content)}</text>`
   );
-}
-
-/** A small glyph of an outer's skin shape (its icon on the collapsed circle), `r` units wide. */
-export function iconSvg(shape: ShapeId, r: number, color: string): string {
-  const s = (v: number): string => n(v * r);
-  const line = `stroke="${color}" stroke-width="${s(0.18)}" fill="none" stroke-linecap="round"`;
-  switch (shape) {
-    case 'flame':
-      return `<path d="M0 ${s(-1)} C ${s(0.7)} ${s(-0.3)} ${s(0.8)} ${s(0.3)} 0 ${s(1)} C ${s(-0.8)} ${s(0.3)} ${s(-0.7)} ${s(-0.3)} 0 ${s(-1)} Z" fill="${color}"/>`;
-    case 'bubble':
-      return `<circle cx="${s(-0.3)}" cy="${s(0.2)}" r="${s(0.55)}" ${line}/><circle cx="${s(0.5)}" cy="${s(-0.4)}" r="${s(0.35)}" ${line}/>`;
-    case 'trail':
-      return `<path d="M${s(-1)} 0 Q ${s(-0.5)} ${s(-0.7)} 0 0 T ${s(1)} 0" ${line}/>`;
-    case 'arc':
-      return `<path d="M${s(-0.3)} ${s(-1)} L ${s(0.3)} ${s(-0.1)} L ${s(-0.3)} ${s(0.1)} L ${s(0.3)} ${s(1)}" ${line}/>`;
-    case 'afterimage':
-      return `<circle cx="${s(-0.35)}" r="${s(0.5)}" ${line} opacity="0.5"/><circle cx="${s(0.35)}" r="${s(0.5)}" fill="${color}"/>`;
-    case 'slash':
-      return `<path d="M${s(-0.9)} ${s(0.9)} L ${s(0.9)} ${s(-0.9)}" ${line}/>`;
-    case 'crystal':
-      return `<path d="M0 ${s(-1)} L ${s(0.55)} 0 L 0 ${s(1)} L ${s(-0.55)} 0 Z" fill="${color}"/>`;
-    case 'ring':
-      return `<circle r="${s(0.75)}" ${line}/>`;
-    case 'spike':
-      return `<path d="M0 ${s(-1)} L ${s(0.8)} ${s(0.8)} L ${s(-0.8)} ${s(0.8)} Z" fill="${color}"/>`;
-    case 'drone':
-      return `<rect x="${s(-0.6)}" y="${s(-0.4)}" width="${s(1.2)}" height="${s(0.8)}" fill="${color}"/><circle cy="${s(-0.75)}" r="${s(0.2)}" fill="${color}"/>`;
-    case 'bullet':
-      return `<rect x="${s(-0.3)}" y="${s(-0.9)}" width="${s(0.6)}" height="${s(1.8)}" rx="${s(0.3)}" fill="${color}"/>`;
-    case 'coin':
-      return `<circle r="${s(0.8)}" fill="${color}"/><circle r="${s(0.45)}" ${line} stroke="${PALETTE.fillDark}"/>`;
-  }
 }
 
 /** A board's name: the hub's, a fusion's or an ascendancy's. */
@@ -249,18 +219,49 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
   /** On the planned path: both ends planned, or one planned and the other owned. */
   const reached = (id: string): boolean => path.has(id) || owned.has(id);
 
+  const states = new Map(model.nodes.map((v) => [v.id, v.state]));
+  const lit = (id: string): boolean => {
+    const state = states.get(id);
+    return state === 'owned' || state === 'maxed';
+  };
+  const root = model.nodes.find((v) => v.id === web.root);
+  if (root !== undefined) {
+    // A soft light of the character's colour behind its center board.
+    const own = hex(web.def.color);
+    parts.push(
+      `<defs><radialGradient id="v3p-floor"><stop offset="0" stop-color="${own}" stop-opacity="0.2"/>` +
+        `<stop offset="0.45" stop-color="${own}" stop-opacity="0.07"/><stop offset="1" stop-color="${own}" stop-opacity="0"/></radialGradient></defs>` +
+        `<circle class="v3p-floor" cx="${n(root.at.x)}" cy="${n(root.at.y)}" r="760" fill="url(#v3p-floor)"/>`,
+    );
+  }
+
   for (const edge of model.edges) {
     const onPath = (path.has(edge.a) || path.has(edge.b)) && reached(edge.a) && reached(edge.b);
+    /** One end owned, the other buyable: the way on, in the buyable end's colour. */
+    const next =
+      !edge.lit &&
+      ((lit(edge.a) && states.get(edge.b) === 'buyable') ||
+        (lit(edge.b) && states.get(edge.a) === 'buyable'));
+    const far = states.get(edge.a) === 'buyable' ? edge.a : edge.b;
     const color = onPath
       ? PALETTE.path
       : edge.lit
         ? boardColor(web, web.byId.get(edge.b)?.board ?? 'hub')
-        : edge.open
-          ? PALETTE.edgeOpen
-          : PALETTE.edge;
-    const width = edge.lit || onPath ? 8 : 5;
+        : next
+          ? boardColor(web, web.byId.get(far)?.board ?? 'hub')
+          : edge.open
+            ? PALETTE.edgeOpen
+            : PALETTE.edge;
+    const width = edge.lit || onPath ? 8 : next ? 6 : 5;
+    const faded = fade(highlight !== null && highlight.has(edge.a) && highlight.has(edge.b));
+    const xy = `x1="${n(edge.from.x)}" y1="${n(edge.from.y)}" x2="${n(edge.to.x)}" y2="${n(edge.to.y)}"`;
+    if (edge.lit && !onPath) {
+      parts.push(
+        `<line class="v3p-edge-glow" ${xy} stroke="${color}" stroke-width="22" stroke-linecap="round" opacity="0.14"${faded}/>`,
+      );
+    }
     parts.push(
-      `<line class="v3p-edge" x1="${n(edge.from.x)}" y1="${n(edge.from.y)}" x2="${n(edge.to.x)}" y2="${n(edge.to.y)}" stroke="${color}" stroke-width="${width}"${fade(highlight !== null && highlight.has(edge.a) && highlight.has(edge.b))}/>`,
+      `<line class="v3p-edge" ${xy} stroke="${color}" stroke-width="${width}"${next ? ' opacity="0.6"' : ''}${faded}/>`,
     );
   }
 
@@ -271,50 +272,46 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
   }
 
   for (const node of model.nodes) {
-    const { fill, stroke } = nodeColors(web, node);
+    const def = web.byId.get(node.id);
+    const tier = TIER_OF[node.kind];
+    const r = TIER_RADIUS[tier];
+    const color = boardColor(web, node.board);
     const onPath = path.has(node.id);
     const halo =
       node.state === 'buyable' || onPath
-        ? `<circle class="v3p-halo" r="34" fill="none" stroke="${onPath ? PALETTE.path : stroke}" stroke-width="5" opacity="0.8"/>`
+        ? `<polygon class="v3p-halo" points="${hexPoints(r + 9)}" fill="none" stroke="${onPath ? PALETTE.path : color}" stroke-width="3" opacity="0.55"/>`
         : '';
     const mark =
       suggested.has(node.id) && node.state !== 'maxed'
-        ? `<circle class="v3p-suggested" r="46" fill="none" stroke="${PALETTE.suggested}" stroke-width="4" stroke-dasharray="10 7"/>`
+        ? `<circle class="v3p-suggested" r="${r + 16}" fill="none" stroke="${PALETTE.suggested}" stroke-width="4" stroke-dasharray="10 7"/>`
         : '';
-    const shape = shapeSvg(
-      SHAPE_OF[node.kind],
-      fill,
-      onPath ? PALETTE.path : stroke,
-      PALETTE.fillDark,
-    );
+    const icon = def === undefined ? 'special' : nodeIcon(web, def);
+    const shape = badgeSvg(tier, node.state, color, icon, onPath ? PALETTE.path : undefined);
     const found = highlight !== null && highlight.has(node.id);
     const ring = found
-      ? `<circle class="v3p-found" r="42" fill="none" stroke="${PALETTE.found}" stroke-width="6"/>`
+      ? `<circle class="v3p-found" r="${r + 12}" fill="none" stroke="${PALETTE.found}" stroke-width="6"/>`
       : '';
+    const ranked = node.maxRank !== null && node.maxRank > 1 && node.id !== web.root;
+    const pips =
+      shows.nodeLabels && ranked ? pipsSvg(node.rank, node.maxRank ?? 0, r + 11, color) : '';
     parts.push(
-      `<g class="v3p-node" data-id="${esc(node.id)}" data-state="${node.state}" data-kind="${node.kind}"${onPath ? ' data-path="true"' : ''}${mark === '' ? '' : ' data-suggested="true"'}${found ? ' data-found="true"' : ''}${fade(found || node.kind === 'signature')} transform="translate(${n(node.at.x)} ${n(node.at.y)})">` +
-        `<circle class="v3p-hit" r="40" fill="transparent"/>${ring}${mark}${halo}${shape}</g>`,
+      `<g class="v3p-node" data-id="${esc(node.id)}" data-state="${node.state}" data-kind="${node.kind}" data-icon="${icon}"${onPath ? ' data-path="true"' : ''}${mark === '' ? '' : ' data-suggested="true"'}${found ? ' data-found="true"' : ''}${fade(found || node.kind === 'signature')} transform="translate(${n(node.at.x)} ${n(node.at.y)})">` +
+        `<circle class="v3p-hit" r="${Math.max(40, r + 6)}" fill="transparent"/>${ring}${mark}${halo}${shape}${pips}</g>`,
     );
-    if (shows.nodeLabels) {
+    if (shows.nodeLabels && node.id !== web.root) {
       const below = { x: node.at.x, y: node.at.y };
-      if (node.maxRank === null) {
-        if (node.rank > 0)
-          front.push(text(below, `${node.rank}`, 11, scale, { dy: 44 * scale + 4 }));
-      } else if (node.maxRank !== 1 && node.id !== web.root) {
-        const rank = `${node.rank}/${node.maxRank}`;
-        front.push(
-          text(below, rank, 11, scale, {
-            dy: 44 * scale + 4,
-            fill: node.rank > 0 ? PALETTE.text : PALETTE.textDim,
-          }),
-        );
-      } else if (node.kind !== 'ranked') {
-        front.push(
-          text(below, nodeName(web, node.id, lookup), 11, scale, {
-            dy: 44 * scale + 4,
-            fill: node.rank > 0 ? PALETTE.text : PALETTE.textDim,
-          }),
-        );
+      const dy = (r + (ranked ? 17 : 6)) * scale + 8;
+      const fill = node.rank > 0 ? PALETTE.text : PALETTE.textDim;
+      front.push(
+        text(below, nodeName(web, node.id, lookup), 11, scale, {
+          cls: 'v3p-text v3p-node-name',
+          dy,
+          fill,
+          weight: tier === 'minor' ? 500 : 700,
+        }),
+      );
+      if (node.maxRank === null && node.rank > 0) {
+        front.push(text(below, `×${node.rank}`, 10, scale, { dy: dy + 13, fill }));
       }
     }
   }

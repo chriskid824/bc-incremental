@@ -79,7 +79,7 @@ describe('renderWeb (gd §3, §8 items 2, 9)', () => {
     expect(markup).toContain('data-outer="crit" data-state="collapsed"');
   });
 
-  it('shows the spoke progress at every level, branch names from mid, node labels near', () => {
+  it('shows the spoke progress at every level, branch names from mid, names and rank pips near', () => {
     const model = webModel(web, layout, owning, account);
     const far = renderWeb(web, model, { level: 0, scale: 0.2, lookup: zh });
     const mid = renderWeb(web, model, { level: 1, scale: 0.4, lookup: zh });
@@ -87,8 +87,11 @@ describe('renderWeb (gd §3, §8 items 2, 9)', () => {
     for (const markup of [far, mid, near]) expect(markup).toContain('中心 1/8・暴擊 0/6');
     expect(far).not.toContain('>甲系</text>');
     expect(mid).toContain('>甲系</text>');
-    expect(mid).not.toMatch(/>1\/\d<\/text>/);
-    expect(near).toMatch(/>1\/\d<\/text>/);
+    // Near, each ranked node's rank pips and every node's name; neither from further away.
+    expect(mid).not.toContain('v3p-pip');
+    expect(mid).not.toContain('v3p-node-name');
+    expect(near).toContain('class="v3p-pip"');
+    expect(count(near, /v3p-node-name/g)).toBe(model.nodes.length - 1);
   });
 
   it('sizes text in screen pixels whatever the level', () => {
