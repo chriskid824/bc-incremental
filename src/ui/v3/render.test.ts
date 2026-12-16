@@ -87,9 +87,11 @@ describe('renderWeb (gd §3, §8 items 2, 9)', () => {
     for (const markup of [far, mid, near]) expect(markup).toContain('中心 1/8・暴擊 0/6');
     expect(far).not.toContain('>甲系</text>');
     expect(mid).toContain('>甲系</text>');
-    // Near, each ranked node's rank pips and every node's name; neither from further away.
+    // Near, each ranked node's rank pips and every node's name; mid only the larger nodes' names.
+    expect(far).not.toContain('v3p-node-name');
     expect(mid).not.toContain('v3p-pip');
-    expect(mid).not.toContain('v3p-node-name');
+    const minor = model.nodes.filter((node) => node.kind === 'ranked').length;
+    expect(count(mid, /v3p-node-name/g)).toBeLessThanOrEqual(model.nodes.length - 1 - minor);
     expect(near).toContain('class="v3p-pip"');
     expect(count(near, /v3p-node-name/g)).toBe(model.nodes.length - 1);
   });

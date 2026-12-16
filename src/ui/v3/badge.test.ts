@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { CHARACTER_IDS } from '../../data/sources';
 import { assembleWeb, FULL_SCOPE, loadContent } from '../../data/web';
 import { WEB_NODE_KINDS } from '../../data/web/types';
-import { badgeSvg, glyphSvg, nodeIcon, pipsSvg, TIER_OF, TIER_RADIUS } from './badge';
+import {
+  AVAILABLE,
+  availableColor,
+  badgeSvg,
+  glyphSvg,
+  nodeIcon,
+  pipsSvg,
+  TIER_OF,
+  TIER_RADIUS,
+} from './badge';
 import type { BadgeState, IconId } from './badge';
 
 const content = loadContent();
@@ -60,17 +69,29 @@ describe('badgeSvg', () => {
     expect(TIER_RADIUS.signature).toBeGreaterThan(TIER_RADIUS.keystone);
   });
 
-  it('glows only when owned and frames a buyable node in its colour', () => {
+  it('glows only when owned and frames a buyable node in the available colour', () => {
     const states: BadgeState[] = ['owned', 'maxed', 'buyable', 'blocked', 'far'];
     for (const state of states) {
       const markup = badgeSvg('minor', state, '#ff7a2f', 'flame');
       expect(markup.includes('v3p-glow'), state).toBe(state === 'owned' || state === 'maxed');
     }
-    expect(badgeSvg('minor', 'buyable', '#ff7a2f', 'flame')).toContain('stroke="#ff7a2f"');
-    expect(badgeSvg('minor', 'far', '#ff7a2f', 'flame')).not.toContain('stroke="#ff7a2f"');
-    expect(badgeSvg('minor', 'buyable', '#ff7a2f', 'flame', '#9fe8ff')).toContain(
-      'stroke="#9fe8ff"',
+    expect(badgeSvg('minor', 'owned', '#ff7a2f', 'flame')).toContain('stroke="#ff7a2f"');
+    expect(badgeSvg('minor', 'buyable', '#ff7a2f', 'flame', { available: AVAILABLE })).toContain(
+      `stroke="${AVAILABLE}"`,
     );
+    expect(badgeSvg('minor', 'far', '#ff7a2f', 'flame')).not.toContain('stroke="#ff7a2f"');
+    expect(
+      badgeSvg('minor', 'buyable', '#ff7a2f', 'flame', {
+        available: AVAILABLE,
+        outline: '#9fe8ff',
+      }),
+    ).toContain('stroke="#9fe8ff"');
+  });
+
+  it('frames buyable nodes cyan, or near-white on a web whose own colour is cyan', () => {
+    expect(availableColor('#ff7a2f')).toBe(AVAILABLE);
+    expect(availableColor('#9bf25c')).toBe(AVAILABLE);
+    expect(availableColor('#8fe3ff')).not.toBe(AVAILABLE);
   });
 
   it('rims a keystone in gold', () => {

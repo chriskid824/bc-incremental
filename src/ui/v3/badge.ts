@@ -234,10 +234,10 @@ export const TIER_OF: Readonly<Record<WebNodeKind, Tier>> = {
 };
 
 export const TIER_RADIUS: Readonly<Record<Tier, number>> = {
-  minor: 27,
-  notable: 35,
-  keystone: 42,
-  signature: 54,
+  minor: 36,
+  notable: 44,
+  keystone: 50,
+  signature: 66,
 };
 
 export const KEYSTONE_GOLD = '#f0c75e';
@@ -363,65 +363,106 @@ export type BadgeState = 'owned' | 'maxed' | 'buyable' | 'blocked' | 'far';
 const DARK = '#121826';
 const FAR = '#0f131c';
 
+/** The frame of a node that can be bought next: cyan, unless the character's own colour is near it. */
+export const AVAILABLE = '#38d6ff';
+const AVAILABLE_ALT = '#f2f6ff';
+
+/** A `#rrggbb` colour's hue in degrees, or null for a grey. */
+function hue(color: string): number | null {
+  const v = Number.parseInt(color.slice(1), 16);
+  const r = ((v >> 16) & 255) / 255;
+  const g = ((v >> 8) & 255) / 255;
+  const b = (v & 255) / 255;
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d < 0.15) return null;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
 /**
- * A node's badge centred on its position: a hexagon of its tier's radius filled and framed by its
- * state in `color` (its board's), a notable's inner frame, a keystone's gold rim, a faint glow
- * around an owned one, and its icon inside; `outline` replaces the frame's colour (a planned path).
+ * The colour buyable nodes and the links to them take on a web of colour `ownColor`: cyan, or near-white
+ * on a web whose own colour is itself near cyan (霜晶), so owned and buyable never look alike.
+ */
+export function availableColor(ownColor: string): string {
+  const own = hue(ownColor);
+  const cyan = hue(AVAILABLE) ?? 0;
+  if (own === null) return AVAILABLE;
+  const gap = Math.min(Math.abs(own - cyan), 360 - Math.abs(own - cyan));
+  return gap < 25 ? AVAILABLE_ALT : AVAILABLE;
+}
+
+export interface BadgeOptions {
+  /** Replaces the frame's colour (a planned path). */
+  readonly outline?: string;
+  /** The buyable frame's colour (availableColor); the board's colour when absent. */
+  readonly available?: string;
+}
+
+/**
+ * A node's badge centred on its position: a hexagon of its tier's radius, framed by its state
+ * (owned: a thick frame in `color`, the board's, with a dark tinted fill, a bright icon and a
+ * glow; buyable: framed in the available colour; else grey), a notable's inner frame and a
+ * keystone's gold rim, and its icon inside.
  */
 export function badgeSvg(
   tier: Tier,
   state: BadgeState,
   color: string,
   icon: IconId,
-  outline?: string,
+  options: BadgeOptions = {},
 ): string {
   const r = TIER_RADIUS[tier];
   const lit = state === 'owned' || state === 'maxed';
+  const open = options.available ?? color;
   const frame =
-    outline ?? (lit || state === 'buyable' ? color : state === 'blocked' ? '#3d465c' : '#2c3344');
-  const fill = lit ? mix(color, DARK, 0.62) : state === 'far' ? FAR : DARK;
+    options.outline ??
+    (lit ? color : state === 'buyable' ? open : state === 'blocked' ? '#4a5470' : '#353d51');
+  const fill = lit ? mix(color, DARK, 0.74) : state === 'far' ? FAR : DARK;
   const glyph = lit
-    ? mix(color, '#ffffff', 0.55)
+    ? mix(color, '#ffffff', 0.35)
     : state === 'buyable'
-      ? color
+      ? open
       : state === 'blocked'
-        ? '#5d6680'
-        : '#3e465a';
-  const width = lit ? 5 : state === 'buyable' ? 4 : 3;
+        ? '#7a849c'
+        : '#525c74';
+  const width = lit ? 6 : state === 'buyable' ? 5 : 3.5;
   const parts: string[] = [];
   if (lit) {
     parts.push(
-      `<polygon class="v3p-glow" points="${hexPoints(r + 9)}" fill="${color}" opacity="0.15"/>`,
-      `<polygon points="${hexPoints(r + 4)}" fill="${color}" opacity="0.22"/>`,
+      `<polygon class="v3p-glow" points="${hexPoints(r + 14)}" fill="${color}" opacity="0.1"/>`,
+      `<polygon points="${hexPoints(r + 7)}" fill="${color}" opacity="0.2"/>`,
     );
+  } else if (state === 'buyable') {
+    parts.push(`<polygon points="${hexPoints(r + 6)}" fill="${open}" opacity="0.1"/>`);
   }
   if (tier === 'keystone') {
     parts.push(
-      `<polygon points="${hexPoints(r + 6)}" fill="${FAR}" stroke="${lit ? KEYSTONE_GOLD : mix(KEYSTONE_GOLD, DARK, 0.55)}" stroke-width="4"/>`,
+      `<polygon points="${hexPoints(r + 7)}" fill="${FAR}" stroke="${lit ? KEYSTONE_GOLD : mix(KEYSTONE_GOLD, DARK, 0.45)}" stroke-width="4"/>`,
     );
   }
   parts.push(
     `<polygon class="v3p-badge" points="${hexPoints(r)}" fill="${fill}" stroke="${frame}" stroke-width="${width}"/>`,
   );
-  if (tier === 'notable' || tier === 'signature') {
+  if (tier !== 'minor') {
     parts.push(
-      `<polygon points="${hexPoints(r - 7)}" fill="none" stroke="${frame}" stroke-width="2" opacity="${lit ? 0.7 : 0.45}"/>`,
+      `<polygon points="${hexPoints(r - 8)}" fill="none" stroke="${frame}" stroke-width="2" opacity="${lit ? 0.75 : 0.5}"/>`,
     );
   }
-  const glyphR = tier === 'signature' ? r * 0.55 : r * 0.5;
+  const glyphR = r * (tier === 'signature' ? 0.56 : tier === 'minor' ? 0.6 : 0.52);
   parts.push(glyphSvg(icon, glyphR, glyph, fill));
   return parts.join('');
 }
 
 /** A ranked node's rank pips, a row of dots `y` units under its centre: filled up to `rank`. */
 export function pipsSvg(rank: number, maxRank: number, y: number, color: string): string {
-  const gap = 11;
+  const gap = 12;
   const start = (-(maxRank - 1) * gap) / 2;
   const parts: string[] = [];
   for (let i = 0; i < maxRank; i++) {
     const on = i < rank;
     parts.push(
-      `<circle class="v3p-pip" cx="${n(start + i * gap)}" cy="${n(y)}" r="3.6" fill="${on ? color : '#141a26'}" stroke="${on ? color : '#4a536b'}" stroke-width="1.4"/>`,
+      `<circle class="v3p-pip" cx="${n(start + i * gap)}" cy="${n(y)}" r="4.4" fill="${on ? color : '#141a26'}" stroke="${on ? '#0b0d12' : '#5a6480'}" stroke-width="1.8"/>`,
     );
   }
   return parts.join('');

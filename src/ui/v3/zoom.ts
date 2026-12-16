@@ -38,11 +38,11 @@ export const FIT_MARGIN = 120;
 
 /**
  * Each level's scale over the fitting scale, and the least scale it takes (screen pixels per
- * layout unit, nodes being 100 units apart): mid shows nodes ~40 px apart, near ~85 px, enough for
- * a name under a node.
+ * layout unit, nodes being 100 units apart): mid shows nodes ~50 px apart, near ~85-100 px, enough
+ * for a name under a node.
  */
-const LEVEL_FACTOR: Readonly<Record<ZoomLevel, number>> = { 0: 1, 1: 1.9, 2: 4 };
-const LEVEL_FLOOR: Readonly<Record<ZoomLevel, number>> = { 0: 0, 1: 0.32, 2: 0.75 };
+const LEVEL_FACTOR: Readonly<Record<ZoomLevel, number>> = { 0: 1, 1: 2.6, 2: 4.4 };
+const LEVEL_FLOOR: Readonly<Record<ZoomLevel, number>> = { 0: 0, 1: 0.5, 2: 0.85 };
 
 /** What each level draws (gd §3): far the center, the outers' names and the spoke progress; mid the branches; near the nodes. */
 export interface LevelShows {
@@ -91,6 +91,23 @@ export function scaleOf(level: ZoomLevel, fit: number): number {
 /** The camera that shows the whole web: far, centred on the bounds. */
 export function homeCamera(bounds: Bounds): Camera {
   return { level: 0, x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+}
+
+/**
+ * The camera a panel opens with at `level`: the whole web far, else centred on `at` (the
+ * signature), clamped to the bounds.
+ */
+export function startCamera(level: ZoomLevel, bounds: Bounds, at: Point): Camera {
+  if (level === 0) return homeCamera(bounds);
+  return clampCamera({ level, x: at.x, y: at.y }, bounds);
+}
+
+/** A stored zoom level, or `fallback` when it is missing or not one. */
+export function parseZoomLevel(text: string | null, fallback: ZoomLevel): ZoomLevel {
+  const level = Number(text);
+  return text !== null && text.trim() !== '' && (level === 0 || level === 1 || level === 2)
+    ? level
+    : fallback;
 }
 
 /** The SVG viewBox of `camera`. */

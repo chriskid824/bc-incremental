@@ -5,7 +5,8 @@
  *
  * URL parameters: `character` (default fire), `scope` (full, demoA, demoB), `locale` (en, zh-TW),
  * `wave` (the best wave, default 15: the recommended outers and revealAt15's), `shards`, `cores`,
- * `default=<n>` (the first n purchases of the default order owned), `singularity` (3 fusion slots).
+ * `default=<n>` (the first n purchases of the default order owned), `singularity` (3 fusion slots),
+ * `zoom` (the opening level: 0 far, 1 mid, 2 near, the default).
  *
  * The text here is for developers, not players, so it is plain English rather than i18n keys.
  */
@@ -18,6 +19,7 @@ import type { Locale } from '../i18n';
 import { defaultProgress, emptyProgress } from '../meta/web';
 import type { AccountProgress, CharacterProgress } from '../meta/web';
 import { WebPanel } from '../ui/v3/webPanel';
+import { parseZoomLevel } from '../ui/v3/zoom';
 
 const params = new URLSearchParams(window.location.search);
 const numberParam = (name: string, fallback: number): number => {
@@ -51,6 +53,7 @@ const host = document.getElementById('panel') as HTMLElement;
 const state = { progress: initial, starts: 0, backs: 0 };
 const panel = new WebPanel(host, {
   web,
+  zoom: parseZoomLevel(params.get('zoom'), 2),
   account,
   locale,
   initial,
