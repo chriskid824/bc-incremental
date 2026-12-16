@@ -8,6 +8,7 @@
  */
 
 import { Graphics } from 'pixi.js';
+import { dashes, plasma, plasmaPieces } from './fireRing';
 import { COLORS, CONSTRUCT_COLORS } from './palette';
 import { ageStep } from './timing';
 
@@ -20,6 +21,12 @@ const STYLE_IMPACT = 3;
 /** Live rings allowed per style. */
 const CAPS = [40, 3, 10, 24];
 const NOVA_MS = 520;
+/** A full nova's turn over its life (radians), and its inner dashes: count and gap inside. */
+const NOVA_TURN = 2.4;
+const NOVA_DASHES = 16;
+const NOVA_DASH_GAP = 14;
+/** A nova wider than this wavers more, in step with its size. */
+const NOVA_SWELL_RADIUS = 150;
 const IMPACT_MS = 300;
 
 interface Ring {
@@ -201,10 +208,25 @@ function drawNova(g: Graphics, ring: Ring, t: number, full: boolean): void {
       alpha: 0.32 * fade,
     });
   }
+  if (full) {
+    // The hot rim wavers and the inner dashes turn (slice pass 2, Gemini's 「光環邊緣動態化」):
+    // the same burning ring as a wide fire zone's (src/render/fireRing.ts), for the nova's life.
+    const phase = (ring.x + ring.y) * 0.01 + t * NOVA_TURN;
+    const swell = Math.max(1, r / NOVA_SWELL_RADIUS);
+    plasma(g, ring.x, ring.y, r, 6, (3 + 6 * (1 - grow)) * swell, phase, plasmaPieces(r));
+    g.stroke({ width: 5 + 10 * (1 - grow), color: COLORS.burnHot, alpha: fade });
+    plasma(g, ring.x, ring.y, r + 1, 9, 2.5 * swell, -phase * 1.4, plasmaPieces(r));
+    g.stroke({ width: 2.5, color: 0xffffff, alpha: 0.55 * fade * fade });
+    if (r > NOVA_DASH_GAP * 2) {
+      dashes(g, ring.x, ring.y, r - NOVA_DASH_GAP, NOVA_DASHES, 0.18, -phase);
+      g.stroke({ width: 3, color: COLORS.burnHot, alpha: 0.5 * fade });
+    }
+    return;
+  }
   g.circle(ring.x, ring.y, r).stroke({
     width: 5 + 10 * (1 - grow),
     color: COLORS.burnHot,
-    alpha: (full ? 1 : 0.7) * fade,
+    alpha: 0.7 * fade,
   });
   g.circle(ring.x, ring.y, r).stroke({ width: 2.5, color: 0xffffff, alpha: 0.55 * fade * fade });
 }

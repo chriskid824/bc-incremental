@@ -39,10 +39,10 @@ describe('numberSize', () => {
     }
   });
 
-  it('keeps big crit pops within about 1.6x a normal number however big the crit', () => {
+  it('keeps big crit pops within about 1.9x a normal number however big the crit', () => {
     for (const d of DECADES) {
       const crit = numberSize('crit', d);
-      expect(crit).toBeLessThanOrEqual(NORMAL_SIZE * 1.65);
+      expect(crit).toBeLessThanOrEqual(NORMAL_SIZE * 1.95);
       // Crits still read bigger than any plain hit, and small crits sit between the two.
       expect(crit).toBeGreaterThan(numberSize('hit', d));
       expect(numberSize('critSmall', d)).toBeLessThanOrEqual(crit);

@@ -174,6 +174,8 @@ export function mixColor(a: number, b: number, t: number): number {
 export const CONSTRUCT_COLORS = {
   magmaCore: {
     main: 0xff7a2f,
+    /** The outer heat halo: deeper and redder than main. */
+    deep: 0xff4a1c,
     /** Diamond core, from the white-hot center out to `main` at the rim. */
     coreHot: 0xfffbea,
     coreMid: 0xffd27a,

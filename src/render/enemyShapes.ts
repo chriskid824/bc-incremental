@@ -31,8 +31,14 @@ const MARK_SCALE = 0.38;
 const MARK_ALPHA = 0.45;
 /** A hull's dark backing under its fill: near opaque (M1's 0.6), so a body stays solid over fire. */
 const HULL_BACKING_ALPHA = 0.82;
+/**
+ * Its fill over the backing and its soft halo (slice pass 2, Gemini's 「實心暗底＋霓虹亮邊」: M1's
+ * 0.28 and 0.16 read as hollow at store-thumbnail size): a deep shade of the tint, a brighter rim.
+ */
+const HULL_FILL_ALPHA = 0.5;
+const HULL_HALO_ALPHA = 0.24;
 /** Its outline: at least HULL_LINE_MIN wide, else this share of r (M1's 3 and 0.14). */
-const HULL_LINE_MIN = 3.5;
+const HULL_LINE_MIN = 4;
 const HULL_LINE = 0.16;
 /** 再生者's cross: each arm's half-width as a share of r, wide enough to read as a plus. */
 const CROSS_ARM = 0.36;
@@ -226,10 +232,10 @@ function outlined(g: Graphics, outline: Outline, r: number): Graphics {
   outline(g, r);
   g.fill({ color: 0x000000, alpha: HULL_BACKING_ALPHA });
   outline(g, r * 1.1);
-  g.stroke({ width: 10, color: 0xffffff, alpha: 0.16 });
+  g.stroke({ width: 10, color: 0xffffff, alpha: HULL_HALO_ALPHA });
   outline(g, r);
   return g
-    .fill({ color: 0xffffff, alpha: 0.28 })
+    .fill({ color: 0xffffff, alpha: HULL_FILL_ALPHA })
     .stroke({ width: Math.max(HULL_LINE_MIN, r * HULL_LINE), color: 0xffffff, alpha: 1 });
 }
 

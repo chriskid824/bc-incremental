@@ -50,6 +50,12 @@ const BLOCKED_MS = 90;
 const BLOCKED_SPARKS = 4;
 const BLOCKED_POWER = 0.7;
 
+/** Glowing edges a dying hull breaks into (an elite's or a boss's two more), and their length. */
+const KILL_EDGES = 3;
+const EDGE_LENGTH = 1.5;
+/** The streak texture's length in pixels (src/render/fxTextures.ts). */
+const STREAK_LENGTH = 64;
+
 /** Ice shards a shatter throws. */
 const SHATTER_SHARDS = 10;
 /** A look's nova (V2): shards or sparks it throws out to its edge, and its ring's width. */
@@ -112,6 +118,46 @@ export class Bursts {
     }
     const sparks = Math.round((5 + 8 * (big - 1)) * crowd) + 1;
     this.sparks(x, y, 0, 0, sparks, 0xffffff, color, 1.2 * speedScale);
+    this.edges(
+      x,
+      y,
+      color,
+      light,
+      radius * big,
+      tier === TIER_NORMAL ? KILL_EDGES : KILL_EDGES + 2,
+    );
+  }
+
+  /**
+   * The hull breaks apart (slice pass 2, Gemini's 「拆成飛散的發光線段」): `count` glowing edges
+   * about the hull's side long, flung out from round its rim, spinning and fading.
+   */
+  private edges(x: number, y: number, color: number, light: number, r: number, count: number) {
+    const turn = this.random() * TAU;
+    const length = (r * EDGE_LENGTH) / STREAK_LENGTH;
+    for (let i = 0; i < count; i++) {
+      const a = turn + (i / count) * TAU + this.rand(-0.3, 0.3);
+      const p = this.fx.spawn(
+        FX_DEBRIS,
+        this.tex.streak,
+        x + Math.cos(a) * r * 0.7,
+        y + Math.sin(a) * r * 0.7,
+        this.rand(380, 560),
+      );
+      if (p === null) return;
+      const speed = this.rand(110, 220);
+      p.vx = Math.cos(a) * speed;
+      p.vy = Math.sin(a) * speed;
+      p.drag = 2.2;
+      // Each edge lies along the rim, across the way it flies.
+      p.sprite.rotation = a + Math.PI / 2;
+      p.spin = this.rand(-5, 5);
+      p.scale0 = length;
+      p.scale1 = length * 0.6;
+      p.color0 = light;
+      p.color1 = color;
+      p.fadeFrom = 0.45;
+    }
   }
 
   /** A projectile hit: a puff and a few sparks thrown along (dirX, dirY). */
