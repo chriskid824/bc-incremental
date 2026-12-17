@@ -4,13 +4,13 @@
  *
  * - The magma bomb in flight, read from the shot pool's lobbed shots (ShotPoolState: the launch
  *   point in vx/vy, the landing point in x/y, the landing tick in until): a glowing ball on a
- *   parabola over its BOMB_FLIGHT_TICKS, its shadow on the floor growing and darkening as it
+ *   parabola over its BOMB_FLIGHT_TICKS with a tapering tail of embers behind it, its shadow on the floor growing and darkening as it
  *   falls, and a faint ring where it will land. A 火山 giant bomb (form LOB_VOLCANO) is bigger.
  * - The explosion ('explosion'): a white-hot flash, an orange ring out to its radius, embers
  *   thrown up and falling, and a scorch mark on the floor that stays until the wave is cleared.
  *   霜焰 (火冰, the 'ice' fusion) adds a white-blue frost ring outside the orange one.
  * - The fire zone (火地), read from the zone pool's signature zones: a glowing patch of ground that
- *   fades in, burns with a flicker, flares on each pulse that hit something ('pulse' of kind
+ *   fades in, burns with a flicker (a wide one in a burning ring, src/render/auraRing.ts), flares on each pulse that hit something ('pulse' of kind
  *   'zone') and fades out by its expiry; under 霜焰 its edge is frosted. The effect zones (an
  *   outer's, a fusion's) are the zone layer's, as on every character's run (src/render/zones.ts).
  * - 火毒 瘟爆: an explosion that poisoned an enemy (an 'ailmentApplied' poison in the same tick on
@@ -25,6 +25,7 @@ import { Graphics } from 'pixi.js';
 import type { ParticleContainer, Texture } from 'pixi.js';
 import type { ShotPoolState, ZonePoolState } from '../sim';
 import { hash01 } from './constructs/shared';
+import { drawAuraRing } from './auraRing';
 import { FX_BUBBLE, FX_FLAME, FX_FLASH, FX_SPARK, packColor } from './fx';
 import type { FxGroup, FxParticles } from './fx';
 import { CONSTRUCT_COLORS, MAGMA_COLORS, mixColor } from './palette';
@@ -53,8 +54,15 @@ const BOMB_HALO = 84;
 const BOMB_CORE = 38;
 const BOMB_HOT = 17;
 const BOMB_TRAIL = 46;
+/** The ember tail: this many glows, each this much flight progress further back. */
+const TRAIL_DOTS = 6;
+const TRAIL_STEP = 0.035;
 const VOLCANO_SCALE = 2.2;
 const SHADOW_SIZE = 46;
+/** A 火地 this wide or wider burns in a ring (src/render/auraRing.ts), and its embers a second per 200 units of radius. */
+const RING_RADIUS = 80;
+const RING_EMBERS_PER_SEC = 14;
+const RING = { deep: M.zoneDeep, main: C.main, light: C.coreMid } as const;
 /** The landing marker: a ring of the bomb's blast radius (magmaBomb's 60). */
 const LANDING_RADIUS = 60;
 
@@ -230,7 +238,7 @@ export class MagmaLayer {
     this.smoulder = new SpriteBatch('magma-smoulder', tex.glow, 'add', SCORCH_CAP);
     this.zoneGlow = new SpriteBatch('magma-zones', tex.glow, 'add', MAX_ZONES * 3);
     this.shadows = new SpriteBatch('magma-shadows', tex.glow, 'normal', MAX_BOMBS);
-    this.bombs = new SpriteBatch('magma-bombs', tex.glow, 'add', MAX_BOMBS * 4);
+    this.bombs = new SpriteBatch('magma-bombs', tex.glow, 'add', MAX_BOMBS * (4 + TRAIL_DOTS));
     this.rims.blendMode = 'add';
   }
 
@@ -393,7 +401,7 @@ export class MagmaLayer {
     }
     this.rims.clear();
     this.drawScorch(dtMs);
-    this.drawZones(zones, zoneCount, tick - 1 + alpha);
+    this.drawZones(zones, zoneCount, tick - 1 + alpha, dtMs);
     this.drawBombs(shots, shotCount, tick, alpha);
   }
 
@@ -441,7 +449,12 @@ export class MagmaLayer {
     warm.end();
   }
 
-  private drawZones(zones: Readonly<ZonePoolState>, count: number, shown: number): void {
+  private drawZones(
+    zones: Readonly<ZonePoolState>,
+    count: number,
+    shown: number,
+    dtMs: number,
+  ): void {
     const batch = this.zoneGlow;
     const g = this.rims;
     batch.begin();
@@ -474,7 +487,23 @@ export class MagmaLayer {
         hot,
         packColor(C.vent, 0.35 * k),
       );
-      g.circle(x, y, r).stroke({ width: 2, color: C.main, alpha: 0.28 * k });
+      if (r >= RING_RADIUS) {
+        // A wide 火地 burns in a ring (src/render/auraRing.ts), embers rising off its rim.
+        drawAuraRing(
+          g,
+          x,
+          y,
+          r,
+          hash01(id, 19) * TAU,
+          fade * (0.8 + 0.2 * flicker),
+          RING,
+          this.timeMs,
+        );
+        const embers = RING_EMBERS_PER_SEC * (r / 200) * fade;
+        if (this.random() < (embers * dtMs) / 1000) this.riseEmber(x, y, r);
+      } else {
+        g.circle(x, y, r).stroke({ width: 2, color: C.main, alpha: 0.28 * k });
+      }
       if (this.looks.frost) this.frostEdge(g, x, y, r, id, fade);
     }
     batch.end();
@@ -529,6 +558,24 @@ export class MagmaLayer {
         alpha: 0.12 + 0.25 * p,
       });
 
+      // A tapering tail of embers back along the arc (slice pass 2, Gemini's 「漸層拖尾」): each a
+      // step further back, smaller, dimmer and redder.
+      for (let k = 1; k <= TRAIL_DOTS && p - k * TRAIL_STEP > 0; k++) {
+        const at = bombPoseInto(this.backPose, fromX, fromY, toX, toY, p - k * TRAIL_STEP);
+        const u = k / (TRAIL_DOTS + 1);
+        const size = (BOMB_CORE * scale * (1 - 0.75 * u)) / GLOW_SIZE;
+        const color = mixColor(C.coreMid, M.zoneDeep, u);
+        air.add(
+          this.tex.glow,
+          0.5,
+          at.groundX,
+          at.groundY - at.height,
+          0,
+          size,
+          size,
+          packColor(color, 0.75 * (1 - u)),
+        );
+      }
       // The trail points back along the arc: toward where the ball was a little earlier.
       const back = bombPoseInto(this.backPose, fromX, fromY, toX, toY, p - 0.12);
       const tdx = bx - back.groundX;
@@ -647,6 +694,29 @@ export class MagmaLayer {
       p.alpha0 = 0.9;
       p.fadeFrom = 0.6;
     }
+  }
+
+  /** An ember rising off the rim of the ring of radius `r` round (x, y), over the crowd. */
+  private riseEmber(x: number, y: number, r: number): void {
+    const a = this.random() * TAU;
+    const p = this.fx.spawn(
+      FX_SPARK,
+      this.tex.streak,
+      x + Math.cos(a) * r,
+      y + Math.sin(a) * r,
+      this.rand(500, 800),
+    );
+    if (p === null) return;
+    p.vx = this.rand(-20, 20);
+    p.vy = -this.rand(50, 110);
+    p.drag = 0.6;
+    p.orient = true;
+    p.scale0 = 0.18;
+    p.scale1 = 0.08;
+    p.stretch = 0.002;
+    p.color0 = M.bombHot;
+    p.color1 = C.main;
+    p.fadeFrom = 0.6;
   }
 
   private sparks(

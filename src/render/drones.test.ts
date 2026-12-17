@@ -309,7 +309,7 @@ describe('DroneLayer', () => {
     expect([a?.scaleX, a?.scaleY, b?.scaleX, b?.scaleY]).toEqual([1.8, 1.8, 1, 1]);
     // Its anchor, the kite's centre, stays where it is drawn: the size grows the kite about it.
     expect([a?.x, a?.y, a?.anchorX, a?.anchorY]).toEqual([1005, 540, b?.anchorX, b?.anchorY]);
-    expect(trails.particleChildren.map((streak) => streak.scaleY)).toEqual([7 / 16, 7 / 16]);
+    expect(trails.particleChildren.map((streak) => streak.scaleY)).toEqual([9 / 16, 9 / 16]);
     // The same sizes a tick on upload nothing; the kites swapped, each sprite's size changes.
     uploads.mockClear();
     const on = (slot: typeof big | typeof plain): Slot => ({

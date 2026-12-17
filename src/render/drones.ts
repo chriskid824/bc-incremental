@@ -2,7 +2,8 @@
  * The run's drones and turrets (docs/v3 C5 design D25, §13.2): kite sprites from one texture
  * baked from the hive's kite (src/render/constructs/hive.ts), drawn between the last two ticks'
  * positions, nose along the move and outward while docked; a short trail behind each, from the
- * positions of its last TRAIL_TICKS sim ticks, as fading streak particles in one
+ * positions of its last TRAIL_TICKS sim ticks, as streak particles tapering, cooling from near
+ * white to the skin's trail colour and fading (2026-12-17) in one
  * ParticleContainer; a small hive-green corner bracket on every enemy a drone dashes at; and each
  * turret as a square base in its seat with a barrel that turns toward the enemy its last firing
  * aimed at (the turretFire event, through EnemyLayer.positionOf) and recoils when it fires. Its
@@ -33,7 +34,7 @@ import {
 import type { DroneViewState, SimState } from '../sim';
 import { KITE } from './constructs/hive';
 import { packColor } from './fx';
-import { CONSTRUCT_COLORS } from './palette';
+import { CONSTRUCT_COLORS, mixColor } from './palette';
 
 const C = CONSTRUCT_COLORS.hive;
 
@@ -45,10 +46,16 @@ export const HEADING_HOLD_PX = 0.01;
 /** Streak texture size in pixels (src/render/fxTextures.ts). */
 const STREAK_LENGTH = 64;
 const STREAK_HEIGHT = 16;
-const TRAIL_WIDTH = 7;
+const TRAIL_WIDTH = 9;
 /** Each streak reaches a little past the older point, so the trail reads as one stroke. */
 const TRAIL_OVERLAP = 1.3;
-const TRAIL_ALPHA = 0.55;
+const TRAIL_ALPHA = 0.7;
+/**
+ * The trail tapers and cools (2026-12-17, 熔核's bomb tail carried over): its oldest piece this
+ * share narrower than its newest, and its newest this share of the way to white.
+ */
+const TRAIL_TAPER = 0.6;
+const TRAIL_HEAT = 0.5;
 /**
  * 冰晶哨 (E8's seated sentry, gd:528 「地上長出小冰柱，頂端一點黃綠光」): a small ice pillar seen from
  * above, a long hexagonal crystal standing still, with a yellow-green spark at its tip. Every
@@ -794,9 +801,13 @@ export class DroneLayer {
         streak.x = fromX;
         streak.y = fromY;
         streak.rotation = Math.atan2(dy, dx);
+        const old = age / TRAIL_TICKS;
         streak.scaleX = (length * TRAIL_OVERLAP) / STREAK_LENGTH;
-        streak.scaleY = width / STREAK_HEIGHT;
-        streak.color = packColor(this.skin.trail, TRAIL_ALPHA * (1 - age / TRAIL_TICKS));
+        streak.scaleY = (width * (1 - TRAIL_TAPER * old)) / STREAK_HEIGHT;
+        streak.color = packColor(
+          mixColor(this.skin.trail, 0xffffff, TRAIL_HEAT * (1 - old)),
+          TRAIL_ALPHA * (1 - old),
+        );
       }
       fromX = toX;
       fromY = toY;

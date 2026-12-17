@@ -85,8 +85,12 @@ const MIN_DECADES = -1;
 const MAX_DECADES = 4;
 const POP_MS = 110;
 /** Crit pop: grows to CRIT_OVERSHOOT by CRIT_GROW_MS, settles to 1 by CRIT_SETTLE_MS. */
-const CRIT_START = 0.6;
-const CRIT_OVERSHOOT = 1.12;
+const CRIT_START = 0.5;
+const CRIT_OVERSHOOT = 1.3;
+/** A big crit hops up this far (arena units) as it pops, and lands back by CRIT_SETTLE_MS. */
+const CRIT_HOP = 14;
+/** Normal numbers stay a little see-through, so the crits stand out (slice pass 2). */
+const NORMAL_ALPHA = 0.88;
 const CRIT_GROW_MS = 70;
 const CRIT_SETTLE_MS = 210;
 /** Random spread of a new number around the hit, in arena units. */
@@ -462,10 +466,11 @@ function place(slot: FloatingNumber): void {
       pop = 1;
     }
     text.scale.set(slot.scale * pop * bump);
+    if (age < CRIT_SETTLE_MS) text.y -= CRIT_HOP * Math.sin((Math.PI * age) / CRIT_SETTLE_MS);
     text.alpha = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35;
     return;
   }
   const pop = slot.ageMs < POP_MS ? 1 + slot.pop * (1 - slot.ageMs / POP_MS) : 1;
   text.scale.set(slot.scale * pop * bump);
-  text.alpha = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45;
+  text.alpha = NORMAL_ALPHA * (t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45);
 }

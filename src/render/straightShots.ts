@@ -5,9 +5,9 @@
  *
  * - A fan's cones (霜晶's signature, gd §1.3: ShotPoolState.round from 1): each a cluster of ice
  *   shards in a halo with a frost trail, pointing where they fly, so a volley reads as a bundle of
- *   crystals (2026-12-12, the slice image's 「一整束冰晶」); the one cone of 冰柱's round (its 400%
- *   cone) or 稜鏡's (its piercing one), which the sim marks in ShotPoolState.form, is drawn twice
- *   as big, with two more shards round it.
+ *   crystals (2026-12-12, the slice image's 「一整束冰晶」), and frost glints sparkling behind it
+ *   (2026-12-17); the one cone of 冰柱's round (its 400% cone) or 稜鏡's (its piercing one), which
+ *   the sim marks in ShotPoolState.form, is drawn twice as big, with two more shards round it.
  * - The barrage rider's small shots (彈幕, gd §4.11: its source outer.barrage), its ring's and its
  *   split children: amber bullets, a white-hot core in a halo, with a streak behind.
  * - Every other straight shot (a projectiles effect's): a small bolt in its look
@@ -26,6 +26,7 @@ import type { ShotPoolState } from '../sim';
 import { LOOK_BARRAGE, LOOK_COLORS, LOOK_ICE, shotLook } from './effectLooks';
 import type { LookColors, SourceLooks } from './effectLooks';
 import { packColor } from './fx';
+import { mixColor } from './palette';
 import { shotSourceAt, shotTagsAt } from './simViews';
 import { SpriteBatch } from './spriteBatch';
 
@@ -35,10 +36,12 @@ export const STRAIGHT = 0;
 export const SINGLE_CONE_FORM = 1;
 /** Shots the pool holds at most (PROJECTILE_CAP, src/sim/caps.ts), and sprites a shot draws. */
 const SHOT_SLOTS = 512;
-const SPRITES_PER_SHOT = 8;
+/** The most a shot draws: 冰柱's or 稜鏡's one cone, 8 sprites and its tail's 4 glints. */
+const SPRITES_PER_SHOT = 12;
 
 /** Texture sizes in pixels (src/render/fxTextures.ts). */
 const GLOW_SIZE = 64;
+const STAR_SIZE = 64;
 const STREAK_LENGTH = 64;
 const STREAK_HEIGHT = 16;
 const SHARD_WIDTH = 16;
@@ -69,6 +72,21 @@ export const CONE_FLANKS = [
 ] as const;
 const SMALL_CONE_FLANKS = 2;
 
+/**
+ * A cone's frost tail (2026-12-17, 熔核's bomb tail carried over): four-point glints back along its
+ * flight, at these shares of TAIL_REACH (sizes are shares of the cone's halo), each smaller and
+ * dimmer, fading from white-blue to the ice blue, every other one turned an eighth so they
+ * sparkle. Never past where it was launched.
+ */
+const CONE_TAIL = [
+  { back: 0.25, size: 0.8, alpha: 0.85 },
+  { back: 0.5, size: 0.62, alpha: 0.62 },
+  { back: 0.75, size: 0.46, alpha: 0.42 },
+  { back: 1, size: 0.32, alpha: 0.25 },
+] as const;
+/** The tail's reach, in cone trails (CONE_TRAIL). */
+const TAIL_REACH = 1.6;
+
 /** A barrage bullet: its trail, its halo and its core. */
 const BULLET_TRAIL = 34;
 const BULLET_TRAIL_WIDTH = 7;
@@ -90,6 +108,7 @@ export interface StraightShotTextures {
   readonly glow: Texture;
   readonly streak: Texture;
   readonly shard: Texture;
+  readonly star: Texture;
 }
 
 export class StraightShotLayer {
@@ -245,7 +264,8 @@ export class StraightShotLayer {
         packColor(c.main, 0.55),
       );
     }
-    const halo = (big ? CONE_HALO : CONE_SMALL_HALO) / GLOW_SIZE;
+    const haloSize = big ? CONE_HALO : CONE_SMALL_HALO;
+    const halo = haloSize / GLOW_SIZE;
     batch.add(
       this.tex.glow,
       0.5,
@@ -288,6 +308,24 @@ export class StraightShotLayer {
     );
     const core = (CONE_CORE * k) / GLOW_SIZE;
     batch.add(this.tex.glow, 0.5, x, y, 0, core, core, packColor(0xffffff, 0.9));
+    // The frost tail last: the batch adds light, so the order it is drawn in does not show.
+    const tailLength = Math.min(CONE_TRAIL * k * TAIL_REACH, way);
+    for (let i = 0; i < CONE_TAIL.length; i++) {
+      const glint = CONE_TAIL[i] as (typeof CONE_TAIL)[number];
+      const back = tailLength * glint.back;
+      if (back < 2) break;
+      const size = (haloSize * glint.size) / STAR_SIZE;
+      batch.add(
+        this.tex.star,
+        0.5,
+        x - cos * back,
+        y - sin * back,
+        angle + (i % 2) * (Math.PI / 4),
+        size,
+        size,
+        packColor(mixColor(c.light, c.main, glint.back), glint.alpha),
+      );
+    }
   }
 
   /** A small shot in colours `c`: a streak behind, a halo and a core. */

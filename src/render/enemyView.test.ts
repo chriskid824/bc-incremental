@@ -173,10 +173,10 @@ describe('the enemy drawers (docs/v3 C7 design §2.9, OWN test 1)', () => {
         .regularPoly(0, 0, r, sides)
         .fill({ color: 0x000000, alpha: 0.82 })
         .regularPoly(0, 0, r * 1.1, sides)
-        .stroke({ width: 10, color: 0xffffff, alpha: 0.16 })
+        .stroke({ width: 10, color: 0xffffff, alpha: 0.24 })
         .regularPoly(0, 0, r, sides)
-        .fill({ color: 0xffffff, alpha: 0.28 })
-        .stroke({ width: Math.max(3.5, r * 0.16), color: 0xffffff, alpha: 1 });
+        .fill({ color: 0xffffff, alpha: 0.5 })
+        .stroke({ width: Math.max(4, r * 0.16), color: 0xffffff, alpha: 1 });
       if (!boss) g.regularPoly(0, 0, r * 0.38, sides).fill({ color: 0xffffff, alpha: 0.45 });
       return g;
     };

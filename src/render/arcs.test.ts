@@ -16,10 +16,10 @@ describe('ArcLayer', () => {
     const arcs = new ArcLayer();
     for (let i = 0; i < 200; i++) arcs.add(0, 0, 200, 0, 1);
     arcs.update(16);
-    // Four strokes per bolt, four more for a fork: 80 bolts at most.
+    // Four strokes per bolt, four more for a fork: 120 bolts at most.
     const strokes = strokeWidths(arcs).length;
-    expect(strokes).toBeGreaterThanOrEqual(80 * 4);
-    expect(strokes).toBeLessThanOrEqual(80 * 8);
+    expect(strokes).toBeGreaterThanOrEqual(120 * 4);
+    expect(strokes).toBeLessThanOrEqual(120 * 8);
   });
 
   it('keeps a new bolt on screen through a slow first frame, then lets it fade out', () => {
@@ -28,6 +28,32 @@ describe('ArcLayer', () => {
     arcs.update(500);
     expect(strokeWidths(arcs)).toHaveLength(4);
     arcs.update(500);
+    expect(strokeWidths(arcs)).toHaveLength(0);
+  });
+
+  it('leaves an afterglow once a bolt has struck: its shape held still, two strokes, fading out', () => {
+    const arcs = new ArcLayer();
+    arcs.add(0, 0, 40, 0, 1);
+    arcs.update(16);
+    arcs.update(170);
+    const firstPath = (): string =>
+      JSON.stringify(
+        (arcs.view.context.instructions[0]?.data as { path: { instructions: unknown } }).path
+          .instructions,
+      );
+    const shape = firstPath();
+    // Past its 180 ms: two strokes, a wide faint band and a thin line, in the bolt's last shape.
+    arcs.update(20);
+    const glow = arcs.view.context.instructions.filter((i) => i.action === 'stroke');
+    expect(glow).toHaveLength(2);
+    expect(firstPath()).toBe(shape);
+    const alphaAt = (): number =>
+      (arcs.view.context.instructions[0] as { data: { style: { alpha: number } } }).data.style
+        .alpha;
+    const early = alphaAt();
+    arcs.update(100);
+    expect(alphaAt()).toBeLessThan(early);
+    arcs.update(200);
     expect(strokeWidths(arcs)).toHaveLength(0);
   });
 

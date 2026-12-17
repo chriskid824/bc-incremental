@@ -52,6 +52,17 @@ const FLARE_PLUMES: readonly (readonly [number, number, number, number])[] = [
   [32, 4, C.coreHot, 0.45],
 ];
 
+/**
+ * The heat in layers (slice pass 2, Gemini's 「白熱核心」): a deep orange-red halo, a gold glow
+ * behind the plates and a white-hot bloom over the core, all additive.
+ */
+const HALO_RADIUS = 56;
+const HALO_ALPHA = 0.26;
+const GOLD_RADIUS = 40;
+const GOLD_ALPHA = 0.22;
+const HEART_RADIUS = 22;
+const HEART_ALPHA = 0.5;
+
 const BREATH_MS = 2600;
 const BREATH_SLIDE = 1.6;
 
@@ -136,6 +147,9 @@ export class MagmaCoreView implements ConstructView {
   private readonly plates: Container[] = [];
   private readonly vents: Graphics[] = [];
   private readonly coreFlash = new Graphics();
+  /** The white-hot bloom over the core and the gold one behind the plates (slice pass 2). */
+  private readonly heart = new Graphics();
+  private readonly gold = new Graphics();
   private readonly embers = new Graphics();
   private readonly hitFlash = new HitFlash();
   private timeMs = 0;
@@ -145,7 +159,9 @@ export class MagmaCoreView implements ConstructView {
 
   constructor() {
     this.view.addChild(this.body);
-    drawHalo(this.halo, 50, C.main, 0.2);
+    drawHalo(this.halo, HALO_RADIUS, C.deep, HALO_ALPHA);
+    drawHalo(this.gold, GOLD_RADIUS, C.coreMid, GOLD_ALPHA);
+    drawHalo(this.heart, HEART_RADIUS, C.coreHot, HEART_ALPHA);
 
     // Hearth glow behind the plates; its edges line up with them.
     this.hearth
@@ -176,7 +192,7 @@ export class MagmaCoreView implements ConstructView {
     this.flare.blendMode = 'add';
     this.flare.alpha = 0;
 
-    this.body.addChild(this.halo, this.hearth, this.flare);
+    this.body.addChild(this.halo, this.gold, this.hearth, this.flare);
     const hi = PLATE_OUTER - PLATE_MID;
     const lo = PLATE_INNER - PLATE_MID;
     for (let i = 0; i < PLATE_COUNT; i++) {
@@ -231,7 +247,7 @@ export class MagmaCoreView implements ConstructView {
     this.coreFlash.poly(diamond(1.08)).fill({ color: 0xffffff, alpha: 1 });
     this.coreFlash.alpha = 0;
     this.embers.blendMode = 'add';
-    this.body.addChild(core, this.coreFlash, this.embers);
+    this.body.addChild(core, this.heart, this.coreFlash, this.embers);
     this.update(0);
   }
 
@@ -281,6 +297,9 @@ export class MagmaCoreView implements ConstructView {
 
     this.halo.alpha = 0.85 + 0.15 * wave + 0.5 * flash;
     this.halo.scale.set(1 + 0.03 * wave + 0.08 * flash);
+    this.gold.alpha = 0.8 + 0.2 * wave + 0.4 * open;
+    this.heart.alpha = 0.75 + 0.25 * wave + 0.5 * flash;
+    this.heart.scale.set(1 + 0.06 * wave + 0.25 * flash);
     this.hearth.alpha = 0.8 + 0.2 * wave + 0.4 * open;
     this.flare.rotation = this.target;
     this.flare.alpha = open;

@@ -150,7 +150,7 @@ describe('the bomb’s flight (gd §1.2, §11.4: a parabola with a shadow)', () 
     expect(bombProgress(124, 140, 1)).toBe(1);
   });
 
-  it('draws a shadow and four sprites a lobbed shot, none for the other shots', () => {
+  it('draws a shadow, an ember tail and four sprites a lobbed shot, none for the other shots', () => {
     const { magma } = setup();
     const [, , , , shadows] = magma.groundViews as ParticleContainer[];
     const shots = shotPool([
@@ -160,10 +160,12 @@ describe('the bomb’s flight (gd §1.2, §11.4: a parabola with a shadow)', () 
     ]);
     magma.update(shots, 3, NO_ZONES, 0, 112, 1, 16);
     expect(sprites(shadows as ParticleContainer)).toBe(2);
-    expect(sprites(magma.airView)).toBe(8);
+    // Four sprites a bomb and its ember tail: six glows each this far into the flight.
+    expect(sprites(magma.airView)).toBe(20);
     const halo = (k: number): number => magma.airView.particleChildren[k]?.scaleX ?? 0;
-    // The giant bomb's halo (sprite 5 of the second bomb's four) is bigger than the first's.
-    expect(halo(5)).toBeGreaterThan(halo(1) * 2);
+    // The giant bomb's halo (sprite 17: the second bomb's tail, trail, then halo) is bigger than
+    // the first's (sprite 7).
+    expect(halo(17)).toBeGreaterThan(halo(7) * 2);
     // Gone once they leave the pool.
     magma.update(NO_SHOTS, 0, NO_ZONES, 0, 131, 1, 16);
     expect(sprites(magma.airView)).toBe(0);

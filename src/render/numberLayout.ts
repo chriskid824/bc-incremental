@@ -33,8 +33,9 @@ const SIZES: Readonly<Record<NumberStyle, SizeRule>> = {
   // A poison build's main damage: a step above burn so the green ticks read in a crowd.
   poison: { base: 17, perDecade: 0.25, max: NORMAL_SIZE },
   bleed: { base: 16, perDecade: 0.25, max: NORMAL_SIZE },
-  // Big crit pops grow slowly and stop at about 1.6x a normal number (1.8x at the pop's peak).
-  crit: { base: 30, perDecade: 0.12, max: NORMAL_SIZE * 1.6 },
+  // Big crit pops grow slowly and stop at about 1.9x a normal number (2.5x at the pop's peak):
+  // slice pass 2, Gemini's 「高傷放大 1.5 倍」 on top of M1's 1.6x, so the big hits read in a clip.
+  crit: { base: 34, perDecade: 0.12, max: NORMAL_SIZE * 1.9 },
   critSmall: { base: NORMAL_SIZE * 1.1, perDecade: 0.1, max: NORMAL_SIZE * 1.25 },
 };
 

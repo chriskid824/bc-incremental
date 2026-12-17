@@ -130,6 +130,8 @@ const MAX_PENDING_NOVAS = 8;
 const MAX_EFFECT_DT_MS = 100;
 /** A discharge's bolt starts this far from the center, at the coils' tips (FORMATION_RADIUS). */
 const DISCHARGE_FROM = FORMATION_RADIUS;
+/** The ring a discharge cracks open where it lands (RingLayer.charge). */
+const DISCHARGE_RING_RADIUS = 52;
 /** A ward's break: a small ring this much wider than the enemy, white as the shell it was. */
 const WARD_BREAK_SCALE = 1.5;
 const WARD_BREAK_WIDTH = 3;
@@ -687,6 +689,7 @@ export class Renderer {
       this.arcs.add(fromX, fromY, x, y, 1);
       this.circuitLights?.add(fromX, fromY, x, y);
       this.bursts.chain(x, y);
+      this.rings.charge(x, y, DISCHARGE_RING_RADIUS);
     } else if (event.fromX !== null && event.fromY !== null) {
       this.arcs.add(event.fromX, event.fromY, x, y, Math.max(1, event.chainIndex));
       this.circuitLights?.add(event.fromX, event.fromY, x, y);

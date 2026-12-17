@@ -60,6 +60,7 @@ import { injectPanelStyle } from './style';
 import {
   fitScale,
   homeCamera,
+  startCamera,
   panBy,
   scaleOf,
   viewBoxOf,
@@ -96,6 +97,10 @@ export interface WebPanelOptions {
   };
   /** 傳承's bonus, written over the web with the ascendancy line (gd §7). */
   readonly legacy?: () => LegacyBonus;
+  /** The zoom level the panel opens at (the player's last, kept by the host); near by default. */
+  readonly zoom?: ZoomLevel;
+  /** Called when the player changes the zoom level, for the host to keep it. */
+  readonly onZoom?: (level: ZoomLevel) => void;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -297,7 +302,7 @@ export class WebPanel {
     this.root.append(top, this.tools, this.slots, this.stage);
     parent.append(this.root);
 
-    this.camera = homeCamera(this.layout.bounds);
+    this.camera = this.openingCamera();
     this.model = this.buildModel();
     this.bindEvents();
     const View = doc.defaultView;
@@ -842,7 +847,7 @@ export class WebPanel {
     this.prestigeOpen = false;
     this.pinned = null;
     this.expanded.clear();
-    this.camera = homeCamera(this.layout.bounds);
+    this.camera = this.openingCamera(this.camera.level);
     this.apply(prestige(this.progress));
   }
 
@@ -857,7 +862,14 @@ export class WebPanel {
   private setLevel(level: ZoomLevel, at?: { x: number; y: number }): void {
     if (level === this.camera.level) return;
     this.camera = zoomTo(this.camera, level, this.viewport, this.fit, this.layout.bounds, at);
+    this.options.onZoom?.(level);
     this.draw();
+  }
+
+  /** The camera at `level` (the host's kept level, near by default) centred on the signature. */
+  private openingCamera(level: ZoomLevel = this.options.zoom ?? 2): Camera {
+    const root = this.layout.nodes[this.web.root] ?? { x: 0, y: 0 };
+    return startCamera(level, this.layout.bounds, root);
   }
 
   // Events.

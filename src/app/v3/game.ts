@@ -89,6 +89,7 @@ import { GameLoop, SPEEDS } from '../loop';
 import type { Speed } from '../loop';
 import type { ProfileStore } from '../profileStore';
 import { openKeyValueStore } from '../../platform';
+import { readWebZoom, writeWebZoom } from './webZoom';
 import type { KeyValueStore } from '../../platform/analytics';
 import { bindSpeedKeys } from '../input';
 import { readReducedMotion, systemReducedMotion, writeReducedMotion } from './prefs';
@@ -417,6 +418,8 @@ export class GamePage {
       onSettings: () => this.openSettings(),
       suggested: this.suggested?.character === c ? this.suggested.ids : [],
       data: this.data,
+      zoom: readWebZoom(this.prefs),
+      onZoom: (level) => writeWebZoom(this.prefs, level),
     });
     // Over the panel, which was appended after it.
     this.root.append(this.picker.root);

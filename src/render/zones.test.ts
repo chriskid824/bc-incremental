@@ -190,8 +190,8 @@ describe('ZoneLayer (V2: the effect zones on every character run)', () => {
     expect(count({ radius: 60, ailment: 'poison' })).toEqual([5, 0]);
     // A bleed patch: two glows.
     expect(count({ radius: 60, ailment: 'bleed' })).toEqual([2, 0]);
-    // 灼熱地帶, a zone that only slows: no patch, only its ring.
-    expect(count({ radius: 120, slow: 0.3, source: 1 })).toEqual([0, 0]);
+    // 灼熱地帶, a zone that only slows: on fire, a warm wash under its burning ring.
+    expect(count({ radius: 120, slow: 0.3, source: 1 })).toEqual([1, 0]);
   });
 
   it('tints each zone in its look, read by record: its ailment, frost, element, else its source', () => {
