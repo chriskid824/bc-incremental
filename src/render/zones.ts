@@ -6,9 +6,10 @@
  *
  * - Frost ground (凍土, a zone that adds frost or hits cold): a pale patch with a frosted rim,
  *   crystal ticks and glints. One that hits and is STORM_RADIUS wide or wider (暴風雪) is a
- *   blizzard: a glowing rim round faint concentric rings, wind bands curling in toward its middle
- *   and snow streaking round it over the crowd (2026-12-12, the slice image's 「同心圈更清楚、
- *   旋轉雪痕」: streaks more than dots, so it reads as a vortex rather than confetti).
+ *   blizzard: a living rim (src/render/auraRing.ts) round faint concentric rings, wind bands
+ *   curling in toward its middle and snow streaking round it over the crowd (2026-12-12, the
+ *   slice image's 「同心圈更清楚、旋轉雪痕」: streaks more than dots, so it reads as a vortex
+ *   rather than confetti).
  * - Burning ground (焦痕, a burn zone, the fire outer's): an ember-red patch that flickers, with
  *   flames licking up from it under the crowd and embers rising; one BURN_RING_RADIUS wide or
  *   wider burns in a ring (plasma rims, counter-turning dashes, embers off its rim).
@@ -52,7 +53,7 @@ import {
   zoneLook,
 } from './effectLooks';
 import type { LookColors, SourceLooks } from './effectLooks';
-import { dashes, drawFireRing } from './fireRing';
+import { dashes, drawAuraRing } from './auraRing';
 import { FX_BUBBLE, FX_FLAME, FX_SPARK, packColor } from './fx';
 import type { FxParticles } from './fx';
 import { zoneFade } from './magma';
@@ -88,6 +89,12 @@ const AIR_SPRITES = 640;
  * build's area). 凍土 only adds frost: it stays frost ground however wide area bonuses make it.
  */
 export const STORM_RADIUS = 100;
+/** A blizzard's living rim: the ice look's blue band under white-blue rims and white dashes. */
+const STORM_RING = {
+  deep: (LOOK_COLORS[LOOK_ICE] as LookColors).main,
+  main: (LOOK_COLORS[LOOK_ICE] as LookColors).light,
+  light: 0xffffff,
+} as const;
 /** A blizzard's snowflakes, its wind bands, and the fog glows turning round its middle. */
 const STORM_FLAKES = 44;
 const STORM_BANDS = 3;
@@ -386,10 +393,10 @@ export class ZoneLayer {
       this.glow(this.patches, x + Math.cos(a) * d, y + Math.sin(a) * d, r * 1.3, c.main, 0.2 * k);
     }
     this.glow(this.patches, x, y, r * 1.2, c.light, 0.22 * k);
-    // The rim: a wide soft band of the ice blue under a crisp white-blue line, so the edge glows.
-    g.circle(x, y, r).stroke({ width: 16, color: c.main, alpha: 0.16 * k });
-    g.circle(x, y, r).stroke({ width: 3.5, color: c.light, alpha: 0.8 * fade });
-    g.circle(x, y, r + 8).stroke({ width: 2, color: c.main, alpha: 0.4 * fade });
+    // The rim: a living ring in ice (src/render/auraRing.ts, 2026-12-17, 熔核's 火地 ring carried
+    // over): a soft band of the ice blue, two white-blue rims wavering against each other and
+    // dashes turning opposite ways, so the edge glows and moves.
+    drawAuraRing(g, x, y, r, hash01(id, 19) * TAU, Math.min(1, k), STORM_RING, this.timeMs);
     for (const ring of STORM_RINGS) {
       g.circle(x, y, r * ring);
     }
@@ -604,7 +611,7 @@ export class ZoneLayer {
     this.fireRing(g, x, y, rad, 0, fade, c, dtMs);
   }
 
-  /** A burning ring (src/render/fireRing.ts) and embers rising off its rim. */
+  /** A burning ring (src/render/auraRing.ts) and embers rising off its rim. */
   private fireRing(
     g: Graphics,
     x: number,
@@ -615,7 +622,7 @@ export class ZoneLayer {
     c: LookColors,
     dtMs: number,
   ): void {
-    drawFireRing(g, x, y, rad, phase, fade, c, this.timeMs);
+    drawAuraRing(g, x, y, rad, phase, fade, c, this.timeMs);
     const embers = FIRE_RING_EMBERS_PER_SEC * Math.max(1, rad / 200) * fade;
     if (this.chance(embers, dtMs)) {
       const a = this.random() * TAU;

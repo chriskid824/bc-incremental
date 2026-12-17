@@ -1,10 +1,11 @@
 /**
- * A burning ring (slice pass 2, 2026-12-16, Gemini's 「多層反向旋轉的環＋上升火星」 for 熔核's
- * battle screen): a deep band, two plasma rims wavering against each other and dashed rings
- * turning opposite ways inside and out, stroked into an additive Graphics. 熔核's 火地
- * (src/render/magma.ts), wide 焦痕 and 灼熱地帶 (src/render/zones.ts) burn in it; each layer sends
- * its own embers up off the rim. A full burn-spread nova (src/render/rings.ts) borrows its plasma
- * rim and dashes.
+ * A living ring (slice pass 2, 2026-12-16, Gemini's 「多層反向旋轉的環＋上升火星」 for 熔核's
+ * battle screen, then every character's on Hoshi's 2026-12-17 「三個角色一起補」): a deep band, two
+ * plasma rims wavering against each other and dashed rings turning opposite ways inside and out,
+ * stroked into an additive Graphics in a look's colours. On fire: 熔核's 火地
+ * (src/render/magma.ts), wide 焦痕 and 灼熱地帶 (src/render/zones.ts), each layer sending its own
+ * embers up off the rim; on ice: 霜晶's 暴風雪's rim (zones.ts). A full burn-spread nova, 雷塔's
+ * discharge ring and 蜂巢's drone impacts (src/render/rings.ts) borrow its plasma rim and dashes.
  */
 
 import type { Graphics } from 'pixi.js';
@@ -21,7 +22,7 @@ const OUTER_DASHES = 28;
 const OUTER_SPAN = 0.07;
 
 /** The ring's colours: its deep band, its main rim and its light rim and dashes. */
-export interface FireRingColors {
+export interface AuraRingColors {
   readonly deep: number;
   readonly main: number;
   readonly light: number;
@@ -36,14 +37,14 @@ export function plasmaPieces(rad: number): number {
  * The ring of radius `rad` round (x, y) at `timeMs`, at `fade` in [0, 1]; `phase` keeps rings laid
  * side by side out of step.
  */
-export function drawFireRing(
+export function drawAuraRing(
   g: Graphics,
   x: number,
   y: number,
   rad: number,
   phase: number,
   fade: number,
-  c: FireRingColors,
+  c: AuraRingColors,
   timeMs: number,
 ): void {
   const pieces = plasmaPieces(rad);

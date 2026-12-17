@@ -64,10 +64,19 @@ export const REGROW_MS = 300;
 const GLINT_MS = 180;
 /**
  * The crystal's halo, its radius and alpha: the brightest light on the screen (2026-12-12, the
- * slice image's; 46 and 0.2 before), over the arena's cold light pooled round it.
+ * slice image's; 46 and 0.2 before), over the arena's cold light pooled round it. Since
+ * 2026-12-17 a deeper blue under the layers below, and 56 wide (60 before) to stay in REST_REACH.
  */
-const HALO_RADIUS = 60;
-const HALO_ALPHA = 0.26;
+const HALO_RADIUS = 56;
+const HALO_ALPHA = 0.28;
+/**
+ * The cold in layers over it (2026-12-17, 熔核's 白熱核心 carried over): a pale glow behind the
+ * spikes and a white bloom over the core, both additive, steady between volleys.
+ */
+const MID_RADIUS = 34;
+const MID_ALPHA = 0.22;
+const HEART_RADIUS = 18;
+const HEART_ALPHA = 0.5;
 
 /** Indices of the spikes that fire toward `target` while the crystal has turned by `spin`. */
 export function firingSpikes(spin: number, target: number): number[] {
@@ -155,14 +164,18 @@ export class FrostCrystalView implements ConstructView {
   private readonly shards: Container[] = [];
   private readonly shots: (Shot | null)[] = SPIKES.map(() => null);
   private readonly glint = new Graphics();
+  private readonly mid = new Graphics();
+  private readonly heart = new Graphics();
   private readonly hitFlash = new HitFlash();
   private timeMs = 0;
   private glintMs = GLINT_MS;
 
   constructor() {
     this.view.addChild(this.body);
-    drawHalo(this.halo, HALO_RADIUS, C.main, HALO_ALPHA);
-    this.body.addChild(this.halo, this.crystal);
+    drawHalo(this.halo, HALO_RADIUS, C.deep, HALO_ALPHA);
+    drawHalo(this.mid, MID_RADIUS, C.main, MID_ALPHA);
+    drawHalo(this.heart, HEART_RADIUS, C.core, HEART_ALPHA);
+    this.body.addChild(this.halo, this.mid, this.crystal);
     for (const spike of SPIKES) {
       const g = drawSpike(new Graphics(), spike);
       g.rotation = spike.angle;
@@ -198,7 +211,7 @@ export class FrostCrystalView implements ConstructView {
     this.crystal.addChild(core);
     drawHalo(this.glint, 20, C.facetLight, 0.6);
     this.glint.alpha = 0;
-    this.body.addChild(this.glint);
+    this.body.addChild(this.heart, this.glint);
     this.update(0);
   }
 
@@ -260,7 +273,11 @@ export class FrostCrystalView implements ConstructView {
     }
     const glint = 1 - this.glintMs / GLINT_MS;
     this.glint.alpha = glint;
-    this.halo.alpha = 0.9 + 0.1 * Math.sin(this.timeMs * 0.0021) + 0.6 * glint;
+    const wave = Math.sin(this.timeMs * 0.0021);
+    this.halo.alpha = 0.9 + 0.1 * wave + 0.6 * glint;
+    this.mid.alpha = 0.85 + 0.15 * wave + 0.4 * glint;
+    this.heart.alpha = 0.8 + 0.2 * wave + 0.5 * glint;
+    this.heart.scale.set(1 + 0.05 * wave + 0.2 * glint);
     this.hitFlash.apply(this.body, dtMs);
   }
 }

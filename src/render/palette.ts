@@ -187,6 +187,8 @@ export const CONSTRUCT_COLORS = {
   },
   frostCrystal: {
     main: 0x8fe3ff,
+    /** The outer cold halo: deeper than main. */
+    deep: 0x3f8fd8,
     /** Lit and shaded facets of a spike. */
     facetLight: 0xf0fcff,
     facetDark: 0x6cc6ee,
@@ -195,6 +197,9 @@ export const CONSTRUCT_COLORS = {
   },
   teslaTower: {
     main: 0xb48cff,
+    /** The charge pooled between the coils: a deeper violet than main, and its pale middle. */
+    deep: 0x7a4fe0,
+    charge: 0xe2d4ff,
     /** The white core of every arc and the discharge tips. */
     core: 0xffffff,
     post: 0x24163c,
@@ -204,6 +209,8 @@ export const CONSTRUCT_COLORS = {
   },
   hive: {
     main: 0x9bf25c,
+    /** The outer halo round the comb: deeper than main. */
+    deep: 0x4fb82e,
     /** Center cell of the comb, the outer cells, and their dark hollows. */
     cellCenter: 0xe2ffc4,
     cell: 0x6fbf3a,

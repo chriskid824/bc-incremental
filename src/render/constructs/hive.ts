@@ -44,6 +44,18 @@ const KITE_MARK = [-7.6, -3.2, -3.4, 0, -7.6, 3.2];
 /** Half the angle each dock cradle spans. */
 const CRADLE_HALF = degrees(13);
 
+/**
+ * The light in layers (2026-12-17, 熔核's 白熱核心 carried over): a deep green halo round the
+ * nest (inside the docking ring, DRONE_RADIUS), a brighter glow behind the comb and a pale bloom
+ * over the middle cell, all additive.
+ */
+const HALO_RADIUS = 42;
+const HALO_ALPHA = 0.26;
+const MID_RADIUS = 30;
+const MID_ALPHA = 0.2;
+const HEART_RADIUS = 14;
+const HEART_ALPHA = 0.5;
+
 /** Idle orbit of the docking ring: one revolution in about 35 s. */
 const ORBIT_PER_MS = (2 * Math.PI) / 35_000;
 const BOB_MS = 1600;
@@ -180,6 +192,8 @@ export class HiveView implements ConstructView {
   /** Animated part of the construct: the hit flash tints and swells this, not `view`. */
   private readonly body = new Container();
   private readonly halo = new Graphics();
+  private readonly mid = new Graphics();
+  private readonly heart = new Graphics();
   /** Docking ring: cradles and ghosts, turning with the orbit. */
   private readonly ring = new Container();
   private readonly centerCell = new Graphics();
@@ -196,7 +210,9 @@ export class HiveView implements ConstructView {
   constructor(options: HiveViewOptions = {}) {
     this.simDrones = options.simDrones ?? false;
     this.view.addChild(this.body);
-    drawHalo(this.halo, 40, C.main, 0.18);
+    drawHalo(this.halo, HALO_RADIUS, C.deep, HALO_ALPHA);
+    drawHalo(this.mid, MID_RADIUS, C.main, MID_ALPHA);
+    drawHalo(this.heart, HEART_RADIUS, C.cellCenter, HEART_ALPHA);
     const track = new Graphics()
       .circle(0, 0, DOCK_RADIUS)
       .stroke({ width: 1, color: C.dock, alpha: 0.35 });
@@ -242,9 +258,11 @@ export class HiveView implements ConstructView {
       this.drones.push({ root, ghost, cell, sortieMs: -1, target: 0 });
       this.docked.push(true);
     }
-    comb.addChild(outline);
-    if (this.simDrones) this.body.addChild(this.halo, comb);
-    else this.body.addChild(this.halo, this.ring, comb, ...this.drones.map((d) => d.root));
+    comb.addChild(outline, this.heart);
+    if (this.simDrones) this.body.addChild(this.halo, this.mid, comb);
+    else {
+      this.body.addChild(this.halo, this.mid, this.ring, comb, ...this.drones.map((d) => d.root));
+    }
     this.update(0);
   }
 
@@ -333,7 +351,12 @@ export class HiveView implements ConstructView {
     // The middle dims as the nest empties (§11.4: with every drone out, the center is empty).
     const pulse = 0.06 * Math.sin(this.timeMs * 0.0025);
     this.centerCell.alpha = 1 - 0.65 * (emptiness / DOCK_SLOTS) + pulse;
+    const full = 1 - emptiness / DOCK_SLOTS;
     this.halo.alpha = 1 - 0.5 * (emptiness / DOCK_SLOTS);
+    // The nest keeps a glow while its drones are out; the bloom over the middle cell dims with
+    // the cell as the nest empties, but never quite goes out.
+    this.mid.alpha = 0.75 + 0.25 * full + pulse;
+    this.heart.alpha = 0.45 + 0.55 * full + 2 * pulse;
     this.hitFlash.apply(this.body, dtMs);
   }
 

@@ -40,6 +40,20 @@ const ARC_BASE = 0.26;
 const FLASH_SLOT_MS = 520;
 const FLASH_MS = 140;
 const FLASH_CHANCE = 0.6;
+/**
+ * The charge pooled between the coils (2026-12-17, 熔核's 白熱核心 carried over, and 雷塔 read the
+ * darkest at thumbnail size): a deep violet halo, a paler glow and a white bloom in the middle,
+ * all additive, swelling as the arcs flash and on a discharge.
+ */
+const HALO_RADIUS = 56;
+const HALO_ALPHA = 0.22;
+const MID_RADIUS = 30;
+const MID_ALPHA = 0.2;
+const HEART_RADIUS = 13;
+const HEART_ALPHA = 0.45;
+/** Glows sit under everything else in the body. */
+const GLOW_Z = -1000;
+
 /** Bolts re-roll their zigzag this often. */
 const REJITTER_MS = 45;
 
@@ -132,6 +146,9 @@ export class TeslaTowerView implements ConstructView {
   /** Animated part of the construct: the hit flash tints and swells this, not `view`. */
   private readonly body = new Container();
   private readonly arcs = new Graphics();
+  private readonly halo = new Graphics();
+  private readonly mid = new Graphics();
+  private readonly heart = new Graphics();
   private readonly coils: Coil[] = [];
   private readonly hitFlash = new HitFlash();
   private timeMs = 0;
@@ -148,8 +165,18 @@ export class TeslaTowerView implements ConstructView {
     // Coils lower on screen draw over higher ones; the arcs run behind them, tip to tip.
     this.body.sortableChildren = true;
     this.arcs.zIndex = -FORMATION_RADIUS * 2;
+    drawHalo(this.halo, HALO_RADIUS, C.deep, HALO_ALPHA);
+    drawHalo(this.mid, MID_RADIUS, C.charge, MID_ALPHA);
+    drawHalo(this.heart, HEART_RADIUS, C.core, HEART_ALPHA);
+    for (const glow of [this.halo, this.mid, this.heart]) glow.zIndex = GLOW_Z;
     for (let i = 0; i < COIL_COUNT; i++) this.coils.push(this.createCoil(i));
-    this.body.addChild(...this.coils.map((coil) => coil.root), this.arcs);
+    this.body.addChild(
+      this.halo,
+      this.mid,
+      this.heart,
+      ...this.coils.map((coil) => coil.root),
+      this.arcs,
+    );
     this.update(0);
   }
 
@@ -206,6 +233,18 @@ export class TeslaTowerView implements ConstructView {
       coil.flare.scale.set(1 + 0.8 * hot);
       coil.hotRings.alpha = Math.max(hot, 0.4 * surge);
     }
+
+    // The charge brightens with the brightest idle arc and swells on a discharge.
+    let arcLight = 0;
+    for (let pair = 0; pair < COIL_COUNT; pair++) {
+      arcLight = Math.max(arcLight, arcBrightness(pair, this.timeMs));
+    }
+    const charge = Math.max(arcLight, surge, discharge);
+    const hum = Math.sin(this.timeMs * 0.004);
+    this.halo.alpha = 0.85 + 0.15 * hum + 0.4 * charge;
+    this.mid.alpha = 0.7 + 0.1 * hum + 0.6 * charge;
+    this.heart.alpha = 0.6 + 0.15 * hum + 0.6 * charge;
+    this.heart.scale.set(1 + 0.3 * Math.max(surge, discharge));
 
     const g = this.arcs;
     g.clear();

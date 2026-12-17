@@ -2,7 +2,9 @@
  * Chain lightning: jagged bolts between chain hits, redrawn into one additive Graphics each
  * frame. A bolt re-rolls its zigzag every few frames while it lives, so it flickers like an
  * electric arc; it is a wide purple glow (COLORS.chain) with a white-hot core, thinner on later jumps. Pooled
- * and capped; when full, the oldest bolt is replaced.
+ * and capped; when full, the oldest bolt is replaced. Once it has struck, its last shape lingers
+ * as an afterglow for AFTERGLOW_MS (2026-12-17, 熔核's bomb tail carried over to 雷塔's
+ * attack): a faint violet band round a thin pale line, held still and fading.
  */
 
 import { Graphics } from 'pixi.js';
@@ -12,9 +14,17 @@ import type { RenderRandom } from './random';
 import { ageStep } from './timing';
 
 const ARC_MS = 180;
+/** The afterglow's length, and its band's and its line's widths and alphas at its start. */
+const AFTERGLOW_MS = 240;
+const AFTERGLOW_BAND = 12;
+const AFTERGLOW_BAND_ALPHA = 0.2;
+const AFTERGLOW_LINE = 2;
+const AFTERGLOW_LINE_ALPHA = 0.45;
+/** The afterglow's pale line: the chain's violet toward white. */
+const AFTERGLOW_LIGHT = 0xe6dbff;
 /** The zigzag is re-rolled this often. */
 const REJITTER_MS = 42;
-const MAX_ARCS = 80;
+const MAX_ARCS = 120;
 /** Roughly one kink per this many arena units. */
 const SEGMENT_LENGTH = 30;
 const MIN_SEGMENTS = 4;
@@ -85,11 +95,28 @@ export class ArcLayer {
       const stepMs = ageStep(dtMs, arc.fresh);
       arc.fresh = false;
       arc.ageMs += stepMs;
-      if (arc.ageMs >= ARC_MS) {
+      if (arc.ageMs >= ARC_MS + AFTERGLOW_MS) {
         this.pool.push(arc);
         continue;
       }
       this.arcs[kept++] = arc;
+      if (arc.ageMs >= ARC_MS) {
+        // The afterglow: the bolt's last shape, still, fading out.
+        const u = (arc.ageMs - ARC_MS) / AFTERGLOW_MS;
+        const left = (1 - u) * (1 - u);
+        const w = arc.width;
+        g.poly(arc.points, false).stroke({
+          width: AFTERGLOW_BAND * w,
+          color: COLORS.chain,
+          alpha: AFTERGLOW_BAND_ALPHA * left,
+        });
+        g.poly(arc.points, false).stroke({
+          width: AFTERGLOW_LINE * w,
+          color: AFTERGLOW_LIGHT,
+          alpha: AFTERGLOW_LINE_ALPHA * left,
+        });
+        continue;
+      }
       arc.rejitterMs -= stepMs;
       if (arc.rejitterMs <= 0) reroll(arc, this.random);
       const t = arc.ageMs / ARC_MS;

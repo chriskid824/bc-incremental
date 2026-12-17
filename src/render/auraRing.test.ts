@@ -1,13 +1,13 @@
 import { Graphics } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { drawFireRing, plasmaPieces } from './fireRing';
+import { drawAuraRing, plasmaPieces } from './auraRing';
 
 const COLORS = { deep: 0x802000, main: 0xff7a2f, light: 0xffd27a };
 
-describe('drawFireRing (slice pass 2: a burning ring for wide fire zones)', () => {
+describe('drawAuraRing (slice pass 2: a burning ring for wide fire zones)', () => {
   it('strokes a band, two plasma rims and two dashed rings', () => {
     const g = new Graphics();
-    drawFireRing(g, 0, 0, 120, 0, 1, COLORS, 0);
+    drawAuraRing(g, 0, 0, 120, 0, 1, COLORS, 0);
     expect(g.context.instructions.filter((i) => i.action === 'stroke')).toHaveLength(5);
   });
 
@@ -20,7 +20,7 @@ describe('drawFireRing (slice pass 2: a burning ring for wide fire zones)', () =
   it('wavers and turns with the clock', () => {
     const at = (timeMs: number): string => {
       const g = new Graphics();
-      drawFireRing(g, 0, 0, 120, 0, 1, COLORS, timeMs);
+      drawAuraRing(g, 0, 0, 120, 0, 1, COLORS, timeMs);
       const b = g.getLocalBounds();
       return [b.minX, b.minY, b.maxX, b.maxY].map((v) => v.toFixed(3)).join(',');
     };

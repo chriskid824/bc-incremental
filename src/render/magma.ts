@@ -10,7 +10,7 @@
  *   thrown up and falling, and a scorch mark on the floor that stays until the wave is cleared.
  *   霜焰 (火冰, the 'ice' fusion) adds a white-blue frost ring outside the orange one.
  * - The fire zone (火地), read from the zone pool's signature zones: a glowing patch of ground that
- *   fades in, burns with a flicker (a wide one in a burning ring, src/render/fireRing.ts), flares on each pulse that hit something ('pulse' of kind
+ *   fades in, burns with a flicker (a wide one in a burning ring, src/render/auraRing.ts), flares on each pulse that hit something ('pulse' of kind
  *   'zone') and fades out by its expiry; under 霜焰 its edge is frosted. The effect zones (an
  *   outer's, a fusion's) are the zone layer's, as on every character's run (src/render/zones.ts).
  * - 火毒 瘟爆: an explosion that poisoned an enemy (an 'ailmentApplied' poison in the same tick on
@@ -25,7 +25,7 @@ import { Graphics } from 'pixi.js';
 import type { ParticleContainer, Texture } from 'pixi.js';
 import type { ShotPoolState, ZonePoolState } from '../sim';
 import { hash01 } from './constructs/shared';
-import { drawFireRing } from './fireRing';
+import { drawAuraRing } from './auraRing';
 import { FX_BUBBLE, FX_FLAME, FX_FLASH, FX_SPARK, packColor } from './fx';
 import type { FxGroup, FxParticles } from './fx';
 import { CONSTRUCT_COLORS, MAGMA_COLORS, mixColor } from './palette';
@@ -59,7 +59,7 @@ const TRAIL_DOTS = 6;
 const TRAIL_STEP = 0.035;
 const VOLCANO_SCALE = 2.2;
 const SHADOW_SIZE = 46;
-/** A 火地 this wide or wider burns in a ring (src/render/fireRing.ts), and its embers a second per 200 units of radius. */
+/** A 火地 this wide or wider burns in a ring (src/render/auraRing.ts), and its embers a second per 200 units of radius. */
 const RING_RADIUS = 80;
 const RING_EMBERS_PER_SEC = 14;
 const RING = { deep: M.zoneDeep, main: C.main, light: C.coreMid } as const;
@@ -488,8 +488,8 @@ export class MagmaLayer {
         packColor(C.vent, 0.35 * k),
       );
       if (r >= RING_RADIUS) {
-        // A wide 火地 burns in a ring (src/render/fireRing.ts), embers rising off its rim.
-        drawFireRing(
+        // A wide 火地 burns in a ring (src/render/auraRing.ts), embers rising off its rim.
+        drawAuraRing(
           g,
           x,
           y,
