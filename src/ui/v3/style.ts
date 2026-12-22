@@ -209,11 +209,49 @@ const CSS = `
   border-radius: 10px;
 }
 .v3p .v3p-zoom button { width: 34px; height: 34px; padding: 0; font-size: 20px; line-height: 1; }
+.v3p .v3p-zoom .v3p-next {
+  width: auto;
+  margin-right: 8px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #7fe7ff;
+  border-color: #2f6f86;
+}
+.v3p .v3p-zoom .v3p-next:hover { border-color: #9fe8ff; }
+.v3p .v3p-zoom .v3p-next:disabled { color: #8e98b3; border-color: #232a3a; cursor: default; }
 .v3p-pips { display: flex; gap: 5px; }
 .v3p-pip { width: 9px; height: 9px; border-radius: 50%; background: #3a4358; }
 .v3p-pip[data-on='true'] { background: #9fe8ff; }
 .v3p-zoom-name { min-width: 64px; text-align: center; font-size: 13px; font-weight: 700; color: #b6bfd6; }
-.v3p-hint { position: absolute; left: 14px; bottom: 14px; z-index: 1; font-size: 13px; color: #8e98b3; pointer-events: none; }
+.v3p-hint {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 1;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(11, 13, 18, 0.82);
+  font-size: 13px;
+  color: #8e98b3;
+  pointer-events: none;
+}
+.v3p-hint[hidden] { display: none; }
+.v3p-ping {
+  fill: none;
+  stroke: #9fe8ff;
+  stroke-width: 6;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: v3p-ping 0.8s ease-out 2;
+}
+@keyframes v3p-ping {
+  0% { transform: scale(1.7); opacity: 0; }
+  35% { opacity: 0.95; }
+  100% { transform: scale(0.8); opacity: 0; }
+}
 `;
 
 export function injectPanelStyle(doc: Document): void {

@@ -350,6 +350,8 @@
   "panel.path.buy": "Bestätigen",
   "panel.path.cancel": "Abbrechen",
   "panel.path.blocked": "Der Pfad endet bei {name}: {reason}",
+  "panel.next.some": "Zu Kaufbarem ({count})",
+  "panel.next.none": "Noch nichts bezahlbar",
   "panel.zoom.far": "Übersicht",
   "panel.zoom.mid": "Zweige",
   "panel.zoom.near": "Knoten",

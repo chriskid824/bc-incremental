@@ -350,6 +350,8 @@
   "panel.path.buy": "Confirmar",
   "panel.path.cancel": "Cancelar",
   "panel.path.blocked": "El camino se detiene en {name}: {reason}",
+  "panel.next.some": "Ir a lo comprable ({count})",
+  "panel.next.none": "Nada asequible por ahora",
   "panel.zoom.far": "Vista general",
   "panel.zoom.mid": "Ramas",
   "panel.zoom.near": "Nodos",

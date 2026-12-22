@@ -350,6 +350,8 @@
   "panel.path.buy": "확인",
   "panel.path.cancel": "취소",
   "panel.path.blocked": "경로가 \"{name}\"에서 멈춤: {reason}",
+  "panel.next.some": "구매 가능한 노드로 ({count})",
+  "panel.next.none": "아직 살 수 있는 노드가 없음",
   "panel.zoom.far": "전체",
   "panel.zoom.mid": "분기",
   "panel.zoom.near": "노드",

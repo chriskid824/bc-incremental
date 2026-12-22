@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { num } from '../../core/num';
-import { assembleWeb, FULL_SCOPE, layoutWeb } from '../../data/web';
+import { assembleWeb, FULL_SCOPE, layoutWeb, loadContent } from '../../data/web';
 import { fixtureContent } from '../../data/web/testing';
 import { buy, emptyProgress } from '../../meta/web';
 import type { AccountProgress, CharacterProgress } from '../../meta/web';
 import { SHAPE_OF } from '../web/svg';
+import { MESSAGES } from '../../i18n';
 import { fixtureLookups } from '../web/testing';
+import { messageLookup } from '../web/text';
 import { webModel } from './model';
 import { iconSvg, nodeColors, outerLabelAt, renderWeb } from './render';
 import { SHAPE_IDS } from '../../data/web/types';
@@ -94,6 +96,48 @@ describe('renderWeb (gd §3, §8 items 2, 9)', () => {
     expect(count(mid, /v3p-node-name/g)).toBeLessThanOrEqual(model.nodes.length - 1 - minor);
     expect(near).toContain('class="v3p-pip"');
     expect(count(near, /v3p-node-name/g)).toBe(model.nodes.length - 1);
+  });
+
+  it('haloes what the wallet can buy: a new node, and an owned one’s next rank', () => {
+    const halos = (progress: CharacterProgress): readonly string[] =>
+      [
+        ...renderWeb(web, webModel(web, layout, progress, account), {
+          level: 2,
+          scale: 0.8,
+          lookup: zh,
+        }).matchAll(/data-id="([^"]+)"(?:(?!<\/g>).)*?v3p-halo/g),
+      ].map((match) => match[1] as string);
+    const buyable = webModel(web, layout, owning, account).nodes.filter((node) => node.check.ok);
+    expect(buyable.some((node) => node.id === first && node.state === 'owned')).toBe(true);
+    expect([...halos(owning)].sort()).toEqual(buyable.map((node) => node.id).sort());
+    const broke = { ...owning, wallet: { shards: num(0), cores: 0, resonance: 0 } };
+    expect(halos(broke)).toEqual([]);
+  });
+
+  it('writes a long name on two lines under its badge, clear of the rank pips', () => {
+    const real = assembleWeb(loadContent(), 'fire', FULL_SCOPE);
+    const model = webModel(real, layoutWeb(real), start, account);
+    const near = renderWeb(real, model, {
+      level: 2,
+      scale: 0.85,
+      lookup: messageLookup(MESSAGES.en),
+    });
+    expect(near).toMatch(
+      /<tspan x="[^"]+">Burn damage<\/tspan><tspan x="[^"]+" dy="[^"]+">per second/,
+    );
+    expect(near).not.toContain('(of hit)');
+    // In layout units: a minor badge's pips end above where its name's glyphs start.
+    const [, pipY, pipR] = /class="v3p-pip" cx="[^"]+" cy="([\d.]+)" r="([\d.]+)"/.exec(near) ?? [];
+    const node = model.nodes.find((n) => n.kind === 'ranked');
+    const under = new RegExp(`data-id="${node?.id ?? ''}".*?translate\\([^ ]+ ([-\\d.]+)\\)`);
+    const y = Number(under.exec(near)?.[1]);
+    const names = [
+      ...near.matchAll(/v3p-node-name" x="[^"]+" y="([-\d.]+)" font-size="([\d.]+)"/g),
+    ];
+    const tops = names
+      .map((match) => Number(match[1]) - 0.85 * Number(match[2]))
+      .filter((top) => top > y && top < y + 80);
+    expect(Math.min(...tops)).toBeGreaterThan(y + Number(pipY) + Number(pipR));
   });
 
   it('sizes text in screen pixels whatever the level', () => {

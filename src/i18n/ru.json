@@ -350,6 +350,8 @@
   "panel.path.buy": "Подтвердить",
   "panel.path.cancel": "Отмена",
   "panel.path.blocked": "Путь обрывается на «{name}»: {reason}",
+  "panel.next.some": "К доступным ({count})",
+  "panel.next.none": "Пока нечего купить",
   "panel.zoom.far": "Обзор",
   "panel.zoom.mid": "Ветви",
   "panel.zoom.near": "Узлы",

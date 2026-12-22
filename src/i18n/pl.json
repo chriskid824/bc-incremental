@@ -350,6 +350,8 @@
   "panel.path.buy": "Potwierdź",
   "panel.path.cancel": "Anuluj",
   "panel.path.blocked": "Ścieżka kończy się na {name}: {reason}",
+  "panel.next.some": "Do dostępnych ({count})",
+  "panel.next.none": "Na razie nic do kupienia",
   "panel.zoom.far": "Przegląd",
   "panel.zoom.mid": "Gałęzie",
   "panel.zoom.near": "Węzły",

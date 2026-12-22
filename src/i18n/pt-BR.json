@@ -350,6 +350,8 @@
   "panel.path.buy": "Confirmar",
   "panel.path.cancel": "Cancelar",
   "panel.path.blocked": "O caminho para em {name}: {reason}",
+  "panel.next.some": "Ir ao que dá para comprar ({count})",
+  "panel.next.none": "Nada acessível por enquanto",
   "panel.zoom.far": "Visão geral",
   "panel.zoom.mid": "Ramos",
   "panel.zoom.near": "Nós",

@@ -350,6 +350,8 @@
   "panel.path.buy": "確認",
   "panel.path.cancel": "キャンセル",
   "panel.path.blocked": "経路が「{name}」で止まっています：{reason}",
+  "panel.next.some": "購入できるノードへ（{count}）",
+  "panel.next.none": "購入できるノードはまだありません",
   "panel.zoom.far": "全体",
   "panel.zoom.mid": "分岐",
   "panel.zoom.near": "ノード",

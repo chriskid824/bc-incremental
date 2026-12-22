@@ -246,6 +246,8 @@ const CSS = `
   pointer-events: auto;
 }
 .bc-game-wave-hint { font-size: 13px; color: #8e98b3; margin-top: 6px; }
+/* The web's hint stands beside the start wave's box, not under it. */
+.v3p .v3p-hint { left: 336px; bottom: 24px; }
 .bc-game-pause { inset: auto auto 20px 24px; display: flex; gap: 8px; }
 /* The first run's hint sits above the run's bar, which the ⚙ button made too wide to share a row. */
 .bc-hud-hint { bottom: 66px; }

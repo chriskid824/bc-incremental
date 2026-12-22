@@ -350,6 +350,8 @@
   "panel.path.buy": "Confirm",
   "panel.path.cancel": "Cancel",
   "panel.path.blocked": "The path stops at {name}: {reason}",
+  "panel.next.some": "Go to buyable ({count})",
+  "panel.next.none": "Nothing affordable yet",
   "panel.zoom.far": "Overview",
   "panel.zoom.mid": "Branches",
   "panel.zoom.near": "Nodes",

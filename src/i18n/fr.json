@@ -350,6 +350,8 @@
   "panel.path.buy": "Confirmer",
   "panel.path.cancel": "Annuler",
   "panel.path.blocked": "Le chemin s'arrête à {name} : {reason}",
+  "panel.next.some": "Vers les achats possibles ({count})",
+  "panel.next.none": "Rien d'abordable pour l'instant",
   "panel.zoom.far": "Vue d'ensemble",
   "panel.zoom.mid": "Branches",
   "panel.zoom.near": "Nœuds",

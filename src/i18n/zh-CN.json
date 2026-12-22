@@ -350,6 +350,8 @@
   "panel.path.buy": "确认",
   "panel.path.cancel": "取消",
   "panel.path.blocked": "路径卡在“{name}”：{reason}",
+  "panel.next.some": "跳到可购买（{count}）",
+  "panel.next.none": "目前没有买得起的",
   "panel.zoom.far": "远景",
   "panel.zoom.mid": "中景",
   "panel.zoom.near": "近景",
