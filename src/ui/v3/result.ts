@@ -5,7 +5,7 @@
  * the account's first 3 runs, once a second character is playable, 「換一個角色試試」 back to the
  * select screen (gd §1.1); after a death, 建議: the nodes the web rings and one outer (gd §8
  * items 8 and 14). It waits for the player: no countdown, since the web is where the
- * shards go.
+ * shards go. The card scrolls inside the window with its buttons always in view.
  */
 
 import { formatNum } from '../../core/format';
@@ -88,7 +88,7 @@ export class V3ResultPanel {
   ) {
     this.root = el(doc, 'div', 'bc-ui bc-result');
     this.root.hidden = true;
-    this.card = el(doc, 'div', 'bc-result-card');
+    this.card = el(doc, 'div', 'bc-result-card bc-game-result');
     this.actions = el(doc, 'div', 'bc-result-actions');
     const web = el(doc, 'button', 'bc-button bc-button-primary', t('v3.result.toWeb'));
     web.type = 'button';

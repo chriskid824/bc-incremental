@@ -7,6 +7,19 @@
 const STYLE_ID = 'bc-game-game-style';
 
 const CSS = `
+/* The result card: it scrolls inside the window, its buttons staying in view at the bottom. */
+.bc-result-card.bc-game-result {
+  box-sizing: border-box;
+  width: min(542px, calc(100vw - 24px));
+  padding-bottom: 0;
+}
+.bc-game-result .bc-result-actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -30px;
+  padding: 18px 30px 20px;
+  background: linear-gradient(rgba(14, 17, 26, 0), #0e111a 16px);
+}
 /* 傷害分佈 on the result card. */
 .bc-game-clear {
   margin: 4px 0 10px;
