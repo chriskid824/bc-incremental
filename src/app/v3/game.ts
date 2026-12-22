@@ -46,6 +46,8 @@ import { suggest } from '../../meta/web';
 import type { CharacterProgress, Suggestions } from '../../meta/web';
 import type { Achievements } from '../../platform/achievements';
 import { FLAVOR } from '../../platform/flavor';
+import { wishlistUrl } from '../../platform/storePage';
+import type { WishlistPlace } from '../../platform/storePage';
 import { browserGameWindow } from '../../platform/platform';
 import type { GameWindow } from '../../platform/platform';
 import { earnedAchievements } from '../../save/achievements';
@@ -78,6 +80,7 @@ import {
 } from '../../ui/v3/controls';
 import { V3ResultPanel } from '../../ui/v3/result';
 import type { V3ResultInfo } from '../../ui/v3/result';
+import type { FullGameFacts } from '../../ui/v3/wishlist';
 import { damageBreakdown } from '../../ui/v3/damageBreakdown';
 import { ControlTally } from './controlTally';
 import { codexModel } from '../../ui/v3/codexModel';
@@ -97,11 +100,15 @@ import { ConstructStills, mountCardPreview } from './preview';
 import { characterRendererOptions } from './renderOptions';
 import { CharacterRunState, maxStartWave, startWaveOf, storedPick } from './run';
 import type { FinishedRun } from './run';
-import { cardLock, gameScope, showsSwitchHint } from './scope';
+import { cardLock, fullGameFacts, gameScope, showsSwitchHint } from './scope';
 
 /** The pieces a run keeps loaded so a boss's music starts at once; the Demo never meets 奇點. */
 const RUN_PRELOADS: readonly MusicPieceId[] =
   FLAVOR === 'demo' ? ['boss'] : ['boss', 'final1', 'final2', 'final3'];
+
+/** The Demo's: opens the full game's store page, which the Steam shell hands to the Steam client. */
+const openWishlist: ((place: WishlistPlace) => void) | null =
+  FLAVOR === 'demo' ? (place) => void window.open(wishlistUrl(place), '_blank', 'noopener') : null;
 
 type Screen = 'select' | 'web' | 'run' | 'result';
 
@@ -198,6 +205,7 @@ export class GamePage {
       toSelect: () => {
         if (this.screen === 'result') this.showSelect();
       },
+      wishlist: () => openWishlist?.('ending'),
     });
     this.picker = new StartWavePicker(doc, (wave) => this.pickStartWave(wave));
     this.pause = new PauseControl(doc, () => this.togglePause());
@@ -372,6 +380,7 @@ export class GamePage {
       codex: () => codexModel(this.profile.account.codex, this.scope),
       ...(this.onLocale === null ? {} : { locale: this.locale, onLocale: this.onLocale }),
       onSettings: () => this.openSettings(),
+      ...(openWishlist === null ? {} : { onWishlist: openWishlist }),
     });
     this.root.append(this.select.root);
   }
@@ -416,6 +425,7 @@ export class GamePage {
       onStartRun: () => this.startRun(),
       onBack: () => this.showSelect(),
       onSettings: () => this.openSettings(),
+      ...(openWishlist === null ? {} : { onWishlist: () => openWishlist('web') }),
       suggested: this.suggested?.character === c ? this.suggested.ids : [],
       data: this.data,
       zoom: readWebZoom(this.prefs),
@@ -550,7 +560,15 @@ export class GamePage {
     this.results.show({
       ...this.resultInfo(run, finished, web, suggestions),
       cleared: finished.result.beatSingularity === true ? { firstClear } : null,
+      demoEnd: this.demoEnd(finished.result),
     });
+  }
+
+  /** The Demo's ending, on a run that cleared its last wave; null otherwise. */
+  private demoEnd(result: RunResult): FullGameFacts | null {
+    const finalBoss = this.data.waves.v3?.finalBoss;
+    if (FLAVOR !== 'demo' || result.endReason !== 'waveCap' || finalBoss === undefined) return null;
+    return fullGameFacts(this.content, this.scope, finalBoss.wave);
   }
 
   private resultInfo(

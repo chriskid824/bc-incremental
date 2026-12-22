@@ -936,7 +936,8 @@ function createPlatform(setup: PlatformSetup): Platform;       // import.meta.en
 - `src/app/main.ts` 呼叫 `createPlatform`，`savePrefix` 只在 `?hive` 時給；`openAnalytics` 只在 `policy.cloud` 時建 Firestore 的 sink，`defaultSending` 用 `policy.sendByDefault`，開發伺服器與 `?hive` 一樣不送（§9）。`openKeyValueStore` 與 `pageLocalStorage` 在 `src/platform/platform.ts`，兩個平台與 main.ts 的 analytics 共用。
 - 成就 ID 是 Steam 的 API 名稱（`ACHIEVEMENT_ID`，`/^[A-Za-z0-9_]{1,64}$/`），其他 ID 一律回 `false`。目前沒有遊戲程式解鎖任何成就，M3 才接上（§11.8）。
 - 沒有 `ads`（C9/F8）：portal 需要時再加回介面，`PlatformId` 也到時候才加 portal 的 ID。portal 實作在有需要時才寫（不在 MVP 必做）。
-- 另一個建置參數 `VITE_FLAVOR=demo|full` 決定 demo 或正式版：demo 內容上限、analytics 預設值、結束畫面的願望清單按鈕都看它。`src/platform/flavor.ts` 的 `parseFlavor` 把沒設、空字串與 `full` 讀成正式版，`demo` 讀成 demo，其他值在 `vite.config.ts` 載入時就讓 build 與開發伺服器失敗。目前還沒有程式讀 `FLAVOR`（B2、M3 才會）。
+- 另一個建置參數 `VITE_FLAVOR=demo|full` 決定 demo 或正式版：demo 內容上限、analytics 預設值、願望清單按鈕都看它。`src/platform/flavor.ts` 的 `parseFlavor` 把沒設、空字串與 `full` 讀成正式版，`demo` 讀成 demo，其他值在 `vite.config.ts` 載入時就讓 build 與開發伺服器失敗。
+- 願望清單按鈕只有 demo 有：選角畫面右上角、「完整版」的角色卡、天賦網上方、打完最後一波的結尾。網址由 `src/platform/storePage.ts` 的 `wishlistUrl` 組成，`utm_content` 是按鈕的位置，所以 Steamworks 的 UTM 報表看得到每個位置帶來的造訪與願望清單；demo 自己不送任何事件。頁面一律 `window.open` 這個 https 網址，Steam 殼（`electron/links.ts`）在 Steam 執行時改開 `steam://openurl/<網址>`，讓已登入的 Steam 程式顯示商店頁；沒有 Steam，或沒有程式接 `steam://` 時，開預設瀏覽器。
 
 ## 8. 存檔格式
 

@@ -49,6 +49,8 @@ const CSS = `
 .v3p-refund[data-armed='true'] { border-color: #ff9a6b; color: #ffcf70; }
 .v3p-prestige { border-color: #c9a7ff !important; color: #e3d2ff !important; font-weight: 800; }
 .v3p-prestige[hidden] { display: none; }
+.v3p-wishlist { border-color: #6b5a2a !important; color: #ffe27a !important; }
+.v3p-wishlist:hover { border-color: #ffe27a !important; }
 .v3p-dialog {
   position: absolute;
   left: 50%;

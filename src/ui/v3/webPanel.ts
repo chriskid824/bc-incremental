@@ -57,6 +57,7 @@ import {
 } from './model';
 import { renderWeb } from './render';
 import { injectPanelStyle } from './style';
+import { wishlistLabel } from './wishlist';
 import {
   fitScale,
   homeCamera,
@@ -83,6 +84,8 @@ export interface WebPanelOptions {
   readonly onBack: () => void;
   /** Opens the settings panel; the header shows ⚙ beside 返回 when given. */
   readonly onSettings?: () => void;
+  /** The Demo's: opens the full game's store page; the header shows ♥ before 轉生 when given. */
+  readonly onWishlist?: () => void;
   /** The last death's suggested nodes (gd §8 item 8): ringed until maxed or the next run ends. */
   readonly suggested?: readonly string[];
   /** The run's game data: with it the tooltip previews the node's DPS change (gd §8 item 7). */
@@ -220,14 +223,15 @@ export class WebPanel {
       settings.onclick = () => onSettings();
       top.append(settings);
     }
-    top.append(
-      title,
-      this.wallet,
-      el(doc, 'div', 'v3p-spacer'),
-      this.prestigeButton,
-      this.refundButton,
-      start,
-    );
+    top.append(title, this.wallet, el(doc, 'div', 'v3p-spacer'));
+    const onWishlist = options.onWishlist;
+    if (onWishlist !== undefined) {
+      const wishlist = el(doc, 'button', 'v3p-wishlist', wishlistLabel('demo.wishlistShort'));
+      wishlist.type = 'button';
+      wishlist.onclick = () => onWishlist();
+      top.append(wishlist);
+    }
+    top.append(this.prestigeButton, this.refundButton, start);
 
     this.slots = el(doc, 'div', 'v3p-slots');
 

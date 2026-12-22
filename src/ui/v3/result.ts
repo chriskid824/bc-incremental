@@ -4,7 +4,8 @@
  * wave, one tip on a death, and the way back to the talent web or straight into the next run; on
  * the account's first 3 runs, once a second character is playable, 「換一個角色試試」 back to the
  * select screen (gd §1.1); after a death, 建議: the nodes the web rings and one outer (gd §8
- * items 8 and 14). It waits for the player: no countdown, since the web is where the
+ * items 8 and 14); at the Demo's last wave, the ending (docs/GDD.md §8): what the full game adds
+ * and the wishlist button. It waits for the player: no countdown, since the web is where the
  * shards go. The card scrolls inside the window with its buttons always in view.
  */
 
@@ -19,6 +20,8 @@ import type { DamageBreakdownView, DamageShare } from './damageBreakdown';
 import { resultRows } from './resultRows';
 import { describeV3RunEnd } from './runEnd';
 import type { V3Enemies, V3RunEndFacts } from './runEnd';
+import { fullGameLine, wishlistLabel } from './wishlist';
+import type { FullGameFacts } from './wishlist';
 
 export interface V3ResultInfo extends V3RunEndFacts {
   readonly runNumber: number;
@@ -48,6 +51,8 @@ export interface V3ResultInfo extends V3RunEndFacts {
    * opens the third fusion slot (gd:788).
    */
   readonly cleared?: { readonly firstClear: boolean } | null;
+  /** The Demo's ending, once its last wave is cleared: what the full game adds. */
+  readonly demoEnd?: FullGameFacts | null;
 }
 
 /** The death review's suggestions, named: the web rings the nodes. */
@@ -65,6 +70,8 @@ export interface V3ResultActions {
   nextRun(): void;
   /** 「換一個角色試試」: back to the select screen. */
   toSelect?(): void;
+  /** The Demo's ending: opens the full game's store page. */
+  wishlist?(): void;
 }
 
 const FORMAT = { format: 'short' } as const;
@@ -84,7 +91,7 @@ export class V3ResultPanel {
   constructor(
     private readonly doc: Document,
     private readonly enemies: V3Enemies,
-    handlers: V3ResultActions,
+    private readonly handlers: V3ResultActions,
   ) {
     this.root = el(doc, 'div', 'bc-ui bc-result');
     this.root.hidden = true;
@@ -148,7 +155,9 @@ export class V3ResultPanel {
       }
       parts.push(clear);
     }
-    parts.push(title, cause, rows);
+    if (info.demoEnd === undefined || info.demoEnd === null) parts.push(title);
+    else parts.push(this.demoEnd(info.demoEnd));
+    parts.push(cause, rows);
     if (info.damage.sources.length > 0) parts.push(this.damageSection(info.damage));
     if (info.control.freezes > 0 || info.control.slowedShare > 0) {
       parts.push(this.controlSection(info.control));
@@ -171,6 +180,27 @@ export class V3ResultPanel {
     requestAnimationFrame(() => {
       if (!this.root.hidden) this.root.classList.add('bc-visible');
     });
+  }
+
+  /** The Demo's ending, in the title's place: the full game's additions and the wishlist button. */
+  private demoEnd(facts: FullGameFacts): HTMLElement {
+    const doc = this.doc;
+    const section = el(doc, 'div', 'bc-game-clear');
+    const wishlist = el(
+      doc,
+      'button',
+      'bc-button bc-game-clear-wishlist',
+      wishlistLabel('demo.wishlist'),
+    );
+    wishlist.type = 'button';
+    wishlist.dataset['action'] = 'wishlist';
+    wishlist.addEventListener('click', () => this.handlers.wishlist?.());
+    section.append(
+      el(doc, 'div', 'bc-game-clear-title', t('demo.end.title')),
+      el(doc, 'div', 'bc-game-clear-line', fullGameLine(facts)),
+      wishlist,
+    );
+    return section;
   }
 
   /** 傷害分佈: one bar per source, then one per kind, with the amount and the share. */
