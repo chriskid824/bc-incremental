@@ -29,7 +29,7 @@ import type { RunConfig, SimEvent } from '../types';
 import { applyBurn, applyPoison, doomed, spreadBurn, spreadPoison } from './apply';
 import { addBleed } from './bleed';
 import { addBurn } from './records';
-import { holdsPoison, livePoisonStacks, RING_POISON } from './rings';
+import { holdsPoison, livePoisonStacks, RING_BURN, RING_POISON } from './rings';
 import { activeShockStacks, addShock, holdsShock, takenMult } from './shock';
 
 const W = 15;
@@ -426,6 +426,92 @@ describe('attribution at unit level', () => {
       [0, CENTER],
       [2, f1],
     ]);
+  });
+});
+
+describe('a spread that fills (BurnSpread.fill)', () => {
+  const REACH = { radius: 5000, radiusSq: 5000 ** 2 };
+  /** `count` immortal squares on a step tick, whose burns stack without a cap (eternalFlame). */
+  function uncapped(count: number): RunContext {
+    const config = makeConfig({
+      stats: makeStats(),
+      rules: [{ id: 'eternalFlame', durationMore: 0 }],
+    });
+    const ctx = createRunContext(config, stationarySquares(count), []);
+    ctx.now = 1;
+    startDueWave(ctx);
+    releaseEnemies(ctx);
+    rebuildGrid(ctx);
+    ctx.now = 15;
+    ctx.events.length = 0;
+    return ctx;
+  }
+  /** The damage the enemy's rings from slot `first` have yet to deal. */
+  const left = (ctx: RunContext, enemy: Enemy, first: number): number =>
+    [first, first + 1, first + 2].reduce((sum, slot) => {
+      const r = enemy.rings[slot] as number;
+      return r < 0 ? sum : sum + (ctx.rings.remaining[r] as number);
+    }, 0);
+
+  it('gives an enemy only what brings its burn up to the source’s', () => {
+    const ctx = uncapped(4);
+    const [source, bare, warm, hot] = [0, 1, 2, 3].map((i) => enemyAt(ctx, i)) as [
+      Enemy,
+      Enemy,
+      Enemy,
+      Enemy,
+    ];
+    // Two seconds each: 40 left on the source in 5 stacks, 30 on warm and 40 on hot in one.
+    applyBurn(ctx, source, num(4), 135, 0, CENTER, 5);
+    applyBurn(ctx, warm, num(15), 135, 0, CENTER, 1);
+    applyBurn(ctx, hot, num(20), 135, 0, CENTER, 1);
+    ctx.events.length = 0;
+    spreadBurn(ctx, source, { ...REACH, effect: 0.4, fill: true }, 0);
+    expect(left(ctx, bare, RING_BURN)).toBeCloseTo(16, 12); // 40% of it
+    expect(left(ctx, warm, RING_BURN)).toBeCloseTo(40, 12); // the 10 it was short of
+    expect(left(ctx, hot, RING_BURN)).toBe(40); // as hot already: none
+    expect([source, bare, warm, hot].map((e) => e.burnStacks)).toEqual([5, 5, 5, 1]);
+    expect(ctx.events).toMatchObject([{ type: 'burnSpread', targets: 2 }]);
+  });
+
+  it.each(['burn', 'poison'] as const)(
+    'keeps a chain of deaths at what the hottest enemy held (%s)',
+    (ailment) => {
+      const first = ailment === 'burn' ? RING_BURN : RING_POISON;
+      /** Every enemy in turn spreads what it holds, as 40 deaths on one tick do. */
+      const chain = (fill: boolean): { readonly damage: number; readonly stacks: number } => {
+        const ctx = uncapped(40);
+        const apply = ailment === 'burn' ? applyBurn : applyPoison;
+        apply(ctx, enemyAt(ctx, 0), num(4), 135, 0, CENTER, 5);
+        const spread = { ...REACH, effect: 0.4, fill };
+        for (const enemy of ctx.enemies) {
+          if (ailment === 'burn') spreadBurn(ctx, enemy, spread, 0);
+          else spreadPoison(ctx, enemy, spread, 1, Infinity, 0);
+        }
+        const stacksOf = (e: Enemy): number => (ailment === 'burn' ? e.burnStacks : e.poisonStacks);
+        return {
+          damage: Math.max(...ctx.enemies.map((e) => left(ctx, e, first))),
+          stacks: Math.max(...ctx.enemies.map(stacksOf)),
+        };
+      };
+      expect(chain(true).damage).toBeCloseTo(40, 9);
+      expect(chain(true).stacks).toBe(5);
+      // Without it each death adds 40% of its own to everyone: × 1.4 a death.
+      expect(chain(false).damage).toBeGreaterThan(1e6);
+    },
+  );
+
+  it('leaves capped burns as they were: their cap bounds them', () => {
+    const burnsAfter = (fill: boolean) => {
+      const ctx = spawned(makeStats({ burnMaxStacks: 3 }));
+      const [a, b] = [enemyAt(ctx, 0), enemyAt(ctx, 1)];
+      addBurn(ctx, a, num(1), 100, 0, CENTER);
+      addBurn(ctx, b, num(9), 100, 0, CENTER);
+      spreadBurn(ctx, a, { ...REACH, effect: 0.4, fill }, 0);
+      return b.burns.map((s) => toNumber(s.dps));
+    };
+    expect(burnsAfter(true)).toEqual([9, 0.4]);
+    expect(burnsAfter(true)).toEqual(burnsAfter(false));
   });
 });
 

@@ -688,6 +688,8 @@ function effectText(lookup: TextLookup, effect: EffectSpec, coef: number): strin
       if (spec.ailment === 'poison') {
         if (spec.stacks !== undefined) extra('web.extra.stackShare', { pct: percent(spec.stacks) });
         area(undefined, spec.maxTargets, spec.order);
+        // A burn spread's `fill` counts only under 無盡烈焰, whose hand description says it.
+        if (spec.fill === true) extra('web.extra.fill');
         if (spec.toSplitChildren !== undefined)
           extra('web.extra.splitChildren', { pct: percent(spec.toSplitChildren) });
       }

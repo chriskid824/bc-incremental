@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { add, toNumber, ZERO } from '../../core/num';
 import { characterGameData } from '../../data';
+import { stdHp } from '../../data/curve';
 import { assembleWeb, DEMO_SCOPE_A, FULL_SCOPE, loadContent } from '../../data/web';
-import { emptyProgress } from '../../meta/web';
+import { defaultProgress, emptyProgress } from '../../meta/web';
 import type { CharacterProgress } from '../../meta/web';
 import { CharacterRunState, maxStartWave, runSeed, startWaveOf, storedPick } from './run';
 
@@ -46,6 +48,30 @@ describe("the Demo's wave cap (DEMO_SCOPE_A)", () => {
     expect(run.config.waveCap).toBe(40);
     expect(new CharacterRunState(web, far, 1, characterGameData()).config.waveCap).toBeUndefined();
   });
+});
+
+describe('熔核 with its preset build', () => {
+  /**
+   * What a run from wave 14 (half of wave 28, the start its hour-long session has) deals, over
+   * what it killed at the last wave's standard HP.
+   */
+  const dealtPerHp = (ranks: CharacterProgress['ranks']): number => {
+    const progress = { ...reached(28), ranks };
+    const run = new CharacterRunState(web, progress, 14, characterGameData());
+    while (!run.finished) run.step();
+    const { damageBySource, highestWaveReached, kills } = run.sim.result();
+    const dealt = Object.values(damageBySource).reduce((sum, damage) => add(sum, damage), ZERO);
+    return toNumber(dealt) / (kills * stdHp(highestWaveReached));
+  };
+
+  it('deals about what there is to kill, however far 瘟疫 carries uncapped burns', () => {
+    const { ranks } = defaultProgress(web, { singularityBeaten: false });
+    // 無盡烈焰 lifts the stack cap and 瘟疫 hands 40% of a dead enemy's burn to everyone near it;
+    // without its fill, and 火毒's, the total grew × 1.4 a death, to 10^14 and beyond.
+    expect(ranks).toHaveProperty(['fire.center.main.eternal-flame'], 1);
+    expect(ranks).toHaveProperty(['fire.center.spread.pandemic'], 1);
+    expect(dealtPerHp(ranks)).toBeLessThan(5);
+  }, 30_000);
 });
 
 describe('CharacterRunState', () => {

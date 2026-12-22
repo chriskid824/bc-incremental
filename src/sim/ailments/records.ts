@@ -216,6 +216,11 @@ export interface BurnSpread {
   readonly radiusSq: number;
   /** Damage of a spread stack relative to its source stack. */
   readonly effect: number;
+  /**
+   * In rings, which no stack cap bounds: an enemy takes only what brings its damage left and its
+   * stacks up to the source's (fillRings, src/sim/ailments/apply.ts). Records have their cap.
+   */
+  readonly fill?: boolean;
 }
 
 /**

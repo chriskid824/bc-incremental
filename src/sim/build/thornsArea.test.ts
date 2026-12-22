@@ -403,8 +403,8 @@ describe('thornsArea 1 compiles as the base (E16, lead ruling 21)', () => {
    * sha256 of JSON.stringify (Infinity as "Infinity") of the compile's effects, triggers,
    * emitters, flags and the strikes' run selectors, by d45dd0b at each value set, recorded with
    * that script (S/b4/e16-bench/base-compile-hash.json); this tree's with its new fields
-   * (BuildFlags.thornsFactor, a strike spec's targets, and E17's interestHeld, false without
-   * ◆複利, and goldRing, null without a gold ring grant) left out.
+   * (BuildFlags.thornsFactor, a strike spec's targets, a spread's fill, and E17's interestHeld,
+   * false without ◆複利, and goldRing, null without a gold ring grant) left out.
    */
   const BASE: readonly [Partial<Record<StatId, number>>, string][] = [
     [{}, 'dced280e1f6d67166696f087c0e62c7bf654fe126ede45b7c64a4c95b61e2485'],
@@ -440,7 +440,12 @@ describe('thornsArea 1 compiles as the base (E16, lead ruling 21)', () => {
     expect(interestHeld).toBe(false);
     expect(goldRing).toBeNull();
     const view = {
-      effects: build.effects,
+      effects: build.effects.map((fx) => {
+        if (fx.spread === null) return fx;
+        const { fill, ...spread } = fx.spread;
+        expect(fill).toBe(false);
+        return { ...fx, spread };
+      }),
       triggers: build.triggers,
       emitters: build.emitters.map((em) => {
         if (em.kind !== 'strike') return em;
