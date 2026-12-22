@@ -57,6 +57,19 @@ describe('messages', () => {
     }
   });
 
+  it.each(LOCALES)('%s keeps the spaces around what joins a list', (id) => {
+    // Planted bug: the joiners trimmed, as ko, de, fr, es and ru had them ("Feuer undEis").
+    // A full-width mark carries its own space.
+    for (const key of [
+      'web.join.list',
+      'web.join.and',
+      'web.join.clause',
+      'web.join.effects',
+    ] as const) {
+      expect(MESSAGES[id][key], `${id} ${key}`).toMatch(/^( \S+ |\S+ |[、，；・])$/);
+    }
+  });
+
   it('labels the ?hive prototype in both locales', () => {
     expect(MESSAGES.en['app.prototype.hive']).toBe('Hive prototype');
     expect(MESSAGES['zh-TW']['app.prototype.hive']).toBe('蜂巢原型');
