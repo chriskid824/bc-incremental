@@ -10,13 +10,13 @@
  * tools/steam/package.ts builds and packages the demo and full releases for SteamPipe.
  */
 
+import { ARCHEFUSE_APP_ID } from '../src/platform/storePage';
 import { APP_FOLDER } from './paths';
 import { SPACEWAR_APP_ID } from './steam';
 
 export type Release = 'dev' | 'demo' | 'full';
 
-/** Archefuse's App ID on Steam. */
-export const ARCHEFUSE_APP_ID = 5554510;
+export { ARCHEFUSE_APP_ID };
 
 /** Archefuse Demo's App ID on Steam. */
 export const ARCHEFUSE_DEMO_APP_ID = 5560180;

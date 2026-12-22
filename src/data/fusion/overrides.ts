@@ -11,13 +11,13 @@ import type { FusionKey, FusionOverride } from '../web/types';
 
 export const OVERRIDES: Readonly<Partial<Record<FusionKey, FusionOverride>>> = {
   // 火毒「瘟爆」 (gd:597): v2's 瘟疫爆彈, a poisoned enemy burned to death passes its poison
-  // stacks to the enemies within 90.
+  // stacks to the enemies within 90, each up to what it had (fill).
   'fire.poison': {
     addTriggers: [
       {
         on: 'diedWithAilment',
         when: [{ victimHas: 'poison' }, { killedBy: 'burn' }],
-        do: [{ kind: 'spreadAilment', ailment: 'poison', radius: 90, effect: 0.9 }],
+        do: [{ kind: 'spreadAilment', ailment: 'poison', radius: 90, effect: 0.9, fill: true }],
       },
     ],
   },

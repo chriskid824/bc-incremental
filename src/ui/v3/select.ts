@@ -3,9 +3,10 @@
  * each with its construct on a preview, its one-liner, its difficulty stars and the enemies it is
  * strong and weak against (its enemyRow). A playable card's preview is a fixed-seed loop of a real
  * run; a locked card shows its construct still and cannot be picked: 「完整版」 outside the build's
- * scope (the Demo's 霜晶 and 雷塔, gd §1.1, §10), else 「製作中」. The cursor starts on the
- * last character picked, else on the first pick, which carries 「第一次玩推薦」. Only the card under
- * the cursor animates (docs/v3/implementation-plan-v3.md §6's fallback): the others pause.
+ * scope (the Demo's 霜晶 and 雷塔, gd §1.1, §10), where a click opens the full game's store page
+ * instead, else 「製作中」. The cursor starts on the last character picked, else on the first pick,
+ * which carries 「第一次玩推薦」. Only the card under the cursor animates
+ * (docs/v3/implementation-plan-v3.md §6's fallback): the others pause.
  */
 
 import type { CharacterId } from '../../data/sources';
@@ -19,6 +20,7 @@ import { enemyIcon } from './enemyIcons';
 import { languageSelect } from './language';
 import { settingsButton } from './settings';
 import { el } from '../style';
+import { wishlistLabel } from './wishlist';
 
 /** A card's preview, mounted by the page (a replay, or a still). */
 export interface CardPreview {
@@ -55,6 +57,11 @@ export interface SelectOptions {
   onLocale?(locale: Locale): void;
   /** Opens the settings panel; the corner shows ⚙ when given. */
   onSettings?(): void;
+  /**
+   * The Demo's: opens the full game's store page. When given, the corner shows the wishlist
+   * button and a 「完整版」 card opens the page too, which its last line says.
+   */
+  onWishlist?(place: 'select' | 'locked'): void;
 }
 
 /** The preview area's size in CSS px. */
@@ -109,6 +116,17 @@ export class SelectScreen {
     // The top-right corner: ⚙ and the language picker.
     const corner = el(doc, 'div', 'bc-game-select-corner');
     const { locale, onLocale, onSettings } = options;
+    if (options.onWishlist !== undefined) {
+      const wishlist = el(
+        doc,
+        'button',
+        'bc-game-select-settings bc-wishlist',
+        wishlistLabel('demo.wishlistShort'),
+      );
+      wishlist.type = 'button';
+      wishlist.addEventListener('click', () => options.onWishlist?.('select'));
+      corner.append(wishlist);
+    }
     if (onSettings !== undefined) {
       corner.append(settingsButton(doc, 'bc-game-select-settings', () => onSettings()));
     }
@@ -153,8 +171,10 @@ export class SelectScreen {
     root.dataset['character'] = def.id;
     root.style.setProperty('--c', `#${def.color.toString(16).padStart(6, '0')}`);
     root.disabled = false;
-    root.setAttribute('aria-disabled', card.playable ? 'false' : 'true');
+    const store = this.opensStore(card);
+    root.setAttribute('aria-disabled', card.playable || store ? 'false' : 'true');
     if (!card.playable) root.classList.add('bc-game-card-locked');
+    if (store) root.classList.add('bc-game-card-store');
 
     const preview = el(doc, 'div', 'bc-game-card-preview');
     preview.style.width = `${PREVIEW_WIDTH}px`;
@@ -201,6 +221,9 @@ export class SelectScreen {
         el(doc, 'div', 'bc-game-card-best', t('select.bestWave', { wave: card.bestWave })),
       );
     }
+    if (store) {
+      parts.push(el(doc, 'div', 'bc-game-card-wishlist', wishlistLabel('demo.wishlist')));
+    }
     root.append(...parts);
 
     root.addEventListener('pointerenter', () => this.moveCursor(def.id));
@@ -233,8 +256,14 @@ export class SelectScreen {
 
   private pick(character: CharacterId): void {
     const card = this.mounted.find((m) => m.card.def.id === character)?.card;
-    if (card === undefined || !card.playable) return;
-    this.options.onPick(character);
+    if (card === undefined) return;
+    if (card.playable) this.options.onPick(character);
+    else if (this.opensStore(card)) this.options.onWishlist?.('locked');
+  }
+
+  /** Whether a click on `card` opens the store page: the Demo's 「完整版」 ones. */
+  private opensStore(card: SelectCard): boolean {
+    return !card.playable && card.lock === 'fullVersion' && this.options.onWishlist !== undefined;
   }
 
   private key(event: KeyboardEvent): void {

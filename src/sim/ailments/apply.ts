@@ -225,7 +225,8 @@ export function applyBleed(
  * Moves the burn or poison of `source`'s rings (first: RING_BURN or RING_POISON) to every
  * other alive enemy within `radiusSq` of it, `maxTargets` of them at most: the first in id order,
  * or with `nearest` the nearest to `source`, nearest first (ties by id), each as moveRings gives
- * it. Returns the enemies reached, or −1 when `source` holds no such stack.
+ * it, or with `fill` as fillRings does. Returns the enemies that took any, or −1 when `source`
+ * holds no such stack.
  */
 function spreadRings(
   ctx: RunContext,
@@ -237,6 +238,7 @@ function spreadRings(
   maxTargets: number,
   depth: number,
   nearest: boolean,
+  fill: boolean,
 ): number {
   // As spreadBurns: only stacks that have not ended move, and none means no spread.
   if (ringEnd(source, first) <= ctx.now) return -1;
@@ -251,10 +253,37 @@ function spreadRings(
   for (let i = 0; i < count && spreadTo < maxTargets; i++) {
     const enemy = targets[i] as Enemy;
     if (enemy === source) continue;
-    moveRings(ctx, source, enemy, first, f, sf, depth);
+    if (!fill) moveRings(ctx, source, enemy, first, f, sf, depth);
+    else if (!fillRings(ctx, source, enemy, first, f, sf, depth)) continue;
     spreadTo++;
   }
   return spreadTo;
+}
+
+/**
+ * moveRings for a spread that fills (BurnSpread.fill): `enemy` takes at most what brings its
+ * damage left up to `source`'s, and stack counts at most up to `source`'s, so whatever dies
+ * next to it, it never holds more than the hottest of them did. False when it burns as strongly
+ * already and takes none.
+ */
+function fillRings(
+  ctx: RunContext,
+  source: Enemy,
+  enemy: Enemy,
+  first: number,
+  f: number,
+  sf: number,
+  depth: number,
+): boolean {
+  const left = ringsLeft(ctx, source, first);
+  const room = left > 0 ? 1 - ringsLeft(ctx, enemy, first) / left : 0;
+  if (room <= 0) return false;
+  const burn = first === RING_BURN;
+  const held = burn ? source.burnStacks : source.poisonStacks;
+  const has = burn ? enemy.burnStacks : enemy.poisonStacks;
+  const space = held > 0 ? Math.max(0, 1 - has / held) : 0;
+  moveRings(ctx, source, enemy, first, Math.min(f, room), Math.min(sf, space), depth);
+  return true;
 }
 
 /**
@@ -315,7 +344,8 @@ export function spreadPoisonToChildren(
 
 /**
  * spreadAilment's burn: records as M1's Pandemic copies them (spreadBurns), or under
- * eternalFlame the rings, each stack at `effect` of its damage. Both raise 'burnSpread'.
+ * eternalFlame the rings, each stack at `effect` of its damage, up to the source's burn with
+ * `fill`. Both raise 'burnSpread'.
  */
 export function spreadBurn(
   ctx: RunContext,
@@ -337,6 +367,7 @@ export function spreadBurn(
     Infinity,
     depth,
     false,
+    spread.fill === true,
   );
   if (targets < 0) return;
   ctx.events.push({
@@ -352,7 +383,8 @@ export function spreadBurn(
 /**
  * spreadAilment's poison: `stacks` (sf) of the source's poison stacks, the longest-lasting
  * first, with that share × `effect` of their damage left, to at most `maxTargets` enemies: the
- * first in id order, or with `nearest` the nearest to the source, nearest first.
+ * first in id order, or with `nearest` the nearest to the source, nearest first; with `fill`
+ * each up to the source's poison.
  */
 export function spreadPoison(
   ctx: RunContext,
@@ -373,6 +405,7 @@ export function spreadPoison(
     maxTargets,
     depth,
     nearest,
+    spread.fill === true,
   );
   if (targets < 0) return;
   ctx.events.push({

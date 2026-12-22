@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHARACTER_IDS } from '../../data/sources';
 import { DEMO_SCOPE_A, FULL_SCOPE } from '../../data/web';
 import { fixtureContent } from '../../data/web/testing';
-import { cardLock, gameScope, showsSwitchHint, SWITCH_HINT_RUNS } from './scope';
+import { cardLock, fullGameFacts, gameScope, showsSwitchHint, SWITCH_HINT_RUNS } from './scope';
 
 const locks = (content: ReturnType<typeof fixtureContent>, flavor: 'demo' | 'full') =>
   Object.fromEntries(CHARACTER_IDS.map((c) => [c, cardLock(content, gameScope(flavor), c)]));
@@ -44,6 +44,17 @@ describe('select card states', () => {
       ice: 'inProgress',
       lightning: 'inProgress',
       summon: 'inProgress',
+    });
+  });
+});
+
+describe('the Demo’s ending', () => {
+  it('names the two characters the Demo locks and all 44 fusions', () => {
+    // Planted bug: the characters the Demo has, or only its own 8 fusions.
+    expect(fullGameFacts(fixtureContent('B5'), gameScope('demo'), 100)).toEqual({
+      characters: ['Frost Crystal', 'Tesla Tower'],
+      fusions: 44,
+      finalWave: 100,
     });
   });
 });

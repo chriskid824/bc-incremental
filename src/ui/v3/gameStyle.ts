@@ -7,7 +7,20 @@
 const STYLE_ID = 'bc-game-game-style';
 
 const CSS = `
-/* 傷害分佈 on the result card. */
+/* The result card: it scrolls inside the window, its buttons staying in view at the bottom. */
+.bc-result-card.bc-game-result {
+  box-sizing: border-box;
+  width: min(542px, calc(100vw - 24px));
+  padding-bottom: 0;
+}
+.bc-game-result .bc-result-actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -30px;
+  padding: 18px 30px 20px;
+  background: linear-gradient(rgba(14, 17, 26, 0), #0e111a 16px);
+}
+/* 破關, and the Demo's ending. */
 .bc-game-clear {
   margin: 4px 0 10px;
   padding: 12px 14px;
@@ -17,6 +30,16 @@ const CSS = `
 }
 .bc-game-clear-title { font-size: 36px; font-weight: 900; color: #ffd23f; letter-spacing: 0.04em; }
 .bc-game-clear-line { margin-top: 4px; }
+.bc-game-clear-wishlist {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  background: #ffe27a;
+  border-color: #ffe27a;
+  color: #0b0d12;
+}
+.bc-game-clear-wishlist:hover { background: #fff0b0; border-color: #fff0b0; }
+/* 傷害分佈 on the result card. */
 .bc-game-damage { margin-top: 14px; }
 .bc-game-damage-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
 .bc-game-damage-heading { margin: 8px 0 4px; }
@@ -88,6 +111,8 @@ const CSS = `
   cursor: pointer;
 }
 .bc-game-select-settings:hover { border-color: #8e98b3; }
+.bc-game-select-settings.bc-wishlist { color: #ffe27a; border-color: #6b5a2a; }
+.bc-game-select-settings.bc-wishlist:hover { border-color: #ffe27a; }
 .bc-game-select-lang-list {
   font: inherit;
   color: #e8ecf6;
@@ -174,6 +199,7 @@ const CSS = `
 }
 .bc-game-card-cursor { border-color: var(--c); transform: translateY(-3px); }
 .bc-game-card-locked { cursor: default; }
+.bc-game-card-store { cursor: pointer; }
 .bc-game-card-locked .bc-game-card-name, .bc-game-card-locked .bc-game-card-intro { opacity: 0.6; }
 .bc-game-card-preview {
   position: relative;
@@ -210,6 +236,7 @@ const CSS = `
 .bc-game-card-weak .bc-game-enemy-icon { stroke: #ff8fa3; }
 .bc-game-enemy-gold { stroke: #ffd24a !important; }
 .bc-game-card-best { font-size: 14px; color: #8e98b3; }
+.bc-game-card-wishlist { font-size: 14px; font-weight: 700; color: #ffe27a; }
 .bc-game-wave { inset: auto auto 24px 24px; width: 300px; }
 .bc-game-wave-box {
   padding: 12px 14px;
@@ -219,6 +246,8 @@ const CSS = `
   pointer-events: auto;
 }
 .bc-game-wave-hint { font-size: 13px; color: #8e98b3; margin-top: 6px; }
+/* The web's hint stands beside the start wave's box, not under it. */
+.v3p .v3p-hint { left: 336px; bottom: 24px; }
 .bc-game-pause { inset: auto auto 20px 24px; display: flex; gap: 8px; }
 /* The first run's hint sits above the run's bar, which the ⚙ button made too wide to share a row. */
 .bc-hud-hint { bottom: 66px; }

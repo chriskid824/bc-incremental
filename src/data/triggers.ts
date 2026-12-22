@@ -872,6 +872,10 @@ export const runsAtClear = (trigger: Pick<TriggerSpec, 'on' | 'do'>): boolean =>
  *   `toSplitChildren`, on a kill trigger that runs at the kill: each enemy the victim splits
  *   into gets that fraction of the victim's poison stacks and of their damage left, wherever
  *   it is and whatever `effect`, `stacks` and `maxTargets` say.
+ *   `fill`, for stacks without a cap (burn under eternalFlame, and poison; the stack cap bounds
+ *   every other burn): an enemy takes only what brings its damage left and its stacks up to the
+ *   event enemy's, so a chain of deaths never holds more than its hottest enemy did. Without it
+ *   each death adds `effect` of its stacks to everyone in range, and the total multiplies.
  *   Bleed (血河, gd:402; E9): the event enemy's one live bleed, `effect` × its damage per second
  *   until its own end and with its credit, to each enemy whose own bleed has less damage left
  *   (an enemy keeps only its strongest); under 大出血's bleedRings, stacks at the event enemy's
@@ -930,6 +934,7 @@ export type EffectSpec =
       readonly ailment: 'burn';
       readonly radius: number;
       readonly effect?: number;
+      readonly fill?: boolean;
     }
   | {
       readonly kind: 'spreadAilment';
@@ -939,6 +944,7 @@ export type EffectSpec =
       readonly stacks?: number;
       readonly maxTargets?: number;
       readonly order?: TargetOrder;
+      readonly fill?: boolean;
       readonly toSplitChildren?: number;
     }
   | {

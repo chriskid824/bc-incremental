@@ -39,9 +39,11 @@ export const ACCEPTED_CHECK_FAILS: Readonly<Record<string, string>> = acceptedFa
   'pacing:ice @ 60 min': 'B3: post-prestige climb back, as fire @ 60 min',
   'pacing:ice @ 300 min':
     'B5: fan aim fix + ascendancy rate lift 霜晶 from ~48 to ~74 at 300 min; rest pending Hoshi',
-  // With 霜晶 the median front at 30 min is 24 (霜晶 and 蜂巢), and 熔核's 27 sits 12.5 % above it.
+  // The median front at 30 min is 24.5 (霜晶 22, 蜂巢 23.5, 雷塔 25.5). 熔核's 27 sat 10 % above it;
+  // its 29 since 2026-12-22 (瘟疫's fill, 無盡烈焰 at ×2.5) sits 18 % above, one wave under the
+  // pacing curve's 30 at 40 min.
   'newbie:all @ 30 min':
-    'B3: 熔核 runs 12.5 % ahead of 霜晶 and 蜂巢 at 30 min; re-tune with the late game',
+    '熔核 at 29 runs 18 % ahead of the median 24.5 at 30 min, on its way to the curve’s 30 at 40 min; the other three lag there; re-tune with the late game',
   // B4 adds 雷塔. Its signature arc reaches the back rows from the first wave, so its first run,
   // with no node, lasts to wave 5-6 (as 霜晶's faster fan), and its 60-min front reads the
   // post-prestige climb back, as 熔核's and 霜晶's.

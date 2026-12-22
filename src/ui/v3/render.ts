@@ -20,6 +20,7 @@ import {
   TIER_OF,
   TIER_RADIUS,
 } from './badge';
+import { nodeLabel } from './label';
 import type { NodeView, OuterBoardView, WebModel } from './model';
 import { spokeText } from './model';
 import { LEVEL_SHOWS } from './zoom';
@@ -73,6 +74,9 @@ export { iconSvg };
 
 const hex = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
 
+/** How far under a badge's lower tip its rank pips sit, in layout units: on its edge. */
+const PIP_Y = 1;
+
 /** The colour a board's owned nodes take: the character's on its own boards, gold on a fusion's, the outer's accent on an outer's. */
 export function boardColor(web: AssembledWeb, board: string): string {
   const own = hex(web.def.color);
@@ -104,10 +108,13 @@ export function nodeColors(
   }
 }
 
-/** A text element at `at`, `px` screen pixels high at `scale`. */
+/** The distance between a text's lines, in its size. */
+const LINE_HEIGHT = 1.1;
+
+/** A text element at `at`, `px` screen pixels high at `scale`; several lines run down from it. */
 function text(
   at: Point,
-  content: string,
+  content: string | readonly string[],
   px: number,
   scale: number,
   attrs: {
@@ -124,9 +131,20 @@ function text(
   const x = at.x + (attrs.dx ?? 0) / scale;
   const y = at.y + (attrs.dy ?? 0) / scale + size * 0.35;
   const weight = attrs.weight === undefined ? '' : ` font-weight="${attrs.weight}"`;
+  const body =
+    typeof content === 'string'
+      ? esc(content)
+      : content.length === 1
+        ? esc(content[0] as string)
+        : content
+            .map(
+              (line, i) =>
+                `<tspan x="${n(x)}"${i === 0 ? '' : ` dy="${n(size * LINE_HEIGHT)}"`}>${esc(line)}</tspan>`,
+            )
+            .join('');
   return (
     `<text class="${attrs.cls ?? 'v3p-text'}" x="${n(x)}" y="${n(y)}" font-size="${n(size)}" stroke-width="${n(3 / scale)}"` +
-    ` fill="${attrs.fill ?? PALETTE.text}" text-anchor="${attrs.anchor ?? 'middle'}"${weight}>${esc(content)}</text>`
+    ` fill="${attrs.fill ?? PALETTE.text}" text-anchor="${attrs.anchor ?? 'middle'}"${weight}>${body}</text>`
   );
 }
 
@@ -286,8 +304,9 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
     const r = TIER_RADIUS[tier];
     const color = boardColor(web, node.board);
     const onPath = path.has(node.id);
+    // Whatever the wallet can buy now is haloed alike: a new node, or an owned one's next rank.
     const halo =
-      node.state === 'buyable' || onPath
+      node.check.ok || onPath
         ? `<polygon class="v3p-halo" points="${hexPoints(r + 10)}" fill="none" stroke="${onPath ? PALETTE.path : available}" stroke-width="3" opacity="0.6"/>`
         : '';
     const mark =
@@ -305,7 +324,7 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
       : '';
     const ranked = node.maxRank !== null && node.maxRank > 1 && node.id !== web.root;
     const pips =
-      shows.nodeLabels && ranked ? pipsSvg(node.rank, node.maxRank ?? 0, r + 11, color) : '';
+      shows.nodeLabels && ranked ? pipsSvg(node.rank, node.maxRank ?? 0, r + PIP_Y, color) : '';
     parts.push(
       `<g class="v3p-node" data-id="${esc(node.id)}" data-state="${node.state}" data-kind="${node.kind}" data-icon="${icon}"${onPath ? ' data-path="true"' : ''}${mark === '' ? '' : ' data-suggested="true"'}${found ? ' data-found="true"' : ''}${fade(found || node.kind === 'signature')} transform="translate(${n(node.at.x)} ${n(node.at.y)})">` +
         `<circle class="v3p-hit" r="${Math.max(40, r + 6)}" fill="transparent"/>${ring}${mark}${halo}${shape}${pips}</g>`,
@@ -313,12 +332,14 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
     // Near, every node's name; mid, the notables', keystones' and fusion cores'.
     const named = shows.nodeLabels || (shows.branchNames && tier !== 'minor');
     if (named && node.id !== web.root) {
-      const below = { x: node.at.x, y: node.at.y };
-      const dy = (r + (ranked && shows.nodeLabels ? 9 : 4)) * scale + 10;
-      const name = nodeName(web, node.id, lookup);
+      const { lines, px } = nodeLabel(nodeName(web, node.id, lookup));
+      const size = shows.nodeLabels ? px : Math.min(px, 10);
+      // Clear of the badge's lower tip, or of the pips on it.
+      const under = pips === '' ? r + 4 : r + PIP_Y + 6;
+      const dy = under * scale + 2 + size / 2;
       const fill = node.rank > 0 ? PALETTE.text : PALETTE.textDim;
       front.push(
-        text(below, name, name.length > 7 || !shows.nodeLabels ? 10 : 12, scale, {
+        text(node.at, lines, size, scale, {
           cls: 'v3p-text v3p-node-name',
           dy,
           fill,
@@ -326,7 +347,8 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
         }),
       );
       if (node.maxRank === null && node.rank > 0) {
-        front.push(text(below, `×${node.rank}`, 11, scale, { dy: dy + 14, fill }));
+        const last = dy + (lines.length - 1) * size * LINE_HEIGHT;
+        front.push(text(node.at, `×${node.rank}`, 11, scale, { dy: last + 13, fill }));
       }
     }
   }
@@ -347,10 +369,12 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
       if (board.kind === 'fusion') continue;
       // The two ascendancy chains stand 160 apart: each name leans away from the other.
       const side = board.kind === 'asc' && at.x !== 0 ? Math.sign(at.x) : 0;
+      // The hub's stands a line higher: a fusion core's name can reach the space under it.
+      const up = board.kind === 'hub' ? 26 : 8;
       front.push(
         text(at, boardName(web, board, lookup), 14, scale, {
           weight: 700,
-          dy: -54 * scale - 8,
+          dy: -54 * scale - up,
           ...(side === 0 ? {} : { anchor: side < 0 ? 'end' : 'start', dx: side * 2 }),
         }),
       );

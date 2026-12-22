@@ -95,7 +95,7 @@ export const CALIBRATED: Readonly<Partial<Record<FusionKey, CalibrationEntry>>> 
     max: 1.1702,
     seeds: 8,
     startWave: 1,
-    digest: '4973bf215c2a4fd6',
+    digest: '7310b8a48cc45e53',
   },
   'fire.summon': {
     coef: 1,

@@ -37,6 +37,7 @@ import {
   isGamePage,
   registerSync,
 } from './ipc';
+import { linkTargets, openFirst } from './links';
 import { autoCloudRow, isSamePage, reportDirOf, saveDirOf, shownPath, userDataDir } from './paths';
 import { openSaveFiles, writeReport } from './saveFiles';
 import { builtRelease } from './release';
@@ -213,7 +214,7 @@ function start(): void {
       if (!isSamePage(url, contents.getURL())) event.preventDefault();
     });
     contents.setWindowOpenHandler(({ url }) => {
-      if (isHttps(url)) void shell.openExternal(url);
+      void openFirst(linkTargets(url, steam.status.ok), (target) => shell.openExternal(target));
       return { action: 'deny' };
     });
     contents.on('console-message', (event) => {
@@ -259,12 +260,4 @@ function compactGpu(status: object): string {
     .map(([feature, state]) => `${feature}=${String(state)}`)
     .sort()
     .join(' ');
-}
-
-function isHttps(url: string): boolean {
-  try {
-    return new URL(url).protocol === 'https:';
-  } catch {
-    return false;
-  }
 }

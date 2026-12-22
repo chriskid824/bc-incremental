@@ -186,7 +186,7 @@ export interface CompiledEffect {
    * whose rows' impacts scale it by damagePct and their ailment by ailmentDamagePct.
    */
   readonly baseDamage: Num;
-  /** spreadAilment's radius and effect (src/sim/ailments/apply.ts); null for the other kinds. */
+  /** spreadAilment's radius, effect and fill (src/sim/ailments/apply.ts); null for the other kinds. */
   readonly spread: BurnSpread | null;
   /**
    * Its trigger's selector picks an enemy: the entry's target is that enemy, and the effect
@@ -480,7 +480,12 @@ export function compileEffect(
       fanout = scaled.radius === undefined;
       break;
     case 'spreadAilment':
-      spread = { radius, radiusSq: radius ** 2, effect: scaled.effect ?? 1 };
+      spread = {
+        radius,
+        radiusSq: radius ** 2,
+        effect: scaled.effect ?? 1,
+        fill: scaled.ailment !== 'bleed' && scaled.fill === true,
+      };
       break;
     case 'addFrost':
       fanout = scaled.radius === undefined;

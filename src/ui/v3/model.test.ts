@@ -13,10 +13,12 @@ import {
   unlockInvestment,
 } from '../../meta/web';
 import type { AccountProgress, CharacterProgress } from '../../meta/web';
+import type { OuterId } from '../../data/sources';
 import type { AssembledWeb, WebNode } from '../../data/web';
 import { fixtureLookups } from '../web/testing';
 import {
   ascendancyLine,
+  buyablePlaces,
   highlightOf,
   legacyLine,
   nodeState,
@@ -153,6 +155,43 @@ describe('webModel', () => {
     );
     expect(edge?.lit).toBe(true);
     expect(model.edges.some((e) => e.open)).toBe(true);
+  });
+});
+
+describe('buyablePlaces (跳到可購買)', () => {
+  const placesOf = (progress: CharacterProgress, expanded: ReadonlySet<OuterId> = new Set()) =>
+    buyablePlaces(webModel(web, layout, progress, account, expanded));
+
+  it('lists the new nodes and the next ranks the wallet can buy, and nothing without shards', () => {
+    const fresh = web.neighbours.get(web.root) ?? [];
+    expect(
+      placesOf(start(0))
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([...fresh].sort());
+    const ranked = fresh.find((id) => (web.byId.get(id)?.ranks ?? 0) !== 1) as string;
+    const owning = buy(web, start(0), account, ranked);
+    expect(placesOf(owning)).toContainEqual({ id: ranked, at: layout.nodes[ranked] });
+    const broke = { ...owning, wallet: { shards: num(0), cores: 0, resonance: 0 } };
+    expect(placesOf(broke)).toEqual([]);
+  });
+
+  it('points at a collapsed outer while its entry can be bought, at the entry once it is open', () => {
+    const entry = web.nodes.find(
+      (node) => node.board === 'outer.crit' && node.kind === 'entry',
+    ) as WebNode;
+    const plan = planPath(web, start(0), account, entry.id);
+    if (!plan.ok) throw new Error('no path to crit');
+    const before = buyPath(web, start(0), account, plan.ids.at(-2) as string);
+    const circle = layout.boards['outer.crit']?.collapsed;
+    expect(placesOf(before)).toContainEqual({
+      id: 'outer.crit',
+      at: { x: circle?.x, y: circle?.y },
+    });
+    expect(placesOf(start(0)).map(({ id }) => id)).not.toContain('outer.crit');
+    const open = placesOf(before, new Set(['crit'])).map(({ id }) => id);
+    expect(open).toContain(entry.id);
+    expect(open).not.toContain('outer.crit');
   });
 });
 

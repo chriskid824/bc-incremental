@@ -44,6 +44,7 @@ import {
   ascendancyLine,
   highlightOf,
   legacyLine,
+  buyablePlaces,
   outerMatches,
   searchMatches,
   maxRankOf,
@@ -57,18 +58,22 @@ import {
 } from './model';
 import { renderWeb } from './render';
 import { injectPanelStyle } from './style';
+import { wishlistLabel } from './wishlist';
 import {
+  clampCamera,
   fitScale,
   homeCamera,
   startCamera,
+  nextPlace,
   panBy,
+  placesInView,
   scaleOf,
   viewBoxOf,
   wheelLevel,
   zoomTo,
   ZOOM_LEVELS,
 } from './zoom';
-import type { Camera, Viewport, ZoomLevel } from './zoom';
+import type { Camera, Place, Viewport, ZoomLevel } from './zoom';
 
 export interface WebPanelOptions {
   readonly web: AssembledWeb; // assembleWeb(loadContent(), character, scope)
@@ -83,6 +88,8 @@ export interface WebPanelOptions {
   readonly onBack: () => void;
   /** Opens the settings panel; the header shows ⚙ beside 返回 when given. */
   readonly onSettings?: () => void;
+  /** The Demo's: opens the full game's store page; the header shows ♥ before 轉生 when given. */
+  readonly onWishlist?: () => void;
   /** The last death's suggested nodes (gd §8 item 8): ringed until maxed or the next run ends. */
   readonly suggested?: readonly string[];
   /** The run's game data: with it the tooltip previews the node's DPS change (gd §8 item 7). */
@@ -107,6 +114,10 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const FORMAT = { format: 'short' } as const;
 /** Pointer travel, in pixels, past which a press is a drag rather than a click. */
 const DRAG_SLOP = 5;
+/** How long 跳到可購買's pan takes, in ms. */
+const PAN_MS = 280;
+/** The ring that marks what 跳到可購買 found, in layout units: clear of a keystone's halo. */
+const PING_RADIUS = 74;
 const LEVEL_NAME: Readonly<Record<ZoomLevel, MessageKey>> = {
   0: 'panel.zoom.far',
   1: 'panel.zoom.mid',
@@ -146,6 +157,8 @@ export class WebPanel {
   private readonly card: HTMLElement;
   private readonly pathBar: HTMLDivElement;
   private readonly zoomName: HTMLSpanElement;
+  private readonly next: HTMLButtonElement;
+  private readonly hint: HTMLDivElement;
   private readonly pips: HTMLSpanElement[] = [];
   private readonly resize: ResizeObserver | null;
   private readonly cleanups: (() => void)[] = [];
@@ -164,6 +177,10 @@ export class WebPanel {
   private refundArmed = false;
   private prestigeOpen = false;
   private drag: { x: number; y: number; camera: Camera; moved: boolean } | null = null;
+  /** What the wallet can buy now, and the ones 跳到可購買 has shown this round. */
+  private places: readonly Place[] = [];
+  private seen: ReadonlySet<string> = new Set();
+  private pan: number | null = null;
   private destroyed = false;
   /** The DPS preview's readings for one progress: before, and after one more rank of a node. */
   private dps: {
@@ -220,14 +237,15 @@ export class WebPanel {
       settings.onclick = () => onSettings();
       top.append(settings);
     }
-    top.append(
-      title,
-      this.wallet,
-      el(doc, 'div', 'v3p-spacer'),
-      this.prestigeButton,
-      this.refundButton,
-      start,
-    );
+    top.append(title, this.wallet, el(doc, 'div', 'v3p-spacer'));
+    const onWishlist = options.onWishlist;
+    if (onWishlist !== undefined) {
+      const wishlist = el(doc, 'button', 'v3p-wishlist', wishlistLabel('demo.wishlistShort'));
+      wishlist.type = 'button';
+      wishlist.onclick = () => onWishlist();
+      top.append(wishlist);
+    }
+    top.append(this.prestigeButton, this.refundButton, start);
 
     this.slots = el(doc, 'div', 'v3p-slots');
 
@@ -287,11 +305,14 @@ export class WebPanel {
       pips.append(pip);
     }
     this.zoomName = el(doc, 'span', 'v3p-zoom-name');
-    zoom.append(out, pips, this.zoomName, zin);
-    const hint = el(doc, 'div', 'v3p-hint', t('panel.hint'));
+    this.next = el(doc, 'button', 'v3p-next');
+    this.next.type = 'button';
+    this.next.onclick = () => this.goNext();
+    zoom.append(this.next, out, pips, this.zoomName, zin);
+    this.hint = el(doc, 'div', 'v3p-hint', t('panel.hint'));
     this.stage.append(
       this.svg,
-      hint,
+      this.hint,
       this.ascLine,
       zoom,
       this.pathBar,
@@ -325,6 +346,7 @@ export class WebPanel {
     if (this.destroyed) return;
     this.destroyed = true;
     if (this.dpsTimer !== null) clearTimeout(this.dpsTimer);
+    this.stopPan();
     this.resize?.disconnect();
     for (const cleanup of this.cleanups) cleanup();
     this.root.remove();
@@ -465,6 +487,7 @@ export class WebPanel {
   private drawPathBar(): void {
     const plan = this.pending;
     this.pathBar.hidden = plan === null;
+    this.hint.hidden = plan !== null;
     if (plan === null) return;
     const label = el(
       this.doc,
@@ -521,6 +544,11 @@ export class WebPanel {
     }
     this.zoomName.textContent = this.t(LEVEL_NAME[this.camera.level]);
     this.root.dataset.zoom = String(this.camera.level);
+    this.places = buyablePlaces(this.model);
+    const count = this.places.length;
+    this.next.disabled = count === 0;
+    this.next.textContent =
+      count === 0 ? this.t('panel.next.none') : this.t('panel.next.some', { count });
   }
 
   private drawTip(): void {
@@ -847,6 +875,7 @@ export class WebPanel {
     this.prestigeOpen = false;
     this.pinned = null;
     this.expanded.clear();
+    this.stopPan();
     this.camera = this.openingCamera(this.camera.level);
     this.apply(prestige(this.progress));
   }
@@ -861,9 +890,73 @@ export class WebPanel {
 
   private setLevel(level: ZoomLevel, at?: { x: number; y: number }): void {
     if (level === this.camera.level) return;
+    this.stopPan();
     this.camera = zoomTo(this.camera, level, this.viewport, this.fit, this.layout.bounds, at);
     this.options.onZoom?.(level);
     this.draw();
+  }
+
+  /**
+   * 跳到可購買: pans to the next place the wallet can buy something at that is out of view, and rings
+   * everything it can buy in the view it ends on. From the far view it lands near, where the names
+   * are; the kept zoom level stays the player's own.
+   */
+  private goNext(): void {
+    const { place, seen } = nextPlace(this.places, this.camera, this.viewport, this.fit, this.seen);
+    this.seen = seen;
+    this.stopPan();
+    let to = this.camera;
+    if (place !== null) {
+      const far = this.camera.level === 0;
+      to = clampCamera(
+        { level: far ? 2 : this.camera.level, x: place.at.x, y: place.at.y },
+        this.layout.bounds,
+      );
+      if (far) {
+        this.camera = to;
+        this.draw();
+      } else this.panTo(to);
+    }
+    this.ping(placesInView(this.places, to, this.viewport, this.fit));
+  }
+
+  /** Moves the camera to `to`, at the same level, easing out over PAN_MS. */
+  private panTo(to: Camera): void {
+    const view = this.doc.defaultView;
+    const from = this.camera;
+    let start: number | null = null;
+    const step = (now: number): void => {
+      start ??= now;
+      const p = Math.min(1, (now - start) / PAN_MS);
+      const eased = 1 - (1 - p) ** 3;
+      this.camera = {
+        ...to,
+        x: from.x + (to.x - from.x) * eased,
+        y: from.y + (to.y - from.y) * eased,
+      };
+      this.applyCamera();
+      this.pan = p < 1 ? (view?.requestAnimationFrame(step) ?? null) : null;
+    };
+    this.pan = view?.requestAnimationFrame(step) ?? null;
+  }
+
+  private stopPan(): void {
+    if (this.pan !== null) this.doc.defaultView?.cancelAnimationFrame(this.pan);
+    this.pan = null;
+  }
+
+  /** Rings `places` for a moment; the next draw drops the rings. */
+  private ping(places: readonly Place[]): void {
+    for (const old of this.svg.querySelectorAll('.v3p-ping')) old.remove();
+    for (const { at } of places) {
+      const ring = this.doc.createElementNS(SVG_NS, 'circle');
+      ring.setAttribute('class', 'v3p-ping');
+      ring.setAttribute('cx', String(at.x));
+      ring.setAttribute('cy', String(at.y));
+      ring.setAttribute('r', String(PING_RADIUS));
+      ring.onanimationend = () => ring.remove();
+      this.svg.append(ring);
+    }
   }
 
   /** The camera at `level` (the host's kept level, near by default) centred on the signature. */
@@ -912,6 +1005,7 @@ export class WebPanel {
     );
     this.listen(this.svg, 'pointerdown', (event) => {
       if (event.button !== 0) return;
+      this.stopPan();
       this.drag = { ...this.local(event), camera: this.camera, moved: false };
     });
     this.listen(this.doc, 'pointermove', (event) => {

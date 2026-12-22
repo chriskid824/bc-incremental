@@ -160,6 +160,59 @@ export function zoomTo(
   );
 }
 
+/** Somewhere on the web the camera can go: a node's id or a board's, and its layout point. */
+export interface Place {
+  readonly id: string;
+  readonly at: Point;
+}
+
+/** Screen px at the viewport's edge that do not count as seen: a badge there is cut off or covered. */
+const SEEN_MARGIN = 48;
+
+/** The places in the view, clear of its edge. */
+export function placesInView(
+  places: readonly Place[],
+  camera: Camera,
+  viewport: Viewport,
+  fit: number,
+): readonly Place[] {
+  const box = viewBoxOf(camera, viewport, fit);
+  const margin = SEEN_MARGIN / scaleOf(camera.level, fit);
+  return places.filter(
+    ({ at }) =>
+      at.x >= box.x + margin &&
+      at.x <= box.x + box.width - margin &&
+      at.y >= box.y + margin &&
+      at.y <= box.y + box.height - margin,
+  );
+}
+
+/**
+ * Where 跳到可購買 goes next: of the places out of view, the nearest to the camera the player has not
+ * been shown on this round, else the nearest, which starts a new round; null when all are in view.
+ * `seen` is the ids shown so far; the answer's adds those in view now and the one it goes to.
+ */
+export function nextPlace(
+  places: readonly Place[],
+  camera: Camera,
+  viewport: Viewport,
+  fit: number,
+  seen: ReadonlySet<string>,
+): { readonly place: Place | null; readonly seen: ReadonlySet<string> } {
+  // Far, everything is in view but too small to find.
+  const shown = camera.level === 0 ? [] : placesInView(places, camera, viewport, fit);
+  const inView = new Set(shown.map(({ id }) => id));
+  const rest = places.filter(({ id }) => !inView.has(id));
+  const fresh = rest.filter(({ id }) => !seen.has(id));
+  const away = ({ at }: Place): number => Math.hypot(at.x - camera.x, at.y - camera.y);
+  let place: Place | null = null;
+  for (const next of fresh.length > 0 ? fresh : rest) {
+    if (place === null || away(next) < away(place)) place = next;
+  }
+  const round = fresh.length > 0 ? seen : [];
+  return { place, seen: new Set([...round, ...inView, ...(place === null ? [] : [place.id])]) };
+}
+
 /** The level one wheel notch reaches: up (deltaY < 0) zooms in, down zooms out, clamped. */
 export function wheelLevel(level: ZoomLevel, deltaY: number): ZoomLevel {
   if (deltaY === 0) return level;

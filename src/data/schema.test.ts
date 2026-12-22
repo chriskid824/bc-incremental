@@ -544,6 +544,12 @@ describe('EffectSpecSchema', () => {
     },
     { kind: 'spreadAilment', ailment: 'burn', radius: 250 },
     { kind: 'spreadAilment', ailment: 'burn', radius: 250, effect: 0.4 },
+    ...['burn', 'poison'].map((ailment) => ({
+      kind: 'spreadAilment',
+      ailment,
+      radius: 90,
+      fill: true,
+    })),
     ...['poison', 'bleed', 'shock'].map((ailment) => ({ kind: 'applyAilment', ailment })),
     { kind: 'applyAilment', ailment: 'poison', stacks: 3, damagePct: 0.5, radius: 80 },
     { kind: 'spreadAilment', ailment: 'poison', radius: 100 },
@@ -708,6 +714,15 @@ describe('EffectSpecSchema', () => {
     [
       'spreadAilment bleed with toSplitChildren',
       { kind: 'spreadAilment', ailment: 'bleed', radius: 60, toSplitChildren: 0.5 },
+    ],
+    // fill is for the two that can go uncapped; a bleed is one per enemy, or capped at 8.
+    [
+      'spreadAilment bleed with fill',
+      { kind: 'spreadAilment', ailment: 'bleed', radius: 60, fill: true },
+    ],
+    [
+      'spreadAilment burn with fill not a boolean',
+      { kind: 'spreadAilment', ailment: 'burn', radius: 250, fill: 1 },
     ],
     [
       'spreadAilment bleed with behind not a boolean',

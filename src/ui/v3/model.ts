@@ -51,6 +51,7 @@ import type {
 import { contentText, fusionName, fusionTitle, nodeName, say } from '../web/names';
 import { buyCheckText, describeNode } from '../web/text';
 import type { TextLookup } from '../web/text';
+import type { Place } from './zoom';
 
 /**
  * A node's look: owned (and more ranks to buy), maxed, buyable now, adjacent but refused (a gate,
@@ -88,6 +89,8 @@ export interface OuterBoardView {
   readonly label: Point;
   readonly icon: ShapeId | null;
   readonly accent: string | null;
+  /** Collapsed, with an entry the wallet can buy now. */
+  readonly buyable: boolean;
   readonly answers: readonly RowEnemy[];
   readonly helps: readonly RowEnemy[];
 }
@@ -260,6 +263,11 @@ export function webModel(
   }
 
   const counts = boardCounts(web, progress);
+  const entryBuyable = (board: string): boolean =>
+    web.nodes.some(
+      (node) =>
+        node.kind === 'entry' && node.board === board && canBuy(web, progress, account, node.id).ok,
+    );
   const outers: OuterBoardView[] = [];
   for (const [outer, state] of states) {
     const board = `outer.${outer}`;
@@ -278,6 +286,7 @@ export function webModel(
       label: marks.label,
       icon: revealed ? (def?.skin.shape ?? null) : null,
       accent: revealed && def !== undefined ? hex(def.skin.accent) : null,
+      buyable: state === 'collapsed' && entryBuyable(board),
       answers: covered('answer'),
       helps: covered('helps'),
     });
@@ -306,6 +315,19 @@ export function webModel(
   }
 
   return { nodes, edges, outers, spokes, branches: branchLabels(web, byId), labels };
+}
+
+/**
+ * Where the wallet can buy something now, for 跳到可購買: the drawn nodes that can take a rank, and
+ * the collapsed outers whose entry can be bought, at their circle.
+ */
+export function buyablePlaces(model: WebModel): readonly Place[] {
+  return [
+    ...model.nodes.filter((node) => node.check.ok).map(({ id, at }) => ({ id, at })),
+    ...model.outers
+      .filter((outer) => outer.buyable)
+      .map(({ board, circle }) => ({ id: board, at: { x: circle.x, y: circle.y } })),
+  ];
 }
 
 /**

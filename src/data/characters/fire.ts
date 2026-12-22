@@ -126,14 +126,17 @@ export const FIRE = defineCharacter({
       centerBranch('spread', {
         r1: blast(0.1, 4),
         r2: ranked('spreadRadius', 0.1, 4),
-        // 瘟疫: a burning enemy that dies spreads 40% of its burns within 250 (答案：三角).
+        // 瘟疫: a burning enemy that dies spreads 40% of its burns within 250 (答案：三角); under
+        // 無盡烈焰, whose burns have no cap, up to what it had and no further (fill).
         a: answers(
           notable('pandemic', {
             triggers: [
               {
                 on: 'diedWithAilment',
                 when: [{ victimHas: 'burn' }],
-                do: [{ kind: 'spreadAilment', ailment: 'burn', radius: 250, effect: 0.4 }],
+                do: [
+                  { kind: 'spreadAilment', ailment: 'burn', radius: 250, effect: 0.4, fill: true },
+                ],
               },
             ],
           }),
@@ -193,8 +196,12 @@ export const FIRE = defineCharacter({
       }),
     ],
     keystones: [
-      // 無盡烈焰 (M1): no burn stack cap; burn duration −50%.
-      keystone('eternal-flame', { rules: [{ id: 'eternalFlame', durationMore: -0.5 }] }),
+      // 無盡烈焰: M1's, no burn stack cap and burn duration −50%, and here burn damage ×2.5. 瘟疫's
+      // fill bounds what a pack can hold, so the ★ earns its +4 to +6 waves from each burn.
+      keystone('eternal-flame', {
+        rules: [{ id: 'eternalFlame', durationMore: -0.5 }],
+        modifiers: [more('burnDamage', 1.5)],
+      }),
       // 火山: a giant bomb every 3 s, radius ×3 and damage ×5; no other attacks.
       keystone('volcano', {
         rules: [{ id: 'volcano', periodSec: 3, radiusMult: 3, damageMult: 5 }],

@@ -305,7 +305,7 @@ type Modifier = {
 - **分桶環**（毒，以及無盡烈焰下的燃燒、大出血下的流血；`ailments/rings.ts`）：
   - 每隻敵人每種狀態、每個來源類別（中心、外盤、融合）最多一個環；融合的環算給第一個施加的融合。
   - 一個環 64 桶，一桶一步：存那一步速率的變化、頭尾不滿一步的傷害、在那一步結束的層數；表頭存目前速率、剩餘傷害、層數與最後一步。施加 O(1)、每一步 O(1)，**和層數無關**。超過 63 步（15.75–16 秒）的持續時間截到那裡。
-  - 擴散（瘟疫）搬每一桶的速率與傷害 × 比例；層數搬最晚結束的 floor(比例 × 活著的層數) 層。只有「當下這一步」那一份是近似，誤差最多一步。
+  - 擴散（瘟疫）搬每一桶的速率與傷害 × 比例；層數搬最晚結束的 floor(比例 × 活著的層數) 層。只有「當下這一步」那一份是近似，誤差最多一步。擴散標了 `fill` 時（瘟疫、火毒），每隻敵人只收到「補到和死者一樣多」的份：剩餘傷害與層數各自算缺口，已經一樣多的不收，也不算進事件的 `targets`（`fillRings`）。有上限的燃燒記錄不看 `fill`，層數上限已經擋住。
   - 環放在 typed array 物件池，取出時清空；最後一步、死亡與漏怪時歸還。
 - **流血**：每隻敵人只留最強的一個（剩餘傷害較多的才取代；被取代的已累積部分留到下一步）。移動中的 tick ×3（`flags.bleedMoveMult`），靜止 × `bleedStationaryMult`（基礎 1）。大出血的 8 層模式見下面（C7b）。
   - **大出血的環**（C7b，C7 設計 §2.10，C3 設計 A11，lead 的 W2）：模組設 `flags.bleedRings`（基礎 false）與 `flags.bleedMaxStacks`（`BLEED_RING_MAX_STACKS`，8，只在 `bleedRings` 時讀；大出血另外把 `bleedMoveMult` 設 1）。照無盡烈焰的燃燒環：流血改放在環的 `RING_BLEED` = 6..8（中心、外盤、融合），和毒一樣，最強一個的欄位不動。環陣列的長度依局而定：有 `bleedRings` 的局是 `RING_SLOTS_BLEED`（9），其他局照舊 `RING_SLOTS`（6）；`spawn.ts` 的字面值與 `releaseAilments` 都用這一局的長度，所以 M1 的局配置與迴圈都和原本一樣。
@@ -388,7 +388,7 @@ type Modifier = {
   4. 歸還分桶環。
 - **三個刻意的例外**：
   - **轉移觸發當場執行**，是第 1 條的窄例外。轉移不造成傷害、不擲骰、不殺怪，所以不會當場遞迴；當場執行才讀得到死者的狀態（不需要保留屍體），分裂子怪也和 M1 一樣不會被擴散到。驗證擋掉把轉移和其他效果混在一起的擊殺觸發（拆成兩個）。
-  - **轉移觸發不受第 2 條的深度上限**（Hoshi 2026-10-14 決定）：任何深度的擊殺都會擴散，和 M1 的瘟疫一樣。擴散出去的層數深度 = 擊殺深度 + 1（最多 3），被它們殺死的敵人對其他觸發照樣受深度限制。轉移鏈靠每次擴散的比例 < 1 收斂（C6 的驗證保證 `effect × coef < 1`）。
+  - **轉移觸發不受第 2 條的深度上限**（Hoshi 2026-10-14 決定）：任何深度的擊殺都會擴散，和 M1 的瘟疫一樣。擴散出去的層數深度 = 擊殺深度 + 1（最多 3），被它們殺死的敵人對其他觸發照樣受深度限制。單一條轉移鏈靠每次擴散的比例 < 1 變弱（C6 的驗證保證 `effect × coef < 1`），但一次傳給很多隻時總量仍會倍增；層數沒有上限的擴散（無盡烈焰下的瘟疫、火毒的毒）靠 `fill` 收斂，鏈上任何一隻都不會超過最早那隻身上的量。
   - **佇列硬上限 65,536**：超過時丟掉最新的，記在 `effectsDropped`。這違反第 4 條「不丟」，是為了不讓失控的 build 吃光記憶體；平衡工具與模糊測試把任何一次丟棄當成失敗。
 - **驗證**（`src/data/validate.ts`）另外擋掉：
   - 沒接上的事件；事件不適用的條件；`chance`、`cooldownSec` 重複。
@@ -936,7 +936,8 @@ function createPlatform(setup: PlatformSetup): Platform;       // import.meta.en
 - `src/app/main.ts` 呼叫 `createPlatform`，`savePrefix` 只在 `?hive` 時給；`openAnalytics` 只在 `policy.cloud` 時建 Firestore 的 sink，`defaultSending` 用 `policy.sendByDefault`，開發伺服器與 `?hive` 一樣不送（§9）。`openKeyValueStore` 與 `pageLocalStorage` 在 `src/platform/platform.ts`，兩個平台與 main.ts 的 analytics 共用。
 - 成就 ID 是 Steam 的 API 名稱（`ACHIEVEMENT_ID`，`/^[A-Za-z0-9_]{1,64}$/`），其他 ID 一律回 `false`。目前沒有遊戲程式解鎖任何成就，M3 才接上（§11.8）。
 - 沒有 `ads`（C9/F8）：portal 需要時再加回介面，`PlatformId` 也到時候才加 portal 的 ID。portal 實作在有需要時才寫（不在 MVP 必做）。
-- 另一個建置參數 `VITE_FLAVOR=demo|full` 決定 demo 或正式版：demo 內容上限、analytics 預設值、結束畫面的願望清單按鈕都看它。`src/platform/flavor.ts` 的 `parseFlavor` 把沒設、空字串與 `full` 讀成正式版，`demo` 讀成 demo，其他值在 `vite.config.ts` 載入時就讓 build 與開發伺服器失敗。目前還沒有程式讀 `FLAVOR`（B2、M3 才會）。
+- 另一個建置參數 `VITE_FLAVOR=demo|full` 決定 demo 或正式版：demo 內容上限、analytics 預設值、願望清單按鈕都看它。`src/platform/flavor.ts` 的 `parseFlavor` 把沒設、空字串與 `full` 讀成正式版，`demo` 讀成 demo，其他值在 `vite.config.ts` 載入時就讓 build 與開發伺服器失敗。
+- 願望清單按鈕只有 demo 有：選角畫面右上角、「完整版」的角色卡、天賦網上方、打完最後一波的結尾。網址由 `src/platform/storePage.ts` 的 `wishlistUrl` 組成，`utm_content` 是按鈕的位置，所以 Steamworks 的 UTM 報表看得到每個位置帶來的造訪與願望清單；demo 自己不送任何事件。頁面一律 `window.open` 這個 https 網址，Steam 殼（`electron/links.ts`）在 Steam 執行時改開 `steam://openurl/<網址>`，讓已登入的 Steam 程式顯示商店頁；沒有 Steam，或沒有程式接 `steam://` 時，開預設瀏覽器。
 
 ## 8. 存檔格式
 

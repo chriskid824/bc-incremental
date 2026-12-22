@@ -5,7 +5,9 @@ import {
   fitScale,
   homeCamera,
   LEVEL_SHOWS,
+  nextPlace,
   panBy,
+  placesInView,
   scaleOf,
   toLayout,
   viewBoxOf,
@@ -13,7 +15,7 @@ import {
   ZOOM_LEVELS,
   zoomTo,
 } from './zoom';
-import type { Camera } from './zoom';
+import type { Camera, Place } from './zoom';
 
 const bounds = { minX: -2000, minY: -2000, maxX: 2000, maxY: 2000 };
 const viewport = { width: 1600, height: 900 };
@@ -90,5 +92,46 @@ describe('the web panel camera (gd §3, §8 item 2)', () => {
     const far = panBy(camera, -1e7, 1e7, fit, bounds);
     expect(far).toMatchObject({ x: bounds.maxX, y: bounds.minY });
     expect(clampCamera(camera, bounds)).toBe(camera);
+  });
+});
+
+describe('跳到可購買 (nextPlace)', () => {
+  const fit = fitScale(bounds, viewport);
+  const home: Camera = { level: 2, x: 0, y: 0 };
+  const place = (id: string, x: number, y = 0): Place => ({ id, at: { x, y } });
+  const here = place('here', 40);
+  const near = place('near', 1300);
+  const beside = place('beside', 1400);
+  const left = place('left', -1700);
+  const go = (places: readonly Place[], camera: Camera, seen: ReadonlySet<string>) =>
+    nextPlace(places, camera, viewport, fit, seen);
+
+  it('counts a place as in view only clear of the edge', () => {
+    const half = viewport.width / 2 / scaleOf(2, fit);
+    const places = [here, place('edge', half - 5), place('out', half + 5)];
+    expect(placesInView(places, home, viewport, fit)).toEqual([here]);
+  });
+
+  it('walks the places out of view, nearest first, skipping what each view already showed', () => {
+    const places = [left, here, near, beside];
+    const first = go(places, home, new Set());
+    expect(first.place).toBe(near);
+    const at = (p: Place | null): Camera => ({ level: 2, x: p?.at.x ?? 0, y: p?.at.y ?? 0 });
+    // 'beside' is in the view on 'near', so the next stop is 'left'.
+    const second = go(places, at(first.place), first.seen);
+    expect(second.place).toBe(left);
+    // Every place was shown: a new round starts at the nearest one out of view.
+    const third = go(places, at(second.place), second.seen);
+    expect(third.place).toBe(here);
+    expect(third.seen).toEqual(new Set(['left', 'here']));
+  });
+
+  it('stays when everything is in view, and for no place at all', () => {
+    expect(go([here], home, new Set()).place).toBeNull();
+    expect(go([], home, new Set())).toEqual({ place: null, seen: new Set() });
+  });
+
+  it('goes to the nearest from the far view, where all is in view but nothing legible', () => {
+    expect(go([left, near], homeCamera(bounds), new Set()).place).toBe(near);
   });
 });
