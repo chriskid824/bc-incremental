@@ -11,8 +11,8 @@
  * 4. Zips that folder to out/steam/archefuse-<release>-win64-<build>.zip, the file Steamworks'
  *    web upload ("Upload via web" under SteamPipe > Builds) or a SteamPipe content root takes.
  *
- * Runs on Linux (unzip, zip, curl) or on Windows 10+ (tar, curl). The exe keeps Electron's icon:
- * setting it needs rcedit, which this tool leaves out.
+ * Runs on Linux (unzip, zip, curl) or on Windows 10+ (tar, curl). The exe gets the game's icon
+ * (electron/icon/archefuse.ico) and names in place of Electron's (./exeResources.ts).
  */
 
 import { execFileSync, execSync } from 'node:child_process';
@@ -33,6 +33,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRelease, releaseSetup } from '../../electron/release';
 import type { ReleaseSetup } from '../../electron/release';
+import { brandExeFile } from './exeResources';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -120,11 +121,17 @@ function buildId(): string {
 function lay(setup: ReleaseSetup, zip: string, outDir: string): void {
   rmSync(outDir, { recursive: true, force: true });
   unzipTo(zip, outDir);
-  renameSync(join(outDir, 'electron.exe'), join(outDir, `${setup.title}.exe`));
+  const exe = join(outDir, `${setup.title}.exe`);
+  renameSync(join(outDir, 'electron.exe'), exe);
   rmSync(join(outDir, 'resources', 'default_app.asar'), { force: true });
 
   const app = join(outDir, 'resources', 'app');
   const pkg = readJson<{ version: string }>(join(ROOT, 'package.json'));
+  brandExeFile(exe, join(ROOT, 'electron', 'icon', 'archefuse.ico'), {
+    title: setup.title,
+    version: pkg.version,
+    company: 'Hoshi',
+  });
   mkdirSync(app, { recursive: true });
   writeFileSync(
     join(app, 'package.json'),
