@@ -38,9 +38,10 @@ import {
   registerSync,
 } from './ipc';
 import { linkTargets, openFirst } from './links';
+import { carryOverDemoSaves, carryOverLine } from './carryOver';
 import { autoCloudRow, isSamePage, reportDirOf, saveDirOf, shownPath, userDataDir } from './paths';
 import { openSaveFiles, writeReport } from './saveFiles';
-import { builtRelease } from './release';
+import { builtRelease, releaseSetup } from './release';
 import { startSteam } from './steam';
 import type { SteamworksModule } from './steam';
 import {
@@ -94,6 +95,13 @@ function start(): void {
   // (5) The bridge's channels. Nothing is trusted until the game window exists.
   const pageDir = join(appPath, 'dist-steam');
   const saveDir = saveDirOf(userData);
+  // The demo's progress carries over once, into a full game that has no save yet (./carryOver.ts).
+  if (build.release === 'full' && args.userDataDir === null) {
+    const demoSaveDir = saveDirOf(
+      userDataDir(app.getPath('appData'), null, process.platform, releaseSetup('demo').folder),
+    );
+    console.log(carryOverLine(carryOverDemoSaves(demoSaveDir, saveDir)));
+  }
   const saves = openSaveFiles(saveDir);
   let game: WebContents | null = null;
   const gameWindow = (): BrowserWindow | null =>
