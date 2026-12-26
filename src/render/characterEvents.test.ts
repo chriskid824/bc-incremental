@@ -46,7 +46,7 @@ describe('the renderer on a character run', () => {
     expect(source).toMatch(
       /const swarmLook = hive && look !== null \? swarmLooks\(slotSkins\(look\)\) : null;/,
     );
-    expect(source).toMatch(/this\.swarm =\s*swarmLook === null \? null : new SwarmLayer\(/);
+    expect(source).toMatch(/this\.swarm =\s*swarmLook === null\s*\? null\s*: new SwarmLayer\(/);
     expect(source).toMatch(
       /new DroneLayer\(app\.renderer, textures\.streak, swarmDroneSkin\(swarmLook\)\)/,
     );

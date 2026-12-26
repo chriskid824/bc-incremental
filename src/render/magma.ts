@@ -4,14 +4,17 @@
  *
  * - The magma bomb in flight, read from the shot pool's lobbed shots (ShotPoolState: the launch
  *   point in vx/vy, the landing point in x/y, the landing tick in until): a glowing ball on a
- *   parabola over its BOMB_FLIGHT_TICKS with a tapering tail of embers behind it, its shadow on the floor growing and darkening as it
- *   falls, and a faint ring where it will land. A 火山 giant bomb (form LOB_VOLCANO) is bigger.
- * - The explosion ('explosion'): a white-hot flash, an orange ring out to its radius, embers
- *   thrown up and falling, and a scorch mark on the floor that stays until the wave is cleared.
- *   霜焰 (火冰, the 'ice' fusion) adds a white-blue frost ring outside the orange one.
+ *   parabola over its BOMB_FLIGHT_TICKS with a tapering tail of embers behind it, its shadow on
+ *   the floor growing and darkening as it falls, and a faint ring where it will land. A 火山 giant
+ *   bomb (form LOB_VOLCANO) is bigger.
+ * - The explosion ('explosion'): a white-hot flash, two orange rings out to its radius, embers
+ *   thrown up and falling, glowing cracks in the ground (src/render/floorLight.ts) and a scorch
+ *   mark on the floor that stays until the wave is cleared. 霜焰 (火冰, the 'ice' fusion) adds a
+ *   white-blue frost ring outside the orange ones.
  * - The fire zone (火地), read from the zone pool's signature zones: a glowing patch of ground that
- *   fades in, burns with a flicker (a wide one in a burning ring, src/render/auraRing.ts), flares on each pulse that hit something ('pulse' of kind
- *   'zone') and fades out by its expiry; under 霜焰 its edge is frosted. The effect zones (an
+ *   fades in, burns with a flicker (a wide one in a burning ring, src/render/auraRing.ts), flares
+ *   on each pulse that hit something ('pulse' of kind 'zone') and fades out by its expiry, the
+ *   cracks under it aglow all the while; under 霜焰 its edge is frosted. The effect zones (an
  *   outer's, a fusion's) are the zone layer's, as on every character's run (src/render/zones.ts).
  * - 火毒 瘟爆: an explosion that poisoned an enemy (an 'ailmentApplied' poison in the same tick on
  *   an enemy inside it) bubbles green in the poison skin's accent (shape 'bubble'); a poison
@@ -26,6 +29,8 @@ import type { ParticleContainer, Texture } from 'pixi.js';
 import type { ShotPoolState, ZonePoolState } from '../sim';
 import { hash01 } from './constructs/shared';
 import { drawAuraRing } from './auraRing';
+import { MARK_CRACK } from './floorLight';
+import type { FloorLight } from './floorLight';
 import { FX_BUBBLE, FX_FLAME, FX_FLASH, FX_SPARK, packColor } from './fx';
 import type { FxGroup, FxParticles } from './fx';
 import { CONSTRUCT_COLORS, MAGMA_COLORS, mixColor } from './palette';
@@ -91,6 +96,8 @@ const SCORCH_FADE_MS = 900;
 /** A zone fades in over this share of its life and out over the last ZONE_FADE_OUT of it. */
 const ZONE_FADE_IN = 0.08;
 const ZONE_FADE_OUT = 0.3;
+/** How hot a fire zone keeps the cracks under it. */
+const ZONE_CRACK_HEAT = 0.62;
 /** A pulse that hit something flares its zone, decaying over this. */
 const PULSE_FLARE_MS = 180;
 const MAX_FLARES = 32;
@@ -231,6 +238,8 @@ export class MagmaLayer {
     private readonly tex: MagmaTextures,
     private readonly fx: FxParticles,
     private readonly rings: RingLayer,
+    /** The ground its bombs split, glowing on under its fire zones (src/render/floorLight.ts). */
+    private readonly floor: FloorLight,
     private readonly looks: MagmaLooks = DEFAULT_MAGMA_LOOKS,
     private readonly random: RenderRandom = defaultRandom,
   ) {
@@ -471,6 +480,7 @@ export class MagmaLayer {
       const flicker =
         0.85 + 0.15 * Math.sin(this.timeMs * 0.011 + hash01(id, 7) * TAU) + 0.35 * flare;
       const k = fade * flicker;
+      this.floor.hold(MARK_CRACK, id, x, y, r, C.main, ZONE_CRACK_HEAT * k);
       const outer = (r * 2.5) / GLOW_SIZE;
       batch.add(this.tex.glow, 0.5, x, y, 0, outer, outer, packColor(M.zoneDeep, 0.55 * k));
       const mid = (r * 1.7) / GLOW_SIZE;
@@ -490,7 +500,7 @@ export class MagmaLayer {
       if (r >= RING_RADIUS) {
         // A wide 火地 burns in a ring (src/render/auraRing.ts), embers rising off its rim.
         drawAuraRing(
-          g,
+          this.floor.lines,
           x,
           y,
           r,
@@ -654,7 +664,10 @@ export class MagmaLayer {
       p.alpha0 = 0.5;
       p.fadeFrom = 0.3;
     }
-    if (scorch) this.addScorch(x, y, radius);
+    if (scorch) {
+      this.addScorch(x, y, radius);
+      this.floor.crack(x, y, radius, C.main);
+    }
   }
 
   private addScorch(x: number, y: number, radius: number): void {

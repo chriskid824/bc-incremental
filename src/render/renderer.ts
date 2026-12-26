@@ -24,7 +24,9 @@
  * fire zones and scorch marks, the 火環 nova and the fusion looks (霜焰, 瘟爆, 爆靈); for 蜂巢 its
  * (src/render/swarm.ts): the dock ring and turret seats, the drones' floor wakes, the impacts and
  * muzzle flashes, and its drones dressed in the owned fusions' skins by slot. Without it (the M1
- * page, `?hive`) none of those layers is made and none of those events is drawn.
+ * page, `?hive`) none of those layers is made and none of those events is drawn. What the skills
+ * leave on the floor (熔核's cracks, 霜晶's frost, 雷塔's sears, 蜂巢's lit cells) is one layer of
+ * light (src/render/floorLight.ts).
  *
  * A build with a segment emitter (any construct) also draws its links (src/render/
  * segmentLines.ts, V1): the layer is made the first time render() sees a state with a segment
@@ -57,16 +59,17 @@ import { CritStopGate } from './critStop';
 import { DamageNumbers } from './damageNumbers';
 import { BLAST_SPIRIT_SKIN, DroneLayer, HIVE_DRONE_SKIN } from './drones';
 import { PendingBursts } from './burstLooks';
-import { LOOK_COLORS, LOOK_ICE, SourceLooks } from './effectLooks';
+import { LOOK_COLORS, LOOK_FIRE, LOOK_ICE, LOOK_LIGHTNING, SourceLooks } from './effectLooks';
 import type { LookColors } from './effectLooks';
 import { EnemyLayer } from './enemies';
+import { FloorLight } from './floorLight';
 import { FxParticles } from './fx';
 import { createFxTextures } from './fxTextures';
 import { killTier, TIER_BOSS, TIER_ELITE } from './killTier';
 import { LightRamps } from './lightRamp';
 import { DEFAULT_MAGMA_LOOKS, MagmaLayer } from './magma';
 import { hudSafeArea } from './numberLayout';
-import { ARENA_COLORS, COLORS, MAGMA_COLORS } from './palette';
+import { ARENA_COLORS, COLORS, CONSTRUCT_COLORS, MAGMA_COLORS } from './palette';
 import { ShardParticles } from './particles';
 import { PlayerView } from './player';
 import { CoreHitFilter } from './playerHits';
@@ -133,6 +136,8 @@ const MAX_EFFECT_DT_MS = 100;
 const DISCHARGE_FROM = FORMATION_RADIUS;
 /** The ring a discharge cracks open where it lands (RingLayer.charge). */
 const DISCHARGE_RING_RADIUS = 52;
+/** How far its current runs off over the floor from there (FloorLight.sear). */
+const DISCHARGE_SEAR_RADIUS = 78;
 /** A ward's break: a small ring this much wider than the enemy, white as the shell it was. */
 const WARD_BREAK_SCALE = 1.5;
 const WARD_BREAK_WIDTH = 3;
@@ -160,6 +165,8 @@ export class Renderer {
   /** This tick's discharges' targets whose hits are still to come (handleEvents). */
   private readonly discharges: number[] = [];
   private readonly rings: RingLayer;
+  /** What the skills leave on the floor and the wide zones' rims; only on a character run. */
+  private readonly floor: FloorLight | null;
   private readonly fx: FxParticles;
   /** Flames of burning enemies, drawn under the crowd. */
   private readonly flames: FxParticles;
@@ -200,6 +207,9 @@ export class Renderer {
     const colors = LOOK_COLORS[look] as LookColors;
     if (nova) this.bursts.lookNova(x, y, r, colors, look === LOOK_ICE);
     else this.bursts.lookBlast(x, y, r, colors);
+    if (look === LOOK_ICE) this.floor?.frost(x, y, r, colors.main);
+    else if (look === LOOK_FIRE && !nova) this.floor?.crack(x, y, r, colors.main);
+    else if (look === LOOK_LIGHTNING && !nova) this.floor?.sear(x, y, r, colors.main);
   };
   /**
    * The segment emitters' links, under the enemies; made by the first render() of a state with
@@ -258,6 +268,8 @@ export class Renderer {
     this.bursts = new Bursts(this.fx, this.flames, textures, this.rings, random);
     this.shards = new ShardParticles(app.renderer, random);
     const look = options.character ?? null;
+    const floor = new FloorLight(ramps, random);
+    this.floor = look === null ? null : floor;
     this.playerRings = look === null ? null : new PlayerRingsLayer();
     this.circuitLights =
       look?.arena === 'lightning'
@@ -302,6 +314,7 @@ export class Renderer {
             textures,
             this.fx,
             this.rings,
+            floor,
             {
               frost: fusionSkin(look, 'ice') !== null,
               poison: fusionSkin(look, 'poison')?.accent ?? DEFAULT_MAGMA_LOOKS.poison,
@@ -310,7 +323,9 @@ export class Renderer {
           )
         : null;
     this.swarm =
-      swarmLook === null ? null : new SwarmLayer(textures, this.fx, this.rings, swarmLook, random);
+      swarmLook === null
+        ? null
+        : new SwarmLayer(textures, this.fx, this.rings, floor, swarmLook, random);
     this.slashes =
       look === null
         ? null
@@ -326,6 +341,7 @@ export class Renderer {
             this.flames,
             sourceLooks,
             { skipSignature: this.magma !== null },
+            floor,
             random,
           );
     this.straightShots = look === null ? null : new StraightShotLayer(textures, sourceLooks);
@@ -348,6 +364,8 @@ export class Renderer {
       ...(this.swarm === null ? [] : this.swarm.groundViews),
       // The effect zones' patches, rims and pulse waves, on the floor.
       ...(this.zones === null ? [] : this.zones.groundViews),
+      // The ground the skills split, froze, seared or lit, and the wide zones' rims.
+      ...(this.floor === null ? [] : [this.floor.view]),
       // The aura's disc and the gold ring, on the floor.
       ...(this.playerRings === null ? [] : [this.playerRings.floorView]),
       // Each enemy's soft glow in its colour, then the fire glows of the burning ones.
@@ -398,6 +416,7 @@ export class Renderer {
     this.playerRings?.clear();
     this.circuitLights?.clear();
     this.rings.clear();
+    this.floor?.clear();
     this.fx.clear();
     this.flames.clear();
     this.shards.clear();
@@ -439,6 +458,7 @@ export class Renderer {
     this.core.rewind();
     this.magma?.rewind();
     this.zones?.rewind();
+    this.floor?.rewind();
     this.enemies.rewind();
     this.numbers.rewind();
   }
@@ -471,6 +491,7 @@ export class Renderer {
           break;
         case 'shatter':
           this.bursts.shatter(event.x, event.y, event.radius);
+          this.floor?.frost(event.x, event.y, event.radius, COLORS.chill);
           break;
         case 'enemyKilled':
           this.onKill(event);
@@ -602,6 +623,7 @@ export class Renderer {
       this.worldY + this.shake.offsetY * this.worldScale,
     );
     this.aimEmbers(state);
+    this.floor?.begin();
     this.enemies.update(state.enemies, state.tick, alpha, dt, this.bursts);
     if (this.segmentLines === null && state.segments.lines.length > 0) {
       this.segmentLines = this.makeSegmentLines();
@@ -628,6 +650,8 @@ export class Renderer {
       dt,
     );
     this.zones?.update(state.zones, state.zoneCount, state.tick, alpha, dt, state.sources);
+    // After the zones, which hold their marks and draw their rims in it.
+    this.floor?.update(dt);
     this.playerRings?.update(state, alpha, dt);
     this.swarm?.update(
       state.drones,
@@ -693,6 +717,7 @@ export class Renderer {
       this.circuitLights?.add(fromX, fromY, x, y);
       this.bursts.chain(x, y);
       this.rings.charge(x, y, DISCHARGE_RING_RADIUS);
+      this.floor?.sear(x, y, DISCHARGE_SEAR_RADIUS, CONSTRUCT_COLORS.teslaTower.main);
     } else if (event.fromX !== null && event.fromY !== null) {
       this.arcs.add(event.fromX, event.fromY, x, y, Math.max(1, event.chainIndex));
       this.circuitLights?.add(event.fromX, event.fromY, x, y);

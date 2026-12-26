@@ -8,9 +8,12 @@ import type { PayloadView, ZonePoolState } from '../sim';
 import { PULSE_TICKS, SIGNATURE_ZONE_CAP, ZONE_CAP } from '../sim/caps';
 import { LOOK_COLORS, LOOK_FIRE, LOOK_ICE, LOOK_POISON, SourceLooks } from './effectLooks';
 import type { LookColors } from './effectLooks';
+import { FloorLight, MARK_CRACK, MARK_FROST } from './floorLight';
 import { FX_BUBBLE, FX_FLAME, FX_SPARK, FxParticles } from './fx';
+import { LightRamps } from './lightRamp';
 import {
   BEAT_TICKS,
+  BURN_RING_RADIUS,
   fieldFade,
   pulseAge,
   pulseBeat,
@@ -87,6 +90,7 @@ function setup(
 ) {
   const fx = new FxParticles({ glow: tex });
   const flames = new FxParticles({ glow: tex });
+  const floor = new FloorLight(new LightRamps());
   let n = 0;
   // A fixed stream: the layer's draws are the test's to know.
   const random = (): number => (((n++ * 0.37) % 1) + 1) % 1;
@@ -96,14 +100,16 @@ function setup(
     flames,
     new SourceLooks(options.construct ?? 'frostCrystal'),
     { skipSignature: options.skipSignature ?? false },
+    floor,
     random,
   );
   const [patches, lines] = layer.groundViews as [ParticleContainer, Graphics];
   /** Draws `zones` after tick `tick` at alpha 1, `dtMs` after the last frame. */
   const draw = (zones: readonly Zone[], tick = 500, dtMs = 16): void => {
+    floor.begin();
     layer.update(zonePool(zones), zones.length, tick, 1, dtMs, SOURCES);
   };
-  return { fx, flames, layer, patches, lines, draw };
+  return { fx, flames, floor, layer, patches, lines, draw };
 }
 
 const sprites = (view: ParticleContainer): number => view.particleChildren.length;
@@ -240,7 +246,7 @@ describe('ZoneLayer (V2: the effect zones on every character run)', () => {
   it('sends a wave out from the middle on each pulse of a zone that hits, none from one that does not', () => {
     const { lines, draw } = setup();
     // Zone 5 made on tick 0 pulses on ticks 5, 20, 35 …: tick 500 is one (500 ≡ 5 mod 15).
-    const burn: Zone = { id: 5, radius: 100, scale: 0.2, ailment: 'burn' };
+    const burn: Zone = { id: 5, radius: 90, scale: 0.2, ailment: 'burn' };
     const rims = (zone: Zone, tick: number): number[] => {
       draw([zone], tick);
       return circles(lines).map((c) => c.radius);
@@ -248,10 +254,10 @@ describe('ZoneLayer (V2: the effect zones on every character run)', () => {
     // On the pulse: the rim and a small wave; it grows to the edge and is gone by WAVE_TICKS.
     const onPulse = rims(burn, 500);
     expect(onPulse).toHaveLength(2);
-    expect(onPulse[1]).toBeCloseTo(20, 9);
+    expect(onPulse[1]).toBeCloseTo(18, 9);
     const later = rims(burn, 500 + WAVE_TICKS - 1)[1] as number;
-    expect(later).toBeGreaterThan(90);
-    expect(later).toBeLessThan(100);
+    expect(later).toBeGreaterThan(80);
+    expect(later).toBeLessThan(90);
     expect(rims(burn, 500 + WAVE_TICKS)).toHaveLength(1);
     // 毒雲 hits nothing itself (its poison is its terms): no wave, so a floor of clouds is calm.
     expect(rims({ id: 5, radius: 100, ailment: 'poison' }, 500)).toHaveLength(1);
@@ -295,6 +301,38 @@ describe('ZoneLayer (V2: the effect zones on every character run)', () => {
     };
     // Zone 5 pulses on tick 500: the ticks of its beat against the calm ones after.
     expect(bubbles(500, 500 + BEAT_TICKS)).toBeGreaterThan(4 * bubbles(500 + BEAT_TICKS, 515));
+  });
+
+  it('keeps the floor frozen under frost and split under fire, and leaves it alone elsewhere', () => {
+    const { floor, draw } = setup();
+    const hold = vi.spyOn(floor, 'hold');
+    const held = (zone: Zone): unknown[] => {
+      hold.mockClear();
+      draw([{ id: 4, ...zone }]);
+      return hold.mock.calls.map(([kind, id]) => [kind, id]);
+    };
+    expect(held({ radius: 60, frost: 0.1 })).toEqual([[MARK_FROST, 4]]);
+    expect(held({ radius: 150, scale: 0.5, tags: TAG.hit | TAG.cold })).toEqual([[MARK_FROST, 4]]);
+    expect(held({ radius: 50, scale: 0.2, ailment: 'burn' })).toEqual([[MARK_CRACK, 4]]);
+    expect(held({ radius: 60, ailment: 'poison' })).toEqual([]);
+    expect(held({ radius: 120, slow: 0.3, source: 1 })).toEqual([]);
+  });
+
+  it('rims a blizzard, a wide fire and a slow field in light on the floor', () => {
+    const { floor, draw } = setup();
+    const light = (zone: Zone): number => {
+      draw([zone]);
+      return floor.lines.size;
+    };
+    expect(light({ radius: STORM_RADIUS, scale: 0.5, tags: TAG.hit | TAG.cold })).toBeGreaterThan(
+      200,
+    );
+    expect(light({ radius: BURN_RING_RADIUS, scale: 0.2, ailment: 'burn' })).toBeGreaterThan(200);
+    expect(light({ radius: BURN_RING_RADIUS - 1, scale: 0.2, ailment: 'burn' })).toBe(0);
+    // 灼熱地帶, of the fire outer and of the poison outer.
+    expect(light({ radius: 120, slow: 0.3, source: 1 })).toBeGreaterThan(200);
+    expect(light({ radius: 120, slow: 0.3, source: 2 })).toBeGreaterThan(60);
+    expect(light({ radius: 160, ailment: 'poison' })).toBe(0);
   });
 
   it('blends the floor’s patches normally, so overlapping zones keep their colours', () => {

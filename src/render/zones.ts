@@ -9,10 +9,12 @@
  *   blizzard: a living rim (src/render/auraRing.ts) round faint concentric rings, wind bands
  *   curling in toward its middle and snow streaking round it over the crowd (2026-12-12, the
  *   slice image's 「同心圈更清楚、旋轉雪痕」: streaks more than dots, so it reads as a vortex
- *   rather than confetti).
+ *   rather than confetti). The floor under either is frozen: a fern of frost over it, for as long
+ *   as it lasts (src/render/floorLight.ts).
  * - Burning ground (焦痕, a burn zone, the fire outer's): an ember-red patch that flickers, with
- *   flames licking up from it under the crowd and embers rising; one BURN_RING_RADIUS wide or
- *   wider burns in a ring (plasma rims, counter-turning dashes, embers off its rim).
+ *   flames licking up from it under the crowd and embers rising, the ground under it split and
+ *   aglow; one BURN_RING_RADIUS wide or wider burns in a ring (plasma rims, counter-turning
+ *   dashes, embers off its rim).
  * - A poison cloud (毒雲): green puffs drifting round its center and bubbles rising.
  * - A slow field (a zone that only slows, 灼熱地帶): no patch, a ring at its edge with ticks
  *   turning round it, held while the field is laid again each second. On fire it burns: a warm
@@ -53,9 +55,12 @@ import {
   zoneLook,
 } from './effectLooks';
 import type { LookColors, SourceLooks } from './effectLooks';
-import { dashes, drawAuraRing } from './auraRing';
+import { drawAuraRing } from './auraRing';
+import { MARK_CRACK, MARK_FROST } from './floorLight';
+import type { FloorLight } from './floorLight';
 import { FX_BUBBLE, FX_FLAME, FX_SPARK, packColor } from './fx';
 import type { FxParticles } from './fx';
+import { dashRing, hazeRing, lightRing } from './lightShapes';
 import { zoneFade } from './magma';
 import { mixColor } from './palette';
 import { defaultRandom } from './random';
@@ -108,6 +113,10 @@ const STORM_RINGS = [0.66, 0.36] as const;
 const STORM_SWEEP = 1.7;
 const STORM_CURL = 0.3;
 const STORM_SWEEP_PIECES = 12;
+/** How hot frost ground, a blizzard and burning ground keep the marks under them (FloorLight). */
+const FROST_HEAT = 0.5;
+const STORM_FROST_HEAT = 0.55;
+const BURN_HEAT = 0.55;
 /** Glints a small frost zone twinkles with, and its rim's crystal ticks. */
 const GLINTS = 4;
 const FROST_TICKS = 12;
@@ -202,6 +211,8 @@ export class ZoneLayer {
     private readonly flames: FxParticles,
     private readonly looks: SourceLooks,
     private readonly options: ZoneLayerOptions,
+    /** The ground a zone keeps frozen or split under it (src/render/floorLight.ts). */
+    private readonly floor: FloorLight,
     private readonly random: RenderRandom = defaultRandom,
   ) {
     // Normal blending: overlapping patches keep their colours rather than adding up to white.
@@ -293,7 +304,7 @@ export class ZoneLayer {
       if (fade <= 0) continue;
       const flare = this.flareOf(id);
       if (field) {
-        this.field(g, x, y, r, fade, colors, look, dtMs);
+        this.field(x, y, r, fade, colors, look, dtMs);
         continue;
       }
       const age = pulseAge(id, created, shown);
@@ -335,6 +346,7 @@ export class ZoneLayer {
     c: LookColors,
   ): void {
     const k = fade * (1 + 0.6 * flare);
+    this.floor.hold(MARK_FROST, id, x, y, r * 0.94, c.main, FROST_HEAT * k * (1 + 0.5 * beat));
     this.glow(this.patches, x, y, r * 2.6, c.main, 0.3 * k);
     this.glow(this.patches, x, y, r * 1.5, c.light, 0.22 * k);
     g.circle(x, y, r).stroke({
@@ -385,6 +397,7 @@ export class ZoneLayer {
   ): void {
     const k = fade * (1 + 0.5 * flare);
     const t = this.timeMs / 1000;
+    this.floor.hold(MARK_FROST, id, x, y, r * 0.94, c.main, STORM_FROST_HEAT * k);
     // Fog over its whole width: a deep glow, and a ring of pale ones turning slowly round it.
     this.glow(this.patches, x, y, r * 2.5, c.deep, 0.55 * k);
     for (let j = 0; j < STORM_FOG; j++) {
@@ -396,7 +409,8 @@ export class ZoneLayer {
     // The rim: a living ring in ice (src/render/auraRing.ts, 2026-12-17, 熔核's 火地 ring carried
     // over): a soft band of the ice blue, two white-blue rims wavering against each other and
     // dashes turning opposite ways, so the edge glows and moves.
-    drawAuraRing(g, x, y, r, hash01(id, 19) * TAU, Math.min(1, k), STORM_RING, this.timeMs);
+    const { lines } = this.floor;
+    drawAuraRing(lines, x, y, r, hash01(id, 19) * TAU, Math.min(1, k), STORM_RING, this.timeMs);
     for (const ring of STORM_RINGS) {
       g.circle(x, y, r * ring);
     }
@@ -465,6 +479,7 @@ export class ZoneLayer {
   ): void {
     const flicker = 0.85 + 0.15 * Math.sin(this.timeMs * 0.013 + hash01(id, 7) * TAU);
     const k = fade * (flicker + 0.6 * flare);
+    this.floor.hold(MARK_CRACK, id, x, y, r * 0.9, c.main, BURN_HEAT * k);
     this.glow(this.patches, x, y, r * 3, c.deep, 0.7 * k);
     this.glow(this.patches, x, y, r * 1.9, c.main, 0.6 * k);
     const drift = hash01(id, 3) * TAU + this.timeMs * 0.0016;
@@ -477,7 +492,7 @@ export class ZoneLayer {
       0.45 * k,
     );
     if (r >= BURN_RING_RADIUS) {
-      this.fireRing(g, x, y, r, hash01(id, 19) * TAU, fade * (0.8 + 0.2 * k), c, dtMs);
+      this.fireRing(x, y, r, hash01(id, 19) * TAU, fade * (0.8 + 0.2 * k), c, dtMs);
     } else {
       g.circle(x, y, r).stroke({
         width: 2.5 + 1.5 * beat,
@@ -573,7 +588,6 @@ export class ZoneLayer {
    * and embers rising off the ring.
    */
   private field(
-    g: Graphics,
     x: number,
     y: number,
     r: number,
@@ -585,20 +599,19 @@ export class ZoneLayer {
     const wobble = 1 + 0.012 * Math.sin(this.timeMs * 0.004);
     const rad = r * wobble;
     if (look === LOOK_FIRE) {
-      this.fireField(g, x, y, rad, fade, c, dtMs);
+      this.fireField(x, y, rad, fade, c, dtMs);
       return;
     }
-    g.circle(x, y, rad).stroke({ width: 8, color: c.deep, alpha: 0.22 * fade });
-    g.circle(x, y, rad).stroke({ width: 2, color: c.main, alpha: 0.5 * fade });
+    const { lines } = this.floor;
+    hazeRing(lines, c.deep, x, y, rad, 34, 0.4 * fade);
+    lightRing(lines, c.main, x, y, rad, 9, 0.6 * fade);
     // Laid again each second with a new id: the ticks turn with the clock alone.
     const turn = this.timeMs * 0.0004;
-    dashes(g, x, y, rad - 7, FIELD_TICKS, 0.12, turn);
-    g.stroke({ width: 3, color: c.light, alpha: 0.4 * fade });
+    dashRing(lines, c.light, x, y, rad - 8, 9, 0.45 * fade, FIELD_TICKS, 0.12, turn);
   }
 
   /** 灼熱地帶 on fire: a warm wash under its burning ring (fireRing). */
   private fireField(
-    g: Graphics,
     x: number,
     y: number,
     rad: number,
@@ -608,12 +621,11 @@ export class ZoneLayer {
   ): void {
     const breath = 0.85 + 0.15 * Math.sin(this.timeMs * 0.003);
     this.glow(this.patches, x, y, rad * 2.3, c.deep, 0.22 * fade * breath);
-    this.fireRing(g, x, y, rad, 0, fade, c, dtMs);
+    this.fireRing(x, y, rad, 0, fade, c, dtMs);
   }
 
   /** A burning ring (src/render/auraRing.ts) and embers rising off its rim. */
   private fireRing(
-    g: Graphics,
     x: number,
     y: number,
     rad: number,
@@ -622,7 +634,7 @@ export class ZoneLayer {
     c: LookColors,
     dtMs: number,
   ): void {
-    drawAuraRing(g, x, y, rad, phase, fade, c, this.timeMs);
+    drawAuraRing(this.floor.lines, x, y, rad, phase, fade, c, this.timeMs);
     const embers = FIRE_RING_EMBERS_PER_SEC * Math.max(1, rad / 200) * fade;
     if (this.chance(embers, dtMs)) {
       const a = this.random() * TAU;

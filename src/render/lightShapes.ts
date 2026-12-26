@@ -14,8 +14,9 @@ const MIN_POINTS = 20;
 const MAX_POINTS = 72;
 /** Points a wave of a wavering ring needs to look round. */
 const POINTS_PER_WAVE = 5;
-/** Points along a dash. */
-const DASH_POINTS = 4;
+/** Points along a dash: one for each this many units of it, from 2 to 4. */
+const DASH_STEP = 14;
+const MAX_DASH_POINTS = 4;
 
 /** Points round a ring of radius `r`. */
 export function ringPoints(r: number): number {
@@ -133,11 +134,12 @@ export function dashRing(
   span: number,
   turn: number,
 ): void {
+  const n = Math.min(MAX_DASH_POINTS, 1 + Math.max(1, Math.ceil((span * r) / DASH_STEP)));
   for (let j = 0; j < count; j++) {
     const from = turn + (j / count) * TAU;
     lines.start(color);
-    for (let i = 0; i < DASH_POINTS; i++) {
-      const a = from + (span * i) / (DASH_POINTS - 1);
+    for (let i = 0; i < n; i++) {
+      const a = from + (span * i) / (n - 1);
       lines.to(x + Math.cos(a) * r, y + Math.sin(a) * r, width, heat);
     }
     lines.stop();

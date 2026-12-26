@@ -6,6 +6,7 @@ import { LOB_VOLCANO } from '../sim/emitters/lob';
 import type { LobSpec } from '../sim/emitters/types';
 import { magmaBomb } from '../sim/rules/magmaBomb';
 import { MOTION_HOMING, MOTION_LOB } from '../sim/systems/shots';
+import { FloorLight, MARK_CRACK } from './floorLight';
 import { FX_BUBBLE, FX_FLASH, FxParticles } from './fx';
 import {
   arcHeight,
@@ -108,13 +109,16 @@ const NO_ZONES = zonePool([]);
 function setup(frost = false) {
   const fx = new FxParticles({ glow: tex });
   const rings = new RingLayer(new LightRamps());
+  const floor = new FloorLight(new LightRamps());
   const shock = vi.spyOn(rings, 'shock');
   const blast = vi.spyOn(rings, 'blast');
+  const crack = vi.spyOn(floor, 'crack');
+  const hold = vi.spyOn(floor, 'hold');
   let n = 0;
   // A fixed stream: the layer's draws are the test's to know.
   const random = (): number => (((n++ * 0.37) % 1) + 1) % 1;
-  const magma = new MagmaLayer(TEXTURES, fx, rings, { frost, poison: 0x3fd08a }, random);
-  return { fx, rings, shock, blast, magma };
+  const magma = new MagmaLayer(TEXTURES, fx, rings, floor, { frost, poison: 0x3fd08a }, random);
+  return { fx, rings, floor, shock, blast, crack, hold, magma };
 }
 
 const sprites = (view: ParticleContainer): number => view.particleChildren.length;
@@ -197,6 +201,28 @@ describe('the fire zone (火地)', () => {
     expect(sprites(glows as ParticleContainer)).toBe(0);
   });
 
+  it('keeps the ground split under it, and burns in a ring of light if it is wide', () => {
+    const { magma, floor, hold } = setup();
+    const zones = zonePool([
+      { id: 1, radius: 60, created: 100, expiresAt: 190 },
+      { id: 2, radius: 90, created: 100, expiresAt: 190 },
+      { id: 3, radius: 90, created: 100, expiresAt: 220, signature: false },
+    ]);
+    const frame = (count: number): number => {
+      floor.begin();
+      magma.update(NO_SHOTS, 0, zones, count, 140, 1, 16);
+      return floor.lines.size;
+    };
+    expect(frame(1)).toBe(0);
+    expect(hold.mock.calls.map((call) => call.slice(0, 6))).toEqual([
+      [MARK_CRACK, 1, 500, 400, 60, 0xff7a2f],
+    ]);
+    expect(frame(2)).toBeGreaterThan(200);
+    hold.mockClear();
+    frame(3);
+    expect(hold.mock.calls.map((call) => call[1])).toEqual([1, 2]);
+  });
+
   it('flares on a pulse that hit something', () => {
     const { magma } = setup();
     const [, , glows] = magma.groundViews as ParticleContainer[];
@@ -212,14 +238,15 @@ describe('the fire zone (火地)', () => {
 });
 
 describe('the explosion', () => {
-  it('flashes, rings out to its radius in the character orange and leaves a scorch mark', () => {
-    const { fx, shock, blast, magma } = setup();
+  it('flashes, rings out to its radius in the character orange, splits the ground and leaves a scorch mark', () => {
+    const { fx, shock, blast, crack, magma } = setup();
     magma.explosion(800, 400, 60);
     magma.flushTick();
     expect(fx.count(FX_FLASH)).toBeGreaterThanOrEqual(2);
     expect(blast).toHaveBeenCalledTimes(1);
     expect(blast.mock.calls[0]?.slice(0, 5)).toEqual([800, 400, 66, 0xff7a2f, 0xc2340f]);
     expect(shock).not.toHaveBeenCalled();
+    expect(crack.mock.calls).toEqual([[800, 400, 60, 0xff7a2f]]);
     expect(magma.scorchMarks).toBe(1);
   });
 
@@ -234,10 +261,11 @@ describe('the explosion', () => {
     expect(magma.scorchMarks).toBe(0);
   });
 
-  it('draws 連環爆’s small blasts without a scorch mark', () => {
-    const { blast, magma } = setup();
+  it('draws 連環爆’s small blasts without a scorch mark or cracks', () => {
+    const { blast, crack, magma } = setup();
     magma.smallBlast(800, 400, 40);
     expect(blast).toHaveBeenCalledTimes(1);
+    expect(crack).not.toHaveBeenCalled();
     expect(magma.scorchMarks).toBe(0);
   });
 

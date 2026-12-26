@@ -10,6 +10,7 @@ import type { EnemyState } from '../sim';
 import type { BurnStack, Enemy } from '../sim/systems/context';
 import { makeTestData } from '../sim/testing';
 import { ArcLayer } from './arcs';
+import { FloorLight } from './floorLight';
 import { FxParticles } from './fx';
 import { LightRamps } from './lightRamp';
 import { ShardParticles } from './particles';
@@ -126,6 +127,15 @@ const SCENES: Readonly<Record<string, (random?: RenderRandom) => unknown>> = {
     arcs.update(50);
     return drawnLines(arcs.view);
   },
+  floor: (random) => {
+    const floor = new FloorLight(new LightRamps(), random);
+    floor.crack(0, 0, 60, 0xff8040);
+    floor.frost(200, 0, 90, 0x80c0ff);
+    floor.sear(0, 200, 70, 0xb080ff);
+    floor.begin();
+    floor.update(16);
+    return drawnLines(floor.view);
+  },
   bursts: (random) => {
     const { bursts, fx } = newBursts(random);
     bursts.kill(0, 0, 0xff8040, 24, TIER_BOSS, 1);
@@ -236,6 +246,7 @@ describe('src/render reads no clock and no unseeded stream (OWN test 3)', () => 
     expect(source).toContain('const random = options.random ?? defaultRandom;');
     for (const layer of [
       'ArcLayer',
+      'FloorLight',
       'DamageNumbers',
       'EnemyLayer',
       'Bursts',

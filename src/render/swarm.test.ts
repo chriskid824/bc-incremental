@@ -13,11 +13,12 @@ import {
   DRONE_KIND_TURRET,
 } from '../sim';
 import type { DroneViewState, SimState } from '../sim';
-import { combCells, COMB_CELL } from './combLattice';
+import { cellAt, combCells, COMB_CELL } from './combLattice';
 import { slotSkins } from './characterLook';
 import type { CharacterLook } from './characterLook';
 import { DroneLayer, droneSize, drawKite, HIVE_DRONE_SKIN } from './drones';
 import type { KiteMotif } from './drones';
+import { FloorLight } from './floorLight';
 import { FX_BUBBLE, FX_DEBRIS, FX_FLAME, FX_FLASH, FX_SPARK, FxParticles } from './fx';
 import { CONSTRUCT_COLORS, mixColor } from './palette';
 import { LightRamps } from './lightRamp';
@@ -91,14 +92,16 @@ function pool(slots: readonly Slot[], ids?: readonly number[]): DroneViewState {
 function setup(looks: SwarmLooks = PLAIN_SWARM) {
   const fx = new FxParticles({ glow: tex });
   const rings = new RingLayer(new LightRamps());
+  const floor = new FloorLight(new LightRamps());
   const impact = vi.spyOn(rings, 'impact');
   const shock = vi.spyOn(rings, 'shock');
+  const cells = vi.spyOn(floor, 'cells');
   let n = 0;
   const random = (): number => (((n++ * 0.37) % 1) + 1) % 1;
-  const swarm = new SwarmLayer(TEXTURES, fx, rings, looks, random);
+  const swarm = new SwarmLayer(TEXTURES, fx, rings, floor, looks, random);
   const step = (ds: DroneViewState, count: number, tick: number, dtMs = 16): void =>
     swarm.update(ds, count, CENTER.x, CENTER.y, tick, 1, dtMs);
-  return { fx, rings, impact, shock, swarm, step };
+  return { fx, rings, impact, shock, cells, swarm, step };
 }
 
 const wakes = (swarm: SwarmLayer): ParticleContainer => swarm.groundViews[0] as ParticleContainer;
@@ -190,6 +193,7 @@ describe('drone fusion skins by slot (gd §5.3)', () => {
           TEXTURES,
           new FxParticles({ glow: tex }),
           new RingLayer(new LightRamps()),
+          new FloorLight(new LightRamps()),
           swarmLooks([odd]),
         ),
     ).not.toThrow();
@@ -234,10 +238,13 @@ describe('the impact (gd §1.5: 200% with a splash of 40)', () => {
   });
 
   it('draws only rings past the frame’s budget, and opens a new budget each frame', () => {
-    const { swarm, impact, fx, step } = setup();
+    const { swarm, impact, cells, fx, step } = setup();
     for (let i = 0; i < 30; i++) swarm.impact(1300, 500, 40, CENTER.x, CENTER.y);
     expect(impact).toHaveBeenCalledTimes(30);
     expect(fx.count(FX_FLASH)).toBe(IMPACT_BUDGET);
+    // The comb lights up under those within it, in the impact's colour.
+    expect(cells).toHaveBeenCalledTimes(IMPACT_BUDGET);
+    expect(cells).toHaveBeenLastCalledWith(1300, 500, C.main);
     step(pool([]), 0, 1);
     swarm.impact(1300, 500, 40, CENTER.x, CENTER.y);
     expect(fx.count(FX_FLASH)).toBe(IMPACT_BUDGET + 1);
@@ -371,6 +378,18 @@ describe('蜂巢’s arena (gd §11.5: deep teal with a hex lattice)', () => {
     expect(ring1).toHaveLength(6);
     for (const c of ring1) {
       expect(Math.hypot(c.x - 960, c.y - 540)).toBeCloseTo(Math.sqrt(3) * COMB_CELL, 9);
+    }
+  });
+
+  it('finds the cell a point lies in: the one whose middle is nearest', () => {
+    const cells = combCells(1920, 1080, 960, 540, COMB_CELL);
+    for (let i = 0; i < 60; i++) {
+      const x = (i * 397) % 1920;
+      const y = (i * 211) % 1080;
+      const at = cellAt(x, y, 960, 540, COMB_CELL);
+      const nearest = Math.min(...cells.map((c) => Math.hypot(c.x - x, c.y - y)));
+      expect(Math.hypot(at.x - x, at.y - y)).toBeCloseTo(nearest, 9);
+      expect(cells.some((c) => Math.hypot(c.x - at.x, c.y - at.y) < 1e-6)).toBe(true);
     }
   });
 
