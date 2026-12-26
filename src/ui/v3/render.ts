@@ -282,13 +282,15 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
     const width = edge.lit || onPath ? 11 : next ? 7 : 4;
     const faded = fade(highlight !== null && highlight.has(edge.a) && highlight.has(edge.b));
     const xy = `x1="${n(edge.from.x)}" y1="${n(edge.from.y)}" x2="${n(edge.to.x)}" y2="${n(edge.to.y)}"`;
+    // The panel's light (flowCanvas.ts) draws the lit links in the place of these.
+    const cls = onPath || !(edge.lit || next) ? '' : edge.lit ? ' v3p-edge-lit' : ' v3p-edge-next';
     if (edge.lit && !onPath) {
       parts.push(
         `<line class="v3p-edge-glow" ${xy} stroke="${color}" stroke-width="30" stroke-linecap="round" opacity="0.16"${faded}/>`,
       );
     }
     parts.push(
-      `<line class="v3p-edge" ${xy} stroke="${color}" stroke-width="${width}"${next ? ' opacity="0.75"' : ''}${faded}/>`,
+      `<line class="v3p-edge${cls}" ${xy} stroke="${color}" stroke-width="${width}"${next ? ' opacity="0.75"' : ''}${faded}/>`,
     );
   }
 

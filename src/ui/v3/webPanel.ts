@@ -39,6 +39,8 @@ import { previewCard } from '../web/card';
 import { say } from '../web/names';
 import { messageLookup } from '../web/text';
 import type { TextLookup } from '../web/text';
+import { skyGlows, webFlow } from './flow';
+import { WebLight } from './flowCanvas';
 import type { ClickPlan, WebModel } from './model';
 import {
   ascendancyLine,
@@ -108,6 +110,8 @@ export interface WebPanelOptions {
   readonly zoom?: ZoomLevel;
   /** Called when the player changes the zoom level, for the host to keep it. */
   readonly onZoom?: (level: ZoomLevel) => void;
+  /** The web's light stands still, and a purchase sends no comet; `reducedMotion` changes it. */
+  readonly reducedMotion?: boolean;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -153,6 +157,8 @@ export class WebPanel {
   private readonly ascLine: HTMLDivElement;
   private readonly stage: HTMLDivElement;
   private readonly svg: SVGSVGElement;
+  /** The light under and over the web; null without a 2D canvas, when the SVG's own lines show. */
+  private readonly light: WebLight | null;
   private readonly tip: HTMLDivElement;
   private readonly card: HTMLElement;
   private readonly pathBar: HTMLDivElement;
@@ -275,6 +281,8 @@ export class WebPanel {
     this.svg = doc.createElementNS(SVG_NS, 'svg');
     this.svg.setAttribute('class', 'v3p-svg');
     this.svg.setAttribute('font-family', 'inherit');
+    this.light = WebLight.create(doc, options.reducedMotion ?? false);
+    this.stage.dataset.light = String(this.light !== null);
     this.tip = el(doc, 'div', 'v3p-tip');
     this.tip.hidden = true;
     this.card = el(doc, 'aside', 'v3p-card');
@@ -311,7 +319,7 @@ export class WebPanel {
     zoom.append(this.next, out, pips, this.zoomName, zin);
     this.hint = el(doc, 'div', 'v3p-hint', t('panel.hint'));
     this.stage.append(
-      this.svg,
+      ...(this.light === null ? [this.svg] : [this.light.under, this.svg, this.light.over]),
       this.hint,
       this.ascLine,
       zoom,
@@ -342,9 +350,15 @@ export class WebPanel {
     this.refresh();
   }
 
+  /** 減少動態效果, switched in the settings while the panel is open. */
+  set reducedMotion(on: boolean) {
+    if (this.light !== null) this.light.reducedMotion = on;
+  }
+
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.light?.destroy();
     if (this.dpsTimer !== null) clearTimeout(this.dpsTimer);
     this.stopPan();
     this.resize?.disconnect();
@@ -364,6 +378,7 @@ export class WebPanel {
     const height = Math.max(1, rect.height);
     if (width === this.viewport.width && height === this.viewport.height) return;
     this.viewport = { width, height };
+    this.light?.resize(width, height, this.doc.defaultView?.devicePixelRatio ?? 1);
     this.fit = fitScale(this.layout.bounds, this.viewport);
     if (this.camera.level === 0) this.camera = homeCamera(this.layout.bounds);
     this.draw();
@@ -405,14 +420,16 @@ export class WebPanel {
   private draw(): void {
     this.refreshFilter();
     const scale = scaleOf(this.camera.level, this.fit);
+    const highlight = highlightOf(this.searchFound, this.outerFound);
     this.svg.innerHTML = renderWeb(this.web, this.model, {
       level: this.camera.level,
       scale,
       lookup: this.lookup,
       path: new Set(this.pending?.ids ?? []),
       suggested: new Set(this.options.suggested ?? []),
-      highlight: highlightOf(this.searchFound, this.outerFound),
+      highlight,
     });
+    this.light?.show(webFlow(this.web, this.model), skyGlows(this.web, this.model), highlight);
     this.drawLoadouts();
     this.applyCamera();
     this.drawWallet();
@@ -427,6 +444,7 @@ export class WebPanel {
   private applyCamera(): void {
     const box = viewBoxOf(this.camera, this.viewport, this.fit);
     this.svg.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
+    this.light?.look(box, scaleOf(this.camera.level, this.fit));
   }
 
   private t(key: MessageKey, values?: Record<string, string | number>): string {
