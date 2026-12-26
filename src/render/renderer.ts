@@ -159,7 +159,7 @@ export class Renderer {
   private readonly circuitLights: CircuitTraceLayer | null;
   /** This tick's discharges' targets whose hits are still to come (handleEvents). */
   private readonly discharges: number[] = [];
-  private readonly rings = new RingLayer();
+  private readonly rings: RingLayer;
   private readonly fx: FxParticles;
   /** Flames of burning enemies, drawn under the crowd. */
   private readonly flames: FxParticles;
@@ -248,6 +248,7 @@ export class Renderer {
     const random = options.random ?? defaultRandom;
     const ramps = new LightRamps();
     this.arcs = new ArcLayer(ramps, random);
+    this.rings = new RingLayer(ramps);
     this.numbers = new DamageNumbers(random);
     const textures = createFxTextures();
     this.enemies = new EnemyLayer(data, textures.glow, random);

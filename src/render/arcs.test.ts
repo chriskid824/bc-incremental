@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AFTERGLOW_MS, ArcLayer, ARC_MS, MAX_ARCS } from './arcs';
 import { LightRamps } from './lightRamp';
 import { COLORS } from './palette';
-import { drawnLines, hottest } from './testing';
+import { drawnLines, hottest, widest } from './testing';
 import type { DrawnLine } from './testing';
 
 const ramps = new LightRamps();
@@ -12,10 +12,14 @@ const VIOLET = Math.fround(ramps.row(COLORS.chain));
 /** The bolts' own lines: from end to end, in the chain's violet, no haze. */
 const beams = (arcs: ArcLayer): DrawnLine[] =>
   drawnLines(arcs.view).filter((line) => !line.haze && line.row === VIOLET);
-const widest = (line: DrawnLine): number => Math.max(...line.points.map((p) => p.width));
-/** Where a line's points lie, for whether a shape was rolled anew. */
-const way = (line: DrawnLine | undefined): string =>
-  JSON.stringify(line?.points.slice(1, -1).map((p) => [p.x, p.y]));
+/** How far the farthest of a line's points (its dark ends aside) moved from `a` to `b`. */
+const moved = (a: DrawnLine, b: DrawnLine): number =>
+  Math.max(
+    ...a.points.slice(1, -1).map((p, i) => {
+      const q = b.points[i + 1] ?? { x: Infinity, y: 0 };
+      return Math.hypot(q.x - p.x, q.y - p.y);
+    }),
+  );
 
 describe('ArcLayer', () => {
   it('draws a bolt as a white-hot line of the chain’s violet in a wide haze, branches beside it', () => {
@@ -62,11 +66,11 @@ describe('ArcLayer', () => {
     const arcs = new ArcLayer(ramps);
     arcs.add(0, 0, 400, 0, 1);
     arcs.update(16);
-    const first = way(beams(arcs)[0]);
+    const first = beams(arcs)[0] as DrawnLine;
     arcs.update(10);
-    expect(way(beams(arcs)[0])).toBe(first);
+    expect(moved(first, beams(arcs)[0] as DrawnLine)).toBeLessThan(0.01);
     arcs.update(40);
-    expect(way(beams(arcs)[0])).not.toBe(first);
+    expect(moved(first, beams(arcs)[0] as DrawnLine)).toBeGreaterThan(1);
   });
 
   it('keeps a new bolt on screen through a slow first frame, then lets it fade out', () => {
@@ -87,12 +91,12 @@ describe('ArcLayer', () => {
     const struck = beams(arcs)[0] as DrawnLine;
     arcs.update(20);
     const glow = beams(arcs)[0] as DrawnLine;
-    expect(way(glow)).toBe(way(struck));
+    expect(moved(struck, glow)).toBeLessThan(0.01);
     expect(hottest(glow)).toBeLessThan(hottest(struck));
     expect(widest(glow)).toBeLessThan(widest(struck));
     arcs.update(AFTERGLOW_MS / 2);
     const later = beams(arcs)[0] as DrawnLine;
-    expect(way(later)).toBe(way(struck));
+    expect(moved(struck, later)).toBeLessThan(0.01);
     expect(hottest(later)).toBeLessThan(hottest(glow));
     arcs.update(AFTERGLOW_MS);
     expect(drawnLines(arcs.view)).toHaveLength(0);

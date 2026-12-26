@@ -20,6 +20,7 @@ import { DamageNumbers } from './damageNumbers';
 import { FX_DEBRIS, FxParticles } from './fx';
 import type { FxParticle } from './fx';
 import { COLORS } from './palette';
+import { LightRamps } from './lightRamp';
 import { RingLayer } from './rings';
 
 vi.mock('pixi.js', async (importOriginal) => ({
@@ -242,7 +243,7 @@ describe('the freeze and shatter bursts', () => {
       if (p !== null) spawned.push(p);
       return p;
     });
-    const rings = new RingLayer();
+    const rings = new RingLayer(new LightRamps());
     const shock = vi.spyOn(rings, 'shock');
     draw(new Bursts(fx, new FxParticles({ glow: tex }), TEXTURES, rings));
     expect(shock).toHaveBeenCalledTimes(1);

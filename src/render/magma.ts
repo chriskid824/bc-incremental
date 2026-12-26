@@ -616,7 +616,7 @@ export class MagmaLayer {
     const big = Math.sqrt(radius / LANDING_RADIUS);
     this.glow(FX_FLASH, x, y, radius * 1.5, 0xffffff, M.bombHot, 0.9, 130);
     this.glow(FX_FLASH, x, y, radius * 3, C.main, M.zoneDeep, 0.6, 320);
-    this.rings.shock(x, y, radius * 1.1, C.main, 10 * big, 320);
+    this.rings.blast(x, y, radius * 1.1, C.main, M.zoneDeep, 9 * big);
     if (this.looks.frost) {
       this.rings.shock(x, y, radius * 1.45, M.frostRim, 5 * big, 440);
       this.sparks(x, y, 5, M.frostRim, M.frost, 0.9 * big);

@@ -20,6 +20,7 @@ import {
 } from './magma';
 import type { MagmaTextures } from './magma';
 import { MAGMA_COLORS } from './palette';
+import { LightRamps } from './lightRamp';
 import { RingLayer } from './rings';
 
 const tex = Texture.WHITE;
@@ -106,13 +107,14 @@ const NO_ZONES = zonePool([]);
 
 function setup(frost = false) {
   const fx = new FxParticles({ glow: tex });
-  const rings = new RingLayer();
+  const rings = new RingLayer(new LightRamps());
   const shock = vi.spyOn(rings, 'shock');
+  const blast = vi.spyOn(rings, 'blast');
   let n = 0;
   // A fixed stream: the layer's draws are the test's to know.
   const random = (): number => (((n++ * 0.37) % 1) + 1) % 1;
   const magma = new MagmaLayer(TEXTURES, fx, rings, { frost, poison: 0x3fd08a }, random);
-  return { fx, rings, shock, magma };
+  return { fx, rings, shock, blast, magma };
 }
 
 const sprites = (view: ParticleContainer): number => view.particleChildren.length;
@@ -211,12 +213,13 @@ describe('the fire zone (火地)', () => {
 
 describe('the explosion', () => {
   it('flashes, rings out to its radius in the character orange and leaves a scorch mark', () => {
-    const { fx, shock, magma } = setup();
+    const { fx, shock, blast, magma } = setup();
     magma.explosion(800, 400, 60);
     magma.flushTick();
     expect(fx.count(FX_FLASH)).toBeGreaterThanOrEqual(2);
-    expect(shock).toHaveBeenCalledTimes(1);
-    expect(shock.mock.calls[0]?.slice(0, 4)).toEqual([800, 400, 66, 0xff7a2f]);
+    expect(blast).toHaveBeenCalledTimes(1);
+    expect(blast.mock.calls[0]?.slice(0, 5)).toEqual([800, 400, 66, 0xff7a2f, 0xc2340f]);
+    expect(shock).not.toHaveBeenCalled();
     expect(magma.scorchMarks).toBe(1);
   });
 
@@ -232,19 +235,19 @@ describe('the explosion', () => {
   });
 
   it('draws 連環爆’s small blasts without a scorch mark', () => {
-    const { shock, magma } = setup();
+    const { blast, magma } = setup();
     magma.smallBlast(800, 400, 40);
-    expect(shock).toHaveBeenCalledTimes(1);
+    expect(blast).toHaveBeenCalledTimes(1);
     expect(magma.scorchMarks).toBe(0);
   });
 
-  it('adds 霜焰’s white-blue frost ring outside the orange one', () => {
-    const { shock, magma } = setup(true);
+  it('adds 霜焰’s white-blue frost ring outside the orange ones', () => {
+    const { shock, blast, magma } = setup(true);
     magma.explosion(800, 400, 60);
-    expect(shock).toHaveBeenCalledTimes(2);
-    const [orange, frost] = shock.mock.calls;
+    expect(shock).toHaveBeenCalledTimes(1);
+    const [frost] = shock.mock.calls;
     expect(frost?.[3]).toBe(MAGMA_COLORS.frostRim);
-    expect(frost?.[2]).toBeGreaterThan(orange?.[2] ?? Infinity);
+    expect(frost?.[2]).toBeGreaterThan(blast.mock.calls[0]?.[2] ?? Infinity);
   });
 });
 

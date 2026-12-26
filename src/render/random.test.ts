@@ -77,7 +77,11 @@ function newBursts(random?: RenderRandom): {
 } {
   const fx = new FxParticles({ glow: tex });
   const under = new FxParticles({ glow: tex });
-  return { bursts: new Bursts(fx, under, TEXTURES, new RingLayer(), random), fx, under };
+  return {
+    bursts: new Bursts(fx, under, TEXTURES, new RingLayer(new LightRamps()), random),
+    fx,
+    under,
+  };
 }
 
 /** Three burn records live through the scene's tick 1: EnemyLayer draws the live ones. */

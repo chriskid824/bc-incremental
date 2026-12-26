@@ -20,6 +20,7 @@ import type { LookColors } from './effectLooks';
 import { FX_BUBBLE, FX_DEBRIS, FX_FLASH, FX_SPARK, FxParticles } from './fx';
 import type { FxParticle } from './fx';
 import { COLORS } from './palette';
+import { LightRamps } from './lightRamp';
 import { RingLayer } from './rings';
 
 interface LookBursts {
@@ -144,10 +145,11 @@ describe('Bursts in a look (V2)', () => {
       if (p !== null) spawned.push(p);
       return p;
     });
-    const rings = new RingLayer();
+    const rings = new RingLayer(new LightRamps());
     const shock = vi.spyOn(rings, 'shock');
+    const blast = vi.spyOn(rings, 'blast');
     const bursts = new Bursts(fx, new FxParticles({ glow: tex }), TEXTURES, rings);
-    return { bursts, spawned, shock };
+    return { bursts, spawned, shock, blast };
   }
   const ice = LOOK_COLORS[LOOK_ICE] as LookColors;
   const fire = LOOK_COLORS[LOOK_FIRE] as LookColors;
@@ -169,9 +171,9 @@ describe('Bursts in a look (V2)', () => {
   });
 
   it('flashes a blast, rings it to its radius in its colour and throws sparks', () => {
-    const { bursts, spawned, shock } = setup();
+    const { bursts, spawned, blast } = setup();
     bursts.lookBlast(700, 400, 90, fire);
-    expect(shock.mock.calls[0]?.slice(0, 4)).toEqual([700, 400, 90 * 1.05, fire.main]);
+    expect(blast.mock.calls[0]?.slice(0, 5)).toEqual([700, 400, 90 * 1.05, fire.main, fire.deep]);
     expect(spawned.filter((p) => p.group === FX_FLASH)).toHaveLength(2);
     expect(spawned.filter((p) => p.group === FX_SPARK).length).toBeGreaterThan(3);
   });

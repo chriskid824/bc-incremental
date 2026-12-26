@@ -20,6 +20,7 @@ import { DroneLayer, droneSize, drawKite, HIVE_DRONE_SKIN } from './drones';
 import type { KiteMotif } from './drones';
 import { FX_BUBBLE, FX_DEBRIS, FX_FLAME, FX_FLASH, FX_SPARK, FxParticles } from './fx';
 import { CONSTRUCT_COLORS, mixColor } from './palette';
+import { LightRamps } from './lightRamp';
 import { RingLayer } from './rings';
 import {
   IMPACT_BUDGET,
@@ -89,7 +90,7 @@ function pool(slots: readonly Slot[], ids?: readonly number[]): DroneViewState {
 
 function setup(looks: SwarmLooks = PLAIN_SWARM) {
   const fx = new FxParticles({ glow: tex });
-  const rings = new RingLayer();
+  const rings = new RingLayer(new LightRamps());
   const impact = vi.spyOn(rings, 'impact');
   const shock = vi.spyOn(rings, 'shock');
   let n = 0;
@@ -188,7 +189,7 @@ describe('drone fusion skins by slot (gd §5.3)', () => {
         new SwarmLayer(
           TEXTURES,
           new FxParticles({ glow: tex }),
-          new RingLayer(),
+          new RingLayer(new LightRamps()),
           swarmLooks([odd]),
         ),
     ).not.toThrow();

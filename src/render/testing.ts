@@ -67,3 +67,14 @@ export function reach(line: DrawnLine, x: number, y: number): { min: number; max
 
 /** The hottest a line gets. */
 export const hottest = (line: DrawnLine): number => Math.max(...line.points.map((p) => p.heat));
+
+/** The widest a line gets. */
+export const widest = (line: DrawnLine): number => Math.max(...line.points.map((p) => p.width));
+
+/** The middle of a ring: its points' mean, the last (where it closes on its first) left out. */
+export function middle(line: DrawnLine): { x: number; y: number } {
+  const points = line.points.slice(0, -1);
+  const mean = (of: (p: DrawnPoint) => number): number =>
+    round(points.reduce((sum, p) => sum + of(p), 0) / points.length);
+  return { x: mean((p) => p.x), y: mean((p) => p.y) };
+}
