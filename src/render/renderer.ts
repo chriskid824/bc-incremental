@@ -63,6 +63,7 @@ import { EnemyLayer } from './enemies';
 import { FxParticles } from './fx';
 import { createFxTextures } from './fxTextures';
 import { killTier, TIER_BOSS, TIER_ELITE } from './killTier';
+import { LightRamps } from './lightRamp';
 import { DEFAULT_MAGMA_LOOKS, MagmaLayer } from './magma';
 import { hudSafeArea } from './numberLayout';
 import { ARENA_COLORS, COLORS, MAGMA_COLORS } from './palette';
@@ -245,7 +246,8 @@ export class Renderer {
     options: RendererOptions,
   ) {
     const random = options.random ?? defaultRandom;
-    this.arcs = new ArcLayer(random);
+    const ramps = new LightRamps();
+    this.arcs = new ArcLayer(ramps, random);
     this.numbers = new DamageNumbers(random);
     const textures = createFxTextures();
     this.enemies = new EnemyLayer(data, textures.glow, random);

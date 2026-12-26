@@ -11,11 +11,13 @@ import type { BurnStack, Enemy } from '../sim/systems/context';
 import { makeTestData } from '../sim/testing';
 import { ArcLayer } from './arcs';
 import { FxParticles } from './fx';
+import { LightRamps } from './lightRamp';
 import { ShardParticles } from './particles';
 import { defaultRandom } from './random';
 import type { RenderRandom } from './random';
 import { RingLayer } from './rings';
 import { ScreenShake } from './shake';
+import { drawnLines } from './testing';
 
 /** What the scenes use of bursts.ts' Bursts. */
 interface BurstsLayer {
@@ -113,14 +115,12 @@ const SCENES: Readonly<Record<string, (random?: RenderRandom) => unknown>> = {
     return offsets;
   },
   arcs: (random) => {
-    const arcs = new ArcLayer(random);
+    const arcs = new ArcLayer(new LightRamps(), random);
     arcs.add(0, 0, 320, 60, 1);
     arcs.add(-200, 10, 140, -220, 2);
     arcs.update(16);
     arcs.update(50);
-    return arcs.view.context.instructions.map((i) =>
-      JSON.stringify((i.data as { path?: { instructions: unknown } }).path?.instructions),
-    );
+    return drawnLines(arcs.view);
   },
   bursts: (random) => {
     const { bursts, fx } = newBursts(random);
