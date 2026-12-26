@@ -45,9 +45,9 @@ export const HEADING_HOLD_PX = 0.01;
 
 const TRAIL_WIDTH = 9;
 /** A ribbon's light runs out into the dark this many times as wide as its trail, its haze more. */
-const RIBBON = 2.4;
-const RIBBON_HAZE = 5;
-const RIBBON_HAZE_HEAT = 0.5;
+const RIBBON = 3.2;
+const RIBBON_HAZE = 8;
+const RIBBON_HAZE_HEAT = 0.55;
 /** Its oldest end is this share narrower than its newest; a dash's goes out this far back. */
 const TRAIL_TAPER = 0.6;
 const TRAIL_REACH = 320;

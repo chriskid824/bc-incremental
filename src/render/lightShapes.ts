@@ -152,7 +152,7 @@ const STREAK_TAPER = 0.75;
 
 /**
  * The streak behind a shot at (x, y) flying at `angle`: `length` long, `width` across from dark to
- * dark and at `heat` at its head, thinning and cooling to nothing.
+ * dark and at `heat` at its head, thinning and cooling to nothing; or the haze round one.
  */
 export function streak(
   lines: LightLines,
@@ -163,10 +163,11 @@ export function streak(
   length: number,
   width: number,
   heat: number,
+  haze = false,
 ): void {
   const cos = Math.cos(angle) * length;
   const sin = Math.sin(angle) * length;
-  lines.start(color);
+  lines.start(color, haze);
   for (let i = 0; i <= STREAK_PIECES; i++) {
     const u = i / STREAK_PIECES;
     lines.to(x - cos * u, y - sin * u, width * (1 - STREAK_TAPER * u), heat * (1 - u) ** 1.4);

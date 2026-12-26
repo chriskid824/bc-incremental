@@ -48,12 +48,13 @@ const STAR_SIZE = 64;
 const SHARD_WIDTH = 16;
 const SHARD_HEIGHT = 28;
 
-/** A cone: its shard's length and width, its streak of light's, and its white core. */
+/** A cone: its shard's length and width, its streak of light's and the haze's, its white core. */
 const CONE_LENGTH = 34;
 const CONE_WIDTH = 13;
-const CONE_TRAIL = 104;
-const CONE_TRAIL_WIDTH = 22;
-const CONE_TRAIL_HEAT = 0.72;
+const CONE_TRAIL = 150;
+const CONE_TRAIL_WIDTH = 30;
+const CONE_HAZE_WIDTH = 86;
+const CONE_HAZE_HEAT = 0.42;
 const CONE_CORE = 12;
 /** 冰柱's or 稜鏡's one cone is this much bigger, in a halo of CONE_HALO. */
 export const BIG_CONE_SCALE = 2;
@@ -256,7 +257,9 @@ export class StraightShotLayer {
     const batch = this.batch;
     const trail = Math.min(CONE_TRAIL * k, way);
     if (trail > 1) {
-      streak(this.trails, c.main, x, y, angle, trail, CONE_TRAIL_WIDTH * k, CONE_TRAIL_HEAT);
+      const { trails } = this;
+      streak(trails, c.main, x, y, angle, trail, CONE_HAZE_WIDTH * k, CONE_HAZE_HEAT, true);
+      streak(trails, c.main, x, y, angle, trail, CONE_TRAIL_WIDTH * k, 1);
     }
     const haloSize = big ? CONE_HALO : CONE_SMALL_HALO;
     const halo = haloSize / GLOW_SIZE;

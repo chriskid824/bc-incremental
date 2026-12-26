@@ -238,8 +238,11 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
   const path = options.path ?? new Set<string>();
   const suggested = options.suggested ?? new Set<string>();
   const highlight = options.highlight ?? null;
-  /** A faded element's opacity attribute while a filter is on, else nothing. */
-  const fade = (lit: boolean): string => (highlight === null || lit ? '' : ' opacity="0.16"');
+  /** An element's opacity attribute: `own`, a faded one's 0.16 of it while a filter is on. */
+  const fade = (lit: boolean, own = 1): string => {
+    const opacity = highlight === null || lit ? own : own * 0.16;
+    return opacity === 1 ? '' : ` opacity="${Math.round(opacity * 1000) / 1000}"`;
+  };
   const parts: string[] = [];
   const front: string[] = [];
   const owned = new Set(model.nodes.filter((v) => v.rank > 0).map((v) => v.id));
@@ -280,17 +283,17 @@ export function renderWeb(web: AssembledWeb, model: WebModel, options: RenderOpt
             ? PALETTE.edgeOpen
             : PALETTE.edge;
     const width = edge.lit || onPath ? 11 : next ? 7 : 4;
-    const faded = fade(highlight !== null && highlight.has(edge.a) && highlight.has(edge.b));
+    const found = highlight !== null && highlight.has(edge.a) && highlight.has(edge.b);
     const xy = `x1="${n(edge.from.x)}" y1="${n(edge.from.y)}" x2="${n(edge.to.x)}" y2="${n(edge.to.y)}"`;
     // The panel's light (flowCanvas.ts) draws the lit links in the place of these.
     const cls = onPath || !(edge.lit || next) ? '' : edge.lit ? ' v3p-edge-lit' : ' v3p-edge-next';
     if (edge.lit && !onPath) {
       parts.push(
-        `<line class="v3p-edge-glow" ${xy} stroke="${color}" stroke-width="30" stroke-linecap="round" opacity="0.16"${faded}/>`,
+        `<line class="v3p-edge-glow" ${xy} stroke="${color}" stroke-width="30" stroke-linecap="round"${fade(found, 0.16)}/>`,
       );
     }
     parts.push(
-      `<line class="v3p-edge${cls}" ${xy} stroke="${color}" stroke-width="${width}"${next ? ' opacity="0.75"' : ''}${faded}/>`,
+      `<line class="v3p-edge${cls}" ${xy} stroke="${color}" stroke-width="${width}"${fade(found, next ? 0.75 : 1)}/>`,
     );
   }
 
