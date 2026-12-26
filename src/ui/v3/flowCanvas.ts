@@ -7,18 +7,31 @@
  */
 
 import type { Point } from '../../data/web/types';
+import { mix } from './badge';
 import {
   branchOf,
+  firstOf,
   flowChange,
   LIGHT_GOLD,
   onHexagon,
+  outline,
   pointOn,
   PULSE_SPEED,
   pulsesOn,
   routeTo,
   sincePulse,
+  strandSwell,
 } from './flow';
-import type { FlowChange, FlowEdge, FlowNode, SkyGlow, StrandArc, WebFlow } from './flow';
+import type {
+  Curve,
+  FlowChange,
+  FlowEdge,
+  FlowNode,
+  SkyGlow,
+  StrandArc,
+  Twin,
+  WebFlow,
+} from './flow';
 import {
   FRAME_RADIUS,
   HEAD_AT,
@@ -42,7 +55,7 @@ const FAR_CLOUDS: readonly (readonly [x: number, y: number, alpha: number, turn:
 ];
 /** How far the sky moves with the web: less, so it lies behind. */
 const SKY_DEPTH = 0.22;
-/** The clouds are drawn this small and stretched: they are soft, and large. */
+/** The clouds and the strands' glow are drawn this small and stretched, which makes them soft. */
 const HAZE_SHARE = 0.25;
 
 /** The most device pixels a canvas holds, and the most per CSS pixel. */
@@ -86,14 +99,36 @@ const MAX_BURSTS = 48;
 const MAX_MOTES = 320;
 const MAX_GLINTS = 80;
 
-/** A strand's strokes, haze to core: width in layout units, least width in pixels, alpha. */
-const STRAND_STROKES: readonly (readonly [number, number, number, boolean])[] = [
-  [32, 7, 0.03, false],
-  [23, 5, 0.04, false],
-  [15, 3.6, 0.07, false],
-  [9, 2.6, 0.2, false],
-  [5, 1.7, 0.7, false],
-  [2, 0.8, 1, true],
+/** A strand's coloured body and its white-hot core, wide where strandSwell is 1; layout units. */
+const STRAND_BODY = 4.6;
+const STRAND_CORE = 1.9;
+/** A finer thread winds round it, this far out. */
+const THREAD_OUT = 5;
+const THREAD_WIDTH = 1.3;
+const THREAD_ALPHA = 0.7;
+/** How far its body's colour is toward white, and how strong that is. */
+const STRAND_PALE = 0.5;
+const STRAND_BODY_ALPHA = 0.6;
+/** The glow round it: strokes in the small canvas, width in layout units and alpha. */
+const STRAND_GLOW: readonly (readonly [width: number, alpha: number])[] = [
+  [70, 0.025],
+  [54, 0.03],
+  [40, 0.045],
+  [27, 0.08],
+  [15, 0.16],
+];
+/** How many pieces a strand is drawn in, and a whole turn round a badge. */
+const STRAND_PIECES = 22;
+const TURN_PIECES = 44;
+/** Below this scale (the far view) a strand is plain strokes: least width in pixels, alpha. */
+const STRAND_SCALE = 0.35;
+const FAR_STROKES: readonly (readonly [px: number, alpha: number, core: boolean])[] = [
+  [7, 0.03, false],
+  [5, 0.04, false],
+  [3.6, 0.07, false],
+  [2.6, 0.2, false],
+  [1.7, 0.7, false],
+  [0.8, 1, true],
 ];
 
 interface Layer {
@@ -113,6 +148,20 @@ interface SeenNode {
   readonly way: number | null;
   /** Two strands pass it, with their own sparks. */
   readonly braided: boolean;
+}
+
+/** A strand as the canvas draws it, in layout units: its middle, and its body's and core's outlines. */
+interface StrandPath {
+  readonly middle: Path2D;
+  readonly body: Path2D;
+  readonly core: Path2D;
+  readonly thread: Path2D;
+}
+
+interface LitStrand {
+  readonly path: StrandPath;
+  readonly color: string;
+  readonly alpha: number;
 }
 
 interface Comet {
@@ -170,6 +219,29 @@ const gildReach = ({ start, end, near, far }: Gild, now: number): number =>
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
+/** 0 to 1 in `count` equal steps, both ends included. */
+const steps = (count: number): readonly number[] =>
+  Array.from({ length: count + 1 }, (_, i) => i / count);
+
+/** The strand along `middle`, which runs through `points`: `swell` times its width at each. */
+function strandPath(
+  middle: Path2D,
+  points: readonly Point[],
+  swell: (share: number) => number,
+): StrandPath {
+  const wide = (width: number): Path2D => {
+    const path = new Path2D();
+    for (const { x, y } of outline(points, (share) => width * swell(share))) path.lineTo(x, y);
+    path.closePath();
+    return path;
+  };
+  // One turn from end to end, so it meets the next strand's.
+  const thread = new Path2D();
+  const side = outline(points, (share) => 2 * THREAD_OUT * Math.sin(2 * Math.PI * share));
+  for (const { x, y } of side.slice(0, points.length)) thread.lineTo(x, y);
+  return { middle, body: wide(STRAND_BODY), core: wide(STRAND_CORE), thread };
+}
+
 function layer(doc: Document, cls: string, opaque: boolean): Layer | null {
   const canvas = doc.createElement('canvas');
   canvas.className = cls;
@@ -205,6 +277,8 @@ export class WebLight {
   private readonly comets: Comet[] = [];
   private readonly bursts: Burst[] = [];
   private motes: Mote[] = [];
+  /** The strands drawn so far of the webs shown. */
+  private readonly paths = new WeakMap<Curve | StrandArc, StrandPath>();
   /** Purchases since the last frame: their effects start on the clock of the frame that shows them. */
   private readonly changes: Purchase[] = [];
 
@@ -434,46 +508,107 @@ export class WebLight {
   }
 
   /** A link's two strands, up to `share` of the way along. */
-  private strands(
-    ctx: CanvasRenderingContext2D,
-    edge: FlowEdge,
-    share: number,
-    alpha: number,
-  ): void {
-    if (share <= 0 || edge.twin === null) return;
-    const { strands, colors } = edge.twin;
-    for (const i of [0, 1] as const) {
-      const curve = strands[i];
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.beginPath();
-      const [p0, p1, p2, p3] = curve.map((p) => this.px(p)) as [Point, Point, Point, Point];
-      ctx.moveTo(p0.x, p0.y);
-      if (share >= 1) ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-      else {
-        for (let step = 1; step <= 12; step++) {
-          const p = this.px(pointOn(curve, (share * step) / 12));
-          ctx.lineTo(p.x, p.y);
-        }
-      }
-      this.strokeStrand(ctx, colors[i], alpha);
-    }
+  private strandsOf({ twin }: FlowEdge, share: number, alpha: number): readonly LitStrand[] {
+    if (twin === null || share <= 0) return [];
+    return ([0, 1] as const).map((i) => {
+      const whole = twin.strands[i];
+      const make = (): StrandPath => {
+        const curve = share < 1 ? firstOf(whole, share) : whole;
+        const points = steps(STRAND_PIECES).map((step) => pointOn(curve, step));
+        const middle = new Path2D();
+        const [p0, p1, p2, p3] = curve;
+        middle.moveTo(p0.x, p0.y);
+        middle.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+        return strandPath(middle, points, (step) => strandSwell(step * share, twin.over === i));
+      };
+      return {
+        path: share < 1 ? make() : this.pathOf(whole, make),
+        color: twin.colors[i],
+        alpha,
+      };
+    });
   }
 
   /** A strand's way round a badge. */
-  private strandArc(ctx: CanvasRenderingContext2D, arc: StrandArc, alpha: number): void {
-    const at = this.px(arc.at);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.beginPath();
-    ctx.arc(at.x, at.y, this.span(arc.r), arc.start, arc.start + arc.turn, arc.turn < 0);
-    this.strokeStrand(ctx, arc.color, alpha);
+  private strandRound(arc: StrandArc, alpha: number): LitStrand {
+    const { at, r, start, turn, color } = arc;
+    const path = this.pathOf(arc, () => {
+      const pieces = Math.ceil((TURN_PIECES * Math.abs(turn)) / (2 * Math.PI));
+      const points = steps(pieces).map((step) => {
+        const angle = start + turn * step;
+        return { x: at.x + Math.cos(angle) * r, y: at.y + Math.sin(angle) * r };
+      });
+      const middle = new Path2D();
+      middle.arc(at.x, at.y, r, start, start + turn, turn < 0);
+      return strandPath(middle, points, () => 1);
+    });
+    return { path, color, alpha };
   }
 
-  private strokeStrand(ctx: CanvasRenderingContext2D, color: string, alpha: number): void {
-    for (const [width, least, strength, core] of STRAND_STROKES) {
-      ctx.lineWidth = this.span(width, least);
-      ctx.strokeStyle = core ? WHITE : color;
-      ctx.globalAlpha = strength * alpha;
-      ctx.stroke();
+  /** The path of a strand of the web shown, made when it first comes into view. */
+  private pathOf(strand: Curve | StrandArc, make: () => StrandPath): StrandPath {
+    let path = this.paths.get(strand);
+    if (path === undefined) {
+      path = make();
+      this.paths.set(strand, path);
+    }
+    return path;
+  }
+
+  /** Draws strands: their glow by way of the small canvas, then their bodies and their cores. */
+  private drawStrands(ctx: CanvasRenderingContext2D, strands: readonly LitStrand[]): void {
+    if (strands.length === 0) return;
+    const { box, haze } = this;
+    const k = this.scale * this.ratio;
+    const toWeb = (to: CanvasRenderingContext2D, size: number): void =>
+      to.setTransform(size, 0, 0, size, -box.x * size, -box.y * size);
+    if (this.scale < STRAND_SCALE) {
+      toWeb(ctx, k);
+      for (const [px, strength, core] of FAR_STROKES) {
+        ctx.lineWidth = px / this.scale;
+        for (const { path, color, alpha } of strands) {
+          ctx.strokeStyle = core ? WHITE : color;
+          ctx.globalAlpha = strength * alpha;
+          ctx.stroke(path.middle);
+        }
+      }
+      return;
+    }
+
+    const small = haze.ctx;
+    const { width, height } = haze.canvas;
+    small.setTransform(1, 0, 0, 1, 0, 0);
+    small.globalCompositeOperation = 'source-over';
+    small.globalAlpha = 1;
+    small.fillStyle = '#000000';
+    small.fillRect(0, 0, width, height);
+    small.globalCompositeOperation = 'lighter';
+    toWeb(small, k * HAZE_SHARE);
+    for (const [wide, strength] of STRAND_GLOW) {
+      small.lineWidth = wide;
+      for (const { path, color, alpha } of strands) {
+        small.strokeStyle = color;
+        small.globalAlpha = strength * alpha;
+        small.stroke(path.middle);
+      }
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(haze.canvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
+
+    toWeb(ctx, k);
+    ctx.lineWidth = THREAD_WIDTH;
+    for (const { path, color, alpha } of strands) {
+      const pale = mix(color, WHITE, STRAND_PALE);
+      ctx.strokeStyle = pale;
+      ctx.globalAlpha = THREAD_ALPHA * alpha;
+      ctx.stroke(path.thread);
+      ctx.fillStyle = pale;
+      ctx.globalAlpha = STRAND_BODY_ALPHA * alpha;
+      ctx.fill(path.body);
+      ctx.fillStyle = WHITE;
+      ctx.globalAlpha = alpha;
+      ctx.fill(path.core);
     }
   }
 
@@ -523,25 +658,21 @@ export class WebLight {
       this.edges.push({ edge, alpha: alpha * (0.55 + 0.45 * edge.power) });
     }
 
-    ctx.lineCap = 'butt';
-    const shown = new Map<FlowEdge, number>();
+    /** The links shown as strands, by how brightly. */
+    const wound = new Map<FlowEdge, number>();
     for (const { edge, alpha } of this.edges) {
       if (this.lighting.has(edge.key)) continue;
-      this.drawLink(ctx, edge, alpha);
-      shown.set(edge, alpha);
+      const gilding = edge.done !== null && this.gilding.has(edge.done);
+      if (edge.twin !== null && !gilding) wound.set(edge, alpha);
+      else this.beam(ctx, edge, 1, alpha);
     }
-    for (const arc of flow.arcs) {
-      const alpha = shown.get(arc.edge);
-      const gilding = arc.edge.done !== null && this.gilding.has(arc.edge.done);
-      if (alpha !== undefined && !gilding) this.strandArc(ctx, arc, alpha);
-    }
+    this.drawStrands(ctx, [
+      ...[...wound].flatMap(([edge, alpha]) => this.strandsOf(edge, 1, alpha)),
+      ...flow.arcs
+        .filter((arc) => wound.has(arc.edge))
+        .map((arc) => this.strandRound(arc, wound.get(arc.edge) as number)),
+    ]);
     for (const { node, alpha } of this.nodes) this.drawBadgeLight(ctx, node, alpha);
-  }
-
-  private drawLink(ctx: CanvasRenderingContext2D, edge: FlowEdge, alpha: number): void {
-    const gilding = edge.done !== null && this.gilding.has(edge.done);
-    if (edge.twin !== null && !gilding) this.strands(ctx, edge, 1, alpha);
-    else this.beam(ctx, edge, 1, alpha);
   }
 
   /** The light round an owned node's badge, which the SVG draws. */
@@ -607,11 +738,7 @@ export class WebLight {
     const t = now / 1000;
 
     for (const { node, alpha } of this.nodes) this.drawRays(ctx, node, alpha, t);
-    for (const arc of this.gilding.size > 0 ? flow.arcs : []) {
-      const gild = arc.edge.done === null ? undefined : this.gilding.get(arc.edge.done);
-      if (gild === undefined || gildReach(gild, now) < arc.edge.dist + arc.edge.length) continue;
-      this.strandArc(ctx, arc, 0.55 + 0.45 * arc.edge.power);
-    }
+    if (this.gilding.size > 0) this.drawStrands(ctx, this.gildedStrands(flow, now));
     for (const comet of this.comets) this.drawTrail(ctx, comet, now);
     for (const { edge, alpha } of this.edges) {
       const span = this.lighting.get(edge.key);
@@ -620,12 +747,8 @@ export class WebLight {
         this.beam(ctx, edge, share, alpha);
         continue;
       }
-      const gild = edge.done === null ? undefined : this.gilding.get(edge.done);
-      if (gild !== undefined) {
-        const share = clamp01((gildReach(gild, now) - edge.dist) / edge.length);
-        this.strands(ctx, edge, share, alpha);
-        continue;
-      }
+      if (edge.done !== null && this.gilding.has(edge.done)) continue;
+      if (edge.twin !== null) this.drawCrossing(ctx, edge, edge.twin, alpha, t);
       this.drawPulses(ctx, edge, alpha, t);
     }
     this.moveMotes(dt, t);
@@ -633,7 +756,26 @@ export class WebLight {
     for (const mote of this.motes) if (!mote.over) this.drawMote(ctx, mote);
   }
 
-  /** The signature's beat, and the slow rays behind keystones, fusion cores and ascendancies. */
+  /** The strands of the branches turning gold, as far as the gold has come. */
+  private gildedStrands(flow: WebFlow, now: number): readonly LitStrand[] {
+    const reachOf = ({ done }: FlowEdge): number => {
+      const gild = done === null ? undefined : this.gilding.get(done);
+      return gild === undefined ? -Infinity : gildReach(gild, now);
+    };
+    return [
+      ...this.edges.flatMap(({ edge, alpha }) =>
+        this.strandsOf(edge, clamp01((reachOf(edge) - edge.dist) / edge.length), alpha),
+      ),
+      ...flow.arcs
+        .filter(({ edge }) => reachOf(edge) >= edge.dist + edge.length)
+        .map((arc) => this.strandRound(arc, 0.55 + 0.45 * arc.edge.power)),
+    ];
+  }
+
+  /**
+   * The signature's beat, and the slow rays behind keystones, fusion cores, ascendancies and a
+   * finished branch's ends.
+   */
   private drawRays(ctx: CanvasRenderingContext2D, node: FlowNode, alpha: number, t: number): void {
     const at = this.px(node.at);
     if (node.from === null) {
@@ -641,11 +783,29 @@ export class WebLight {
       const { color } = node;
       this.stamp(ctx, 'halo', color, at, this.span(node.r * (6 + beat)), 0.35 + 0.4 * beat);
       this.stamp(ctx, 'rays', color, at, this.span(node.r * 6.4), 0.5 + 0.3 * beat, t / 14);
-    } else if (node.grand) {
-      const breath = 0.42 + 0.12 * Math.sin(t * 1.7 + node.dist);
-      const color = node.done ? LIGHT_GOLD : node.color;
-      this.stamp(ctx, 'rays', color, at, this.span(node.r * 5.6), breath * alpha, t / 9);
+      return;
     }
+    // A finished branch's ends shine once its gold has come.
+    const tip = node.tip && !this.gilding.has(branchOf(node.id) as string);
+    if (!node.grand && !tip) return;
+    const breath = (0.42 + 0.12 * Math.sin(t * 1.7 + node.dist)) * alpha;
+    const color = node.done ? LIGHT_GOLD : node.color;
+    if (tip) this.stamp(ctx, 'halo', color, at, this.span(node.r * 5), breath);
+    const wide = this.span(node.r * (tip ? 6.8 : 5.6));
+    this.stamp(ctx, 'rays', color, at, wide, breath * (tip ? 1.5 : 1), t / 9);
+  }
+
+  /** A glint where two strands cross, each link's in its own time. */
+  private drawCrossing(
+    ctx: CanvasRenderingContext2D,
+    edge: FlowEdge,
+    { strands, colors, over }: Twin,
+    alpha: number,
+    t: number,
+  ): void {
+    const beat = Math.max(0, Math.sin(t * 1.3 + edge.dist * 0.61)) ** 12;
+    const at = this.px(pointOn(strands[over], 0.5));
+    this.stamp(ctx, 'glint', colors[over], at, this.span(66, 14), alpha * beat);
   }
 
   private drawPulses(
@@ -664,7 +824,7 @@ export class WebLight {
     }
     // Two sparks, one on each strand, crossing halfway.
     const { strands, colors } = edge.twin;
-    const tail = 54;
+    const tail = 84;
     for (const head of pulsesOn(edge.dist, edge.length, tail, t)) {
       for (const i of [0, 1] as const) {
         const curve = strands[i];
@@ -818,22 +978,25 @@ export class WebLight {
     this.motes = kept;
     const lit = this.edges.filter(({ edge, alpha }) => alpha > 0.3 && !this.lighting.has(edge.key));
     if (lit.length === 0) return;
-    const wanted = Math.min(MAX_GLINTS, 6 + lit.length * 1.6);
+    // A finished branch sheds the most.
+    const gold = lit.filter(({ edge }) => edge.done !== null);
+    const wanted = Math.min(MAX_GLINTS, 6 + lit.length * 1.6 + gold.length * 3);
     // Each lives about a second, so this many a second keeps `wanted` of them up.
     let births = wanted * dt;
     while (glints < wanted && this.random() < births) {
       births -= 1;
       glints++;
+      const from = gold.length > 0 && this.random() < 0.65 ? gold : lit;
       this.motes.push(
-        this.glint((lit[Math.floor(this.random() * lit.length)] as SeenEdge).edge, t),
+        this.glint((from[Math.floor(this.random() * from.length)] as SeenEdge).edge, t),
       );
     }
   }
 
-  /** A glint leaving a link: beside the pulse on it, if there is one. */
+  /** A glint leaving a link: beside the pulse on it, if there is one; a gold one from all along it. */
   private glint(edge: FlowEdge, t: number): Mote {
     const { random } = this;
-    const head = pulsesOn(edge.dist, edge.length, 0, t)[0];
+    const head = edge.done === null ? pulsesOn(edge.dist, edge.length, 0, t)[0] : undefined;
     const s = head ?? random() * edge.length;
     const share = edge.length === 0 ? 0 : s / edge.length;
     const angle = random() * Math.PI * 2;
@@ -934,9 +1097,8 @@ export class WebLight {
       const gild: Gild = { start: settled + 90, end: settled + 90 + GILD_MS, near, far };
       this.gilding.set(branch, gild);
       // The gold ends in a burst at each of the branch's ends.
-      const passed = new Set(nodes.map((node) => node.from));
       for (const node of nodes) {
-        if (passed.has(node.id)) continue;
+        if (!node.tip) continue;
         const share = far === near ? 1 : (node.dist - near) / (far - near);
         this.burst(node, gild.start + GILD_MS * share, 2, LIGHT_GOLD);
       }

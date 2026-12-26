@@ -6,9 +6,11 @@ import { emptyProgress } from '../../meta/web';
 import type { AccountProgress, CharacterProgress } from '../../meta/web';
 import {
   branchOf,
+  firstOf,
   flowChange,
   LIGHT_GOLD,
   onHexagon,
+  outline,
   pointOn,
   PULSE_GAP,
   PULSE_SPEED,
@@ -16,9 +18,10 @@ import {
   routeTo,
   sincePulse,
   skyGlows,
+  strandSwell,
   webFlow,
 } from './flow';
-import type { FlowEdge, WebFlow } from './flow';
+import type { Curve, FlowEdge, WebFlow } from './flow';
 import { webModel } from './model';
 import { boardColor } from './render';
 
@@ -126,6 +129,31 @@ describe('a finished branch', () => {
     expect(flow.arcs).toEqual([]);
   });
 
+  it('ends at its tips: its nodes the light goes on from to no other of its own', () => {
+    const flow = flowOf(FULL);
+    const nodes = [...flow.nodes.values()];
+    const tips = nodes.filter(({ tip }) => tip).map(({ id }) => id);
+    expect(tips.length).toBeGreaterThan(0);
+    for (const { id, dist } of nodes) {
+      const onward = (web.neighbours.get(id) ?? []).some(
+        (next) => branchOf(next) === BRANCH && (flow.nodes.get(next)?.dist ?? 0) > dist,
+      );
+      expect(tips.includes(id)).toBe(branchOf(id) === BRANCH && !onward);
+    }
+    const short = flowOf({ ...FULL, [first]: (FULL[first] as number) - 1 });
+    expect([...short.nodes.values()].some(({ tip }) => tip)).toBe(false);
+  });
+
+  it('has strands that take turns to pass over each other', () => {
+    const { edges } = flowOf(FULL);
+    const pairs = edges.flatMap((edge) => {
+      const before = edges.find((other) => other.b === edge.a);
+      return before === undefined ? [] : [[before.twin?.over, edge.twin?.over]];
+    });
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const pair of pairs) expect([...pair].sort()).toEqual([0, 1]);
+  });
+
   it('has strands that swap sides on each link and run on past each badge', () => {
     const flow = flowOf(FULL);
     for (const edge of flow.edges) {
@@ -175,6 +203,42 @@ describe('a fusion', () => {
     near(meeting?.points.at(-1) as Point, view?.at as Point);
     const away = (meeting?.points ?? []).map((p) => apart(p, view?.at as Point));
     expect(away).toEqual([...away].sort((p, q) => q - p));
+  });
+});
+
+describe('a strand', () => {
+  const curve: Curve = [
+    { x: 0, y: 0 },
+    { x: 40, y: -30 },
+    { x: 60, y: 50 },
+    { x: 100, y: 10 },
+  ];
+
+  it('swells where it passes over the other, thins where it passes under, and joins the next evenly', () => {
+    for (const over of [true, false]) {
+      expect(strandSwell(0, over)).toBeCloseTo(1);
+      expect(strandSwell(1, over)).toBeCloseTo(1);
+    }
+    expect(strandSwell(0.5, true)).toBeGreaterThan(1.5);
+    expect(strandSwell(0.5, false)).toBeLessThan(0.8);
+  });
+
+  it('can be drawn part of the way, as while its branch turns gold', () => {
+    for (const share of [0.2, 0.7, 1]) {
+      for (const u of [0, 0.3, 1])
+        near(pointOn(firstOf(curve, share), u), pointOn(curve, share * u));
+    }
+  });
+
+  it('has an outline as wide at each point as asked', () => {
+    const points = [0, 0.25, 0.5, 0.75, 1].map((u) => pointOn(curve, u));
+    const edge = outline(points, (share) => 2 + 6 * share);
+    expect(edge).toHaveLength(2 * points.length);
+    points.forEach((at, i) => {
+      const [left, right] = [edge[i], edge[edge.length - 1 - i]] as [Point, Point];
+      expect(apart(left, right)).toBeCloseTo(2 + 1.5 * i, 6);
+      near({ x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 }, at);
+    });
   });
 });
 

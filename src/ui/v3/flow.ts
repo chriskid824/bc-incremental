@@ -41,6 +41,8 @@ export interface FlowNode {
   readonly from: string | null;
   /** On a finished branch. */
   readonly done: boolean;
+  /** The end of a finished branch: the light goes on from it to no other node of the branch. */
+  readonly tip: boolean;
   /** A keystone, a fusion's core or an ascendancy's last node: bought once, and shown as such. */
   readonly grand: boolean;
 }
@@ -52,6 +54,8 @@ export type Curve = readonly [Point, Point, Point, Point];
 export interface Twin {
   readonly colors: readonly [string, string];
   readonly strands: readonly [Curve, Curve];
+  /** The one that passes over the other: along a chain they take turns. */
+  readonly over: 0 | 1;
 }
 
 export interface FlowEdge {
@@ -172,11 +176,19 @@ export function webFlow(web: AssembledWeb, model: WebModel): WebFlow {
   }
 
   const done = finishedBranches(web, new Map([...views].map(([id, v]) => [id, v.rank])));
+  // The nodes the light goes on from, to another of their branch.
+  const passed = new Set<string>();
+  for (const { a, b } of lit) {
+    const [da, db] = [dist.get(a), dist.get(b)];
+    if (da === undefined || db === undefined || branchOf(a) !== branchOf(b)) continue;
+    passed.add(da <= db ? a : b);
+  }
   const nodes = new Map<string, FlowNode>();
   for (const [id, d] of dist) {
     const view = views.get(id) as NodeView;
     const tier = TIER_OF[view.kind];
     const branch = branchOf(id);
+    const finished = branch !== null && done.has(branch);
     nodes.set(id, {
       id,
       at: view.at,
@@ -187,7 +199,8 @@ export function webFlow(web: AssembledWeb, model: WebModel): WebFlow {
       power: powerOf(view),
       dist: d,
       from: from.get(id) ?? null,
-      done: branch !== null && done.has(branch),
+      done: finished,
+      tip: finished && !passed.has(id),
       grand: tier === 'keystone' || view.kind === 'core',
     });
   }
@@ -335,7 +348,7 @@ function braid(twins: readonly TwinLink[]): {
       return strandCurve(link, on, from[on], past, to[past]);
     };
     const strands: readonly [Curve, Curve] = [strand(side), strand(side === 1 ? -1 : 1)];
-    edges.set(twin, { ...link, twin: { colors, strands } });
+    edges.set(twin, { ...link, twin: { colors, strands, over: side === 1 ? 0 : 1 } });
   }
   const arcs = joints.map(({ twin, start, turn, strand }) => ({
     at: twin.link.to,
@@ -481,6 +494,44 @@ export function pointOn(curve: Curve, u: number): Point {
     x: w0 * p0.x + w1 * p1.x + w2 * p2.x + w3 * p3.x,
     y: w0 * p0.y + w1 * p1.y + w2 * p2.y + w3 * p3.y,
   };
+}
+
+/** The first `share` of `curve`, as a curve of its own. */
+export function firstOf(curve: Curve, share: number): Curve {
+  const [p0, p1, p2, p3] = curve;
+  const on = (p: Point, q: Point): Point => ({
+    x: p.x + (q.x - p.x) * share,
+    y: p.y + (q.y - p.y) * share,
+  });
+  const [a, b, c] = [on(p0, p1), on(p1, p2), on(p2, p3)];
+  const [d, e] = [on(a, b), on(b, c)];
+  return [p0, a, d, on(d, e)];
+}
+
+/**
+ * How wide a strand is a share `u` of the way along its link, over its width beside a badge: it
+ * swells where it passes over the other and thins where it passes under, so the two read as wound.
+ */
+export function strandSwell(u: number, over: boolean): number {
+  const crossing = Math.sin(Math.PI * u) ** 4;
+  return over ? 1 + 1.3 * crossing : 1 - 0.3 * crossing;
+}
+
+/** The outline of a line through `points`, `width(share)` wide at each: down one side, back up the other. */
+export function outline(
+  points: readonly Point[],
+  width: (share: number) => number,
+): readonly Point[] {
+  const last = points.length - 1;
+  const sides = ([1, -1] as const).map((side) =>
+    points.map((at, i) => {
+      const before = points[Math.max(0, i - 1)] as Point;
+      const after = points[Math.min(last, i + 1)] as Point;
+      const half = (side * width(i / last)) / (2 * lengthOf(before, after));
+      return { x: at.x - (after.y - before.y) * half, y: at.y + (after.x - before.x) * half };
+    }),
+  );
+  return [...(sides[0] as Point[]), ...(sides[1] as Point[]).reverse()];
 }
 
 /** The point of a pointy-top hexagon's outline (circumradius `r`, centred on 0, 0) at `angle`. */
