@@ -1,7 +1,8 @@
 /**
  * The shot pool's straight shots on every character run (V2; Hoshi 2026-11-30: 「彈幕…也都沒
  * 特效」), drawn between their last two ticks' positions as additive particles on the effect
- * sprite sheet, rebuilt each frame:
+ * sprite sheet, each on a streak of light in the renderer's trails (src/render/lightShapes.ts),
+ * rebuilt each frame:
  *
  * - A fan's cones (霜晶's signature, gd §1.3: ShotPoolState.round from 1): each a cluster of ice
  *   shards in a halo with a frost trail, pointing where they fly, so a volley reads as a bundle of
@@ -26,6 +27,8 @@ import type { ShotPoolState } from '../sim';
 import { LOOK_BARRAGE, LOOK_COLORS, LOOK_ICE, shotLook } from './effectLooks';
 import type { LookColors, SourceLooks } from './effectLooks';
 import { packColor } from './fx';
+import type { LightLines } from './lightLines';
+import { streak } from './lightShapes';
 import { mixColor } from './palette';
 import { shotSourceAt, shotTagsAt } from './simViews';
 import { SpriteBatch } from './spriteBatch';
@@ -36,22 +39,21 @@ export const STRAIGHT = 0;
 export const SINGLE_CONE_FORM = 1;
 /** Shots the pool holds at most (PROJECTILE_CAP, src/sim/caps.ts), and sprites a shot draws. */
 const SHOT_SLOTS = 512;
-/** The most a shot draws: 冰柱's or 稜鏡's one cone, 8 sprites and its tail's 4 glints. */
-const SPRITES_PER_SHOT = 12;
+/** The most a shot draws: 冰柱's or 稜鏡's one cone, 7 sprites and its tail's 4 glints. */
+const SPRITES_PER_SHOT = 11;
 
 /** Texture sizes in pixels (src/render/fxTextures.ts). */
 const GLOW_SIZE = 64;
 const STAR_SIZE = 64;
-const STREAK_LENGTH = 64;
-const STREAK_HEIGHT = 16;
 const SHARD_WIDTH = 16;
 const SHARD_HEIGHT = 28;
 
-/** A cone: its shard's length and width, its trail's, and its white core. */
+/** A cone: its shard's length and width, its streak of light's, and its white core. */
 const CONE_LENGTH = 34;
 const CONE_WIDTH = 13;
-const CONE_TRAIL = 60;
-const CONE_TRAIL_WIDTH = 10;
+const CONE_TRAIL = 104;
+const CONE_TRAIL_WIDTH = 22;
+const CONE_TRAIL_HEAT = 0.72;
 const CONE_CORE = 12;
 /** 冰柱's or 稜鏡's one cone is this much bigger, in a halo of CONE_HALO. */
 export const BIG_CONE_SCALE = 2;
@@ -84,18 +86,18 @@ const CONE_TAIL = [
   { back: 0.75, size: 0.46, alpha: 0.42 },
   { back: 1, size: 0.32, alpha: 0.25 },
 ] as const;
-/** The tail's reach, in cone trails (CONE_TRAIL). */
-const TAIL_REACH = 1.6;
+/** The tail's reach, in arena units (twice that for the one big cone). */
+const TAIL_REACH = 96;
 
-/** A barrage bullet: its trail, its halo and its core. */
-const BULLET_TRAIL = 34;
-const BULLET_TRAIL_WIDTH = 7;
+/** A barrage bullet: its streak of light, its halo and its core. */
+const BULLET_TRAIL = 62;
+const BULLET_TRAIL_WIDTH = 15;
 const BULLET_HALO = 20;
 const BULLET_CORE = 9;
 
 /** Any other small shot. */
-const BOLT_TRAIL = 28;
-const BOLT_TRAIL_WIDTH = 6;
+const BOLT_TRAIL = 52;
+const BOLT_TRAIL_WIDTH = 13;
 const BOLT_HALO = 16;
 const BOLT_CORE = 7;
 
@@ -106,7 +108,6 @@ const ROUND_MASK = ROUND_SLOTS - 1;
 /** The effect sheet's frames the layer draws with (FxTextures, src/render/fxTextures.ts). */
 export interface StraightShotTextures {
   readonly glow: Texture;
-  readonly streak: Texture;
   readonly shard: Texture;
   readonly star: Texture;
 }
@@ -119,6 +120,8 @@ export class StraightShotLayer {
 
   constructor(
     private readonly tex: StraightShotTextures,
+    /** Takes the streaks of light, in the frame it has open at update. */
+    private readonly trails: LightLines,
     private readonly looks: SourceLooks,
   ) {
     this.batch = new SpriteBatch('straight-shots', tex.glow, 'add', SHOT_SLOTS * SPRITES_PER_SHOT);
@@ -253,16 +256,7 @@ export class StraightShotLayer {
     const batch = this.batch;
     const trail = Math.min(CONE_TRAIL * k, way);
     if (trail > 1) {
-      batch.add(
-        this.tex.streak,
-        1,
-        x,
-        y,
-        angle,
-        trail / STREAK_LENGTH,
-        (CONE_TRAIL_WIDTH * k) / STREAK_HEIGHT,
-        packColor(c.main, 0.55),
-      );
+      streak(this.trails, c.main, x, y, angle, trail, CONE_TRAIL_WIDTH * k, CONE_TRAIL_HEAT);
     }
     const haloSize = big ? CONE_HALO : CONE_SMALL_HALO;
     const halo = haloSize / GLOW_SIZE;
@@ -309,7 +303,7 @@ export class StraightShotLayer {
     const core = (CONE_CORE * k) / GLOW_SIZE;
     batch.add(this.tex.glow, 0.5, x, y, 0, core, core, packColor(0xffffff, 0.9));
     // The frost tail last: the batch adds light, so the order it is drawn in does not show.
-    const tailLength = Math.min(CONE_TRAIL * k * TAIL_REACH, way);
+    const tailLength = Math.min(TAIL_REACH * k, way);
     for (let i = 0; i < CONE_TAIL.length; i++) {
       const glint = CONE_TAIL[i] as (typeof CONE_TAIL)[number];
       const back = tailLength * glint.back;
@@ -328,7 +322,7 @@ export class StraightShotLayer {
     }
   }
 
-  /** A small shot in colours `c`: a streak behind, a halo and a core. */
+  /** A small shot in colours `c`: a streak of light behind, a halo and a core. */
   private small(
     x: number,
     y: number,
@@ -342,18 +336,7 @@ export class StraightShotLayer {
   ): void {
     const batch = this.batch;
     const trail = Math.min(trailLength, way);
-    if (trail > 1) {
-      batch.add(
-        this.tex.streak,
-        1,
-        x,
-        y,
-        angle,
-        trail / STREAK_LENGTH,
-        trailWidth / STREAK_HEIGHT,
-        packColor(c.main, 0.7),
-      );
-    }
+    if (trail > 1) streak(this.trails, c.main, x, y, angle, trail, trailWidth, 1);
     const halo = haloSize / GLOW_SIZE;
     batch.add(this.tex.glow, 0.5, x, y, 0, halo, halo, packColor(c.main, 0.6));
     const core = coreSize / GLOW_SIZE;

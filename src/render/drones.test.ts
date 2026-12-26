@@ -24,6 +24,10 @@ import {
   moveHeading,
 } from './drones';
 import type { DroneFrame, EnemyLocator, EnemySpot } from './drones';
+import { LightLines } from './lightLines';
+import { LightRamps } from './lightRamp';
+import { frameOf, hottest, widest } from './testing';
+import type { DrawnLine } from './testing';
 
 interface Slot {
   readonly kind?: number;
@@ -173,10 +177,9 @@ describe('TrailRing', () => {
     expect([ring.x(0), ring.y(0), ring.x(1), ring.y(1)]).toEqual([3, 4, 1, 2]);
   });
 
-  it('keeps the newest K = 5 positions, newest first, as it wraps', () => {
-    expect(TRAIL_TICKS).toBe(5);
+  it('keeps the newest K positions, newest first, as it wraps', () => {
     const ring = new TrailRing();
-    for (let tick = 1; tick <= 13; tick++) {
+    for (let tick = 1; tick <= 3 * TRAIL_TICKS - 2; tick++) {
       ring.sample(tick, tick, -tick);
       const held = Math.min(tick, TRAIL_TICKS);
       expect(ring.size).toBe(held);
@@ -196,7 +199,10 @@ describe('TrailRing', () => {
     expectNear(points(ring, 'y'), [-30, -20, -10, 0]);
     ring.sample(20, 200, 0);
     expect(ring.size).toBe(TRAIL_TICKS);
-    expectNear(points(ring, 'x'), [200, 190, 180, 170, 160]);
+    expectNear(
+      points(ring, 'x'),
+      Array.from({ length: TRAIL_TICKS }, (_, age) => 200 - 10 * age),
+    );
   });
 
   it('starts over on a tick back in time, as in a new run, and when cleared', () => {
@@ -266,30 +272,33 @@ describe('DroneLayer', () => {
   const renderer = { generateTexture: () => Texture.WHITE } as unknown as Renderer;
   const noEnemies: EnemyLocator = { positionOf: () => null };
 
-  /** The layer's children in draw order: trails, brackets, kites. */
-  function parts(layer: DroneLayer): {
-    trails: ParticleContainer;
+  const ramps = new LightRamps();
+  /** A layer, its brackets and kites, and an update that gives the ribbons it drew. */
+  function setup(): {
+    layer: DroneLayer;
     brackets: Graphics;
     kites: ParticleContainer;
+    update: (...frame: Parameters<DroneLayer['update']>) => DrawnLine[];
   } {
-    const [trails, brackets, kites] = layer.view.children as [
-      ParticleContainer,
-      Graphics,
-      ParticleContainer,
-    ];
-    return { trails, brackets, kites };
+    const trails = new LightLines(ramps, 'test');
+    const layer = new DroneLayer(renderer, trails);
+    const [brackets, kites] = layer.view.children as [Graphics, ParticleContainer];
+    const update = (...args: Parameters<DroneLayer['update']>): DrawnLine[] =>
+      frameOf(trails, () => layer.update(...args));
+    return { layer, brackets, kites, update };
   }
+  /** Points a ribbon goes through behind its kite: all but the head and its two dark ends. */
+  const behind = (ribbon: DrawnLine | undefined): number => (ribbon?.points.length ?? 3) - 3;
 
   /** DroneLayer.update reads only the DroneFrame part of the run's state. */
   const sim = (tick: number, slots: readonly Slot[]): SimState =>
     frame(tick, slots) as unknown as SimState;
 
   it('draws each kite between its last two ticks by alpha, nose along that move', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
-    const { kites } = parts(layer);
+    const { kites, update } = setup();
     const dash = { mode: DRONE_DASH, prevX: 1000, prevY: 540, x: 1010, y: 530, targetId: 7 };
     for (const alpha of [0, 0.25, 1]) {
-      layer.update(sim(10, [dash]), alpha, noEnemies);
+      update(sim(10, [dash]), alpha, noEnemies);
       expect(kites.particleChildren).toHaveLength(1);
       const kite = kites.particleChildren[0];
       expect(kite?.x).toBeCloseTo(1000 + 10 * alpha, 9);
@@ -299,17 +308,18 @@ describe('DroneLayer', () => {
   });
 
   it('draws each kite at its row size about its centre, its trail as wide, and uploads a changed size (E4)', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
-    const { trails, kites } = parts(layer);
+    const { kites, update } = setup();
     const uploads = vi.spyOn(kites, 'update');
     const big = { mode: DRONE_DASH, prevX: 1000, prevY: 540, x: 1010, y: 540, size: 1.8 };
     const plain = { mode: DRONE_DASH, prevX: 900, prevY: 540, x: 910, y: 540 };
-    layer.update(sim(1, [big, plain]), 0.5, noEnemies);
+    const ribbons = update(sim(1, [big, plain]), 0.5, noEnemies);
     const [a, b] = kites.particleChildren;
     expect([a?.scaleX, a?.scaleY, b?.scaleX, b?.scaleY]).toEqual([1.8, 1.8, 1, 1]);
     // Its anchor, the kite's centre, stays where it is drawn: the size grows the kite about it.
     expect([a?.x, a?.y, a?.anchorX, a?.anchorY]).toEqual([1005, 540, b?.anchorX, b?.anchorY]);
-    expect(trails.particleChildren.map((streak) => streak.scaleY)).toEqual([9 / 16, 9 / 16]);
+    expect(ribbons.map((ribbon) => ribbon.haze)).toEqual([true, false, true, false]);
+    const [bigHaze, bigCore, plainHaze, plainCore] = ribbons.map(widest);
+    expect([bigHaze, bigCore]).toEqual([plainHaze, plainCore]);
     // The same sizes a tick on upload nothing; the kites swapped, each sprite's size changes.
     uploads.mockClear();
     const on = (slot: typeof big | typeof plain): Slot => ({
@@ -317,16 +327,15 @@ describe('DroneLayer', () => {
       prevX: slot.x,
       x: slot.x + 10,
     });
-    layer.update(sim(2, [on(big), on(plain)]), 0.5, noEnemies);
+    update(sim(2, [on(big), on(plain)]), 0.5, noEnemies);
     expect(uploads).not.toHaveBeenCalled();
-    layer.update(sim(3, [plain, big]), 0.5, noEnemies);
+    update(sim(3, [plain, big]), 0.5, noEnemies);
     expect(uploads).toHaveBeenCalledTimes(1);
     expect(kites.particleChildren.map((kite) => kite.scaleX)).toEqual([1, 1.8]);
   });
 
   it('points docked kites outward, draws no turret among the kites, and drops the kite of a drone gone', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
-    const { kites } = parts(layer);
+    const { layer, kites, update } = setup();
     const docked = [0, 120, 240].map((degrees) => {
       const a = (degrees * Math.PI) / 180;
       const x = CENTER.x + DOCK * Math.cos(a);
@@ -335,22 +344,21 @@ describe('DroneLayer', () => {
     });
     const [a, b, c] = docked as [Slot, Slot, Slot];
     const turret = { kind: DRONE_KIND_TURRET, mode: DRONE_FIXED, x: CENTER.x + 90, y: CENTER.y };
-    layer.update(sim(1, [a, b, c, turret]), 0.5, noEnemies);
+    update(sim(1, [a, b, c, turret]), 0.5, noEnemies);
     expect(kites.particleChildren).toHaveLength(3);
     [0, 120, 240].forEach((degrees, i) =>
       expectAngle(kites.particleChildren[i]?.rotation ?? NaN, (degrees * Math.PI) / 180),
     );
     expect(layer.dockedShare).toBe(1);
     // One of the three out: the share HiveCoreView's comb follows.
-    layer.update(sim(2, [a, { ...b, mode: DRONE_DASH }, c, turret]), 0.5, noEnemies);
+    update(sim(2, [a, { ...b, mode: DRONE_DASH }, c, turret]), 0.5, noEnemies);
     expect(layer.dockedShare).toBeCloseTo(2 / 3, 12);
-    layer.update(sim(3, [a, c]), 0.5, noEnemies);
+    update(sim(3, [a, c]), 0.5, noEnemies);
     expect(kites.particleChildren).toHaveLength(2);
   });
 
   it('brackets each enemy a drone dashes at, where the enemy layer drew it, and no other', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
-    const { brackets } = parts(layer);
+    const { brackets, update } = setup();
     const spots = new Map<number, EnemySpot>([
       [7, { x: 1200, y: 600, radius: 10 }],
       [9, { x: 300, y: 300, radius: 20 }],
@@ -360,7 +368,7 @@ describe('DroneLayer', () => {
     const toSeven = { mode: DRONE_DASH, targetId: 7, x: 1000, y: 540 };
     const home = { mode: DRONE_RETURN, targetId: 9, x: 980, y: 540 };
     const toGone = { mode: DRONE_DASH, targetId: 8, x: 990, y: 540 };
-    layer.update(sim(5, [toSeven, home, toGone]), 1, enemies);
+    update(sim(5, [toSeven, home, toGone]), 1, enemies);
     expect(brackets.context.instructions).toHaveLength(1);
     const box = brackets.getLocalBounds();
     expect((box.minX + box.maxX) / 2).toBeCloseTo(1200, 6);
@@ -369,13 +377,12 @@ describe('DroneLayer', () => {
     expect(box.width).toBeGreaterThanOrEqual(2 * (10 + 5));
     expect(box.width).toBeLessThanOrEqual(2 * (10 + 5) + 4);
     // None once no drone dashes at an enemy that has a view.
-    layer.update(sim(6, [{ ...toSeven, mode: DRONE_RETURN }, home, toGone]), 1, enemies);
+    update(sim(6, [{ ...toSeven, mode: DRONE_RETURN }, home, toGone]), 1, enemies);
     expect(brackets.context.instructions).toHaveLength(0);
   });
 
   it('adds one trail point per sim tick at any speed, and starts over after reset (a new run)', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
-    const { trails, brackets, kites } = parts(layer);
+    const { layer, brackets, kites, update } = setup();
     /** A drone dashing +10 px a tick along x, as of sim tick `tick`. */
     const at = (tick: number): Slot => ({
       mode: DRONE_DASH,
@@ -385,40 +392,67 @@ describe('DroneLayer', () => {
       targetId: 7,
     });
     const enemies: EnemyLocator = { positionOf: () => ({ x: 1300, y: 540, radius: 10 }) };
-    layer.update(sim(1, [at(1)]), 0.5, enemies);
-    expect(trails.particleChildren).toHaveLength(1);
+    /** The points behind the kite in its haze and in its ribbon, as of `tick` at `alpha`. */
+    const points = (tick: number, alpha: number): number[] =>
+      update(sim(tick, [at(tick)]), alpha, enemies).map(behind);
+    expect(points(1, 0.5)).toEqual([1, 1]);
     // Another frame of the same tick (1×) adds nothing.
-    layer.update(sim(1, [at(1)]), 0.9, enemies);
-    expect(trails.particleChildren).toHaveLength(1);
-    // A frame four ticks on (4×): the ticks it skipped fill in, K points at most.
-    layer.update(sim(5, [at(5)]), 0.5, enemies);
-    expect(trails.particleChildren).toHaveLength(TRAIL_TICKS);
+    expect(points(1, 0.9)).toEqual([1, 1]);
+    // A frame four ticks on (4×): the ticks it skipped fill in; K points at most.
+    expect(points(5, 0.5)).toEqual([5, 5]);
+    expect(points(40, 0.5)).toEqual([TRAIL_TICKS, TRAIL_TICKS]);
     expect(brackets.context.instructions).toHaveLength(1);
     layer.reset();
-    expect(trails.particleChildren).toHaveLength(0);
     expect(kites.particleChildren).toHaveLength(0);
     expect(brackets.context.instructions).toHaveLength(0);
     expect(layer.dockedShare).toBe(1);
     // The next run's drone 1, from tick 1 again: one point.
-    layer.update(sim(1, [at(1)]), 0.5, enemies);
-    expect(trails.particleChildren).toHaveLength(1);
+    expect(points(1, 0.5)).toEqual([1, 1]);
   });
 
-  it('draws the trail from the kite back through the last 5 ticks, fading with age', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
-    const { trails } = parts(layer);
-    for (let tick = 1; tick <= 7; tick++) {
+  it('draws the ribbon from the kite back through its last ticks, thinning and cooling, in a wider haze', () => {
+    const { update } = setup();
+    let ribbons: DrawnLine[] = [];
+    for (let tick = 1; tick <= TRAIL_TICKS + 2; tick++) {
       const x = 1000 + 10 * tick;
       const slot = { mode: DRONE_DASH, x, y: 540, prevX: x - 10, prevY: 540 };
-      layer.update(sim(tick, [slot]), 0.5, noEnemies);
+      ribbons = update(sim(tick, [slot]), 0.5, noEnemies);
     }
-    const streaks = trails.particleChildren;
-    expect(streaks).toHaveLength(TRAIL_TICKS);
+    const [haze, core] = ribbons as [DrawnLine, DrawnLine];
+    expect([haze.haze, core.haze]).toEqual([true, false]);
+    expect(widest(haze)).toBeGreaterThan(widest(core));
     // The newest piece starts at the drawn kite, halfway past the last tick's position.
-    expect(streaks[0]?.x).toBeCloseTo(1065, 9);
-    const alphas = streaks.map((streak) => streak.color >>> 24);
-    expect(alphas).toEqual([...alphas].sort((a, b) => b - a));
-    expect(new Set(alphas).size).toBe(TRAIL_TICKS);
+    const points = core.points.slice(1, -1);
+    expect([points[0]?.x, points[0]?.y]).toEqual([1155, 540]);
+    expect(points[0]?.heat).toBe(1);
+    expect(points.at(-1)?.heat).toBe(0);
+    for (let i = 1; i < points.length; i++) {
+      const [newer, older] = [points[i - 1], points[i]] as [
+        (typeof points)[number],
+        (typeof points)[number],
+      ];
+      expect(older.x).toBeLessThan(newer.x);
+      expect(older.heat).toBeLessThan(newer.heat);
+      expect(older.width).toBeLessThan(newer.width);
+    }
+  });
+
+  it('draws no ribbon behind a drone at rest, a faint one behind a short move, and goes out within a dash', () => {
+    const { update } = setup();
+    const still = { mode: DRONE_HOVER, x: 1000, y: 540 };
+    expect(update(sim(1, [still]), 0.5, noEnemies)).toEqual([]);
+    // 12 px so far.
+    const slow = { mode: DRONE_DASH, prevX: 1000, prevY: 540, x: 1012, y: 540 };
+    const [, faint] = update(sim(2, [slow]), 1, noEnemies) as [DrawnLine, DrawnLine];
+    expect(hottest(faint)).toBeCloseTo(0.3, 2);
+    // 100 px a tick: dark by some 320 px back, not 14 ticks.
+    let fast: DrawnLine[] = [];
+    for (let tick = 3; tick <= 20; tick++) {
+      const x = 1000 + 100 * tick;
+      fast = update(sim(tick, [{ mode: DRONE_DASH, prevX: x - 100, x, y: 540 }]), 1, noEnemies);
+    }
+    const lit = (fast[1] as DrawnLine).points.filter((p) => p.heat > 0.05).map((p) => p.x);
+    expect(Math.max(...lit) - Math.min(...lit)).toBeLessThanOrEqual(320);
   });
 });
 
@@ -448,8 +482,8 @@ describe('a guard on its orbit (攔截守衛, DRONE_GUARD, E5)', () => {
   });
 
   it('draws a guard’s kite at its position on its orbit, between its last two ticks, nose along the orbit, not at a dock', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
-    const kites = layer.view.children[2] as ParticleContainer;
+    const layer = new DroneLayer(renderer, new LightLines(new LightRamps(), 'test'));
+    const kites = layer.view.getChildByLabel('drone-kites') as ParticleContainer;
     const a0 = 0.3;
     const a1 = 0.3 + Math.PI / 60;
     const docked = { mode: DRONE_DOCKED, x: CENTER.x + DOCK, y: CENTER.y };

@@ -66,6 +66,7 @@ import { FloorLight } from './floorLight';
 import { FxParticles } from './fx';
 import { createFxTextures } from './fxTextures';
 import { killTier, TIER_BOSS, TIER_ELITE } from './killTier';
+import { LightLines } from './lightLines';
 import { LightRamps } from './lightRamp';
 import { DEFAULT_MAGMA_LOOKS, MagmaLayer } from './magma';
 import { hudSafeArea } from './numberLayout';
@@ -138,6 +139,8 @@ const DISCHARGE_FROM = FORMATION_RADIUS;
 const DISCHARGE_RING_RADIUS = 52;
 /** How far its current runs off over the floor from there (FloorLight.sear). */
 const DISCHARGE_SEAR_RADIUS = 78;
+/** Points the trails hold in a frame: a full swarm, a full shot pool and every bomb and slash. */
+const TRAIL_POINTS = 12000;
 /** A ward's break: a small ring this much wider than the enemy, white as the shell it was. */
 const WARD_BREAK_SCALE = 1.5;
 const WARD_BREAK_WIDTH = 3;
@@ -167,6 +170,8 @@ export class Renderer {
   private readonly rings: RingLayer;
   /** What the skills leave on the floor and the wide zones' rims; only on a character run. */
   private readonly floor: FloorLight | null;
+  /** The light behind what flies: drones, shots, bombs and slashes. */
+  private readonly trails: LightLines;
   private readonly fx: FxParticles;
   /** Flames of burning enemies, drawn under the crowd. */
   private readonly flames: FxParticles;
@@ -270,6 +275,8 @@ export class Renderer {
     const look = options.character ?? null;
     const floor = new FloorLight(ramps, random);
     this.floor = look === null ? null : floor;
+    const trails = new LightLines(ramps, 'trails', TRAIL_POINTS);
+    this.trails = trails;
     this.playerRings = look === null ? null : new PlayerRingsLayer();
     this.circuitLights =
       look?.arena === 'lightning'
@@ -284,12 +291,12 @@ export class Renderer {
     const swarmLook = hive && look !== null ? swarmLooks(slotSkins(look)) : null;
     this.drones = hive
       ? swarmLook === null
-        ? new DroneLayer(app.renderer, textures.streak)
-        : new DroneLayer(app.renderer, textures.streak, swarmDroneSkin(swarmLook))
+        ? new DroneLayer(app.renderer, trails)
+        : new DroneLayer(app.renderer, trails, swarmDroneSkin(swarmLook))
       : spirits || summons
         ? new DroneLayer(
             app.renderer,
-            textures.streak,
+            trails,
             spirits && look.construct === 'magmaCore' ? BLAST_SPIRIT_SKIN : HIVE_DRONE_SKIN,
           )
         : null;
@@ -298,9 +305,9 @@ export class Renderer {
     // 熔核's 餘燼彈) in their looks (V2).
     this.poolShots =
       hive || summons
-        ? new PoolShotLayer(textures)
+        ? new PoolShotLayer(textures, trails)
         : look !== null
-          ? new PoolShotLayer(textures, this.sourceLooks)
+          ? new PoolShotLayer(textures, trails, this.sourceLooks)
           : null;
     this.construct =
       look !== null && look.construct !== 'hive' ? new ConstructCoreView(look.construct) : null;
@@ -315,6 +322,7 @@ export class Renderer {
             this.fx,
             this.rings,
             floor,
+            trails,
             {
               frost: fusionSkin(look, 'ice') !== null,
               poison: fusionSkin(look, 'poison')?.accent ?? DEFAULT_MAGMA_LOOKS.poison,
@@ -329,8 +337,8 @@ export class Renderer {
     this.slashes =
       look === null
         ? null
-        : new SlashLayer(textures.streak, fusionSkin(look, 'crit')?.accent ?? MAGMA_COLORS.slash);
-    this.bloodTrails = look === null ? null : new SlashLayer(textures.streak, BLOOD_TRAIL_COLOR);
+        : new SlashLayer(trails, fusionSkin(look, 'crit')?.accent ?? MAGMA_COLORS.slash);
+    this.bloodTrails = look === null ? null : new SlashLayer(trails, BLOOD_TRAIL_COLOR);
     const sourceLooks = this.sourceLooks;
     this.zones =
       look === null
@@ -344,7 +352,8 @@ export class Renderer {
             floor,
             random,
           );
-    this.straightShots = look === null ? null : new StraightShotLayer(textures, sourceLooks);
+    this.straightShots =
+      look === null ? null : new StraightShotLayer(textures, trails, sourceLooks);
     if (look !== null) this.numbers.setHitColor(hitNumberColor(look));
     // An M1 run has no bullet and no shield: on M1 data neither layer exists.
     const v3 = data.waves.v3 !== undefined;
@@ -380,15 +389,15 @@ export class Renderer {
       // The orbs and the combo arc, over the core.
       ...(this.playerRings === null ? [] : [this.playerRings.airView]),
       ...(this.playerShield === null ? [] : [this.playerShield.view]),
-      // The drones fly over the core and under the shots (docs/v3 C5 design §13.2).
+      // The light behind all that flies, then the drones: over the core and under the shots
+      // (docs/v3 C5 design §13.2).
+      this.trails.view,
       ...(this.drones === null ? [] : [this.drones.view]),
       this.projectiles.view,
       ...(this.straightShots === null ? [] : [this.straightShots.view]),
       ...(this.poolShots === null ? [] : [this.poolShots.view]),
       ...(this.bullets === null ? [] : [this.bullets.view]),
       ...(this.magma === null ? [] : [this.magma.airView]),
-      ...(this.slashes === null ? [] : [this.slashes.view]),
-      ...(this.bloodTrails === null ? [] : [this.bloodTrails.view]),
       this.arcs.view,
       this.fx.view,
       this.shards.view,
@@ -417,6 +426,7 @@ export class Renderer {
     this.circuitLights?.clear();
     this.rings.clear();
     this.floor?.clear();
+    this.trails.clear();
     this.fx.clear();
     this.flames.clear();
     this.shards.clear();
@@ -624,6 +634,7 @@ export class Renderer {
     );
     this.aimEmbers(state);
     this.floor?.begin();
+    this.trails.begin();
     this.enemies.update(state.enemies, state.tick, alpha, dt, this.bursts);
     if (this.segmentLines === null && state.segments.lines.length > 0) {
       this.segmentLines = this.makeSegmentLines();
@@ -664,6 +675,7 @@ export class Renderer {
     );
     this.slashes?.update(dt);
     this.bloodTrails?.update(dt);
+    this.trails.end();
     this.arcs.update(dt);
     this.circuitLights?.update(dt);
     this.rings.update(dt);

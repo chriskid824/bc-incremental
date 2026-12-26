@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { LightLines } from './lightLines';
 import { LightRamps } from './lightRamp';
-import { crackleRing, dashRing, hazeRing, lightRing, ringPoints, waverRing } from './lightShapes';
-import { drawnLines, hottest, middle, reach, widest } from './testing';
+import {
+  crackleRing,
+  dashRing,
+  hazeRing,
+  lightRing,
+  ringPoints,
+  streak,
+  waverRing,
+} from './lightShapes';
+import { frameOf, hottest, middle, reach, widest } from './testing';
 import type { DrawnLine } from './testing';
 
 const ramps = new LightRamps();
 
 function shown(draw: (lines: LightLines) => void): DrawnLine[] {
   const lines = new LightLines(ramps, 'test');
-  lines.begin();
-  draw(lines);
-  lines.end();
-  return drawnLines(lines.view);
+  return frameOf(lines, () => draw(lines));
 }
 
 describe('rings of light', () => {
@@ -75,5 +80,20 @@ describe('rings of light', () => {
       expect(reach(inner, 0, 0).min).toBeCloseTo(50, 1);
       expect(reach(inner, 0, 0).max).toBeCloseTo(50, 1);
     }
+  });
+});
+
+describe('a streak of light', () => {
+  it('runs back from the shot along its flight, hot and wide at its head, thin and dark at its end', () => {
+    const angle = Math.atan2(3, 4);
+    const [line] = shown((g) => streak(g, 0xffffff, 100, 200, angle, 50, 12, 0.8)) as [DrawnLine];
+    const points = line.points.slice(1, -1);
+    const [head, end] = [points[0], points.at(-1)];
+    expect([head?.x, head?.y, head?.width]).toEqual([100, 200, 12]);
+    expect(head?.heat).toBeCloseTo(0.8, 2);
+    // 50 back: 40 left and 30 up.
+    expect([end?.x, end?.y, end?.heat]).toEqual([60, 170, 0]);
+    expect(end?.width).toBeLessThan(12 / 3);
+    for (const p of points) expect((p.x - 100) * 3).toBeCloseTo((p.y - 200) * 4, 2);
   });
 });

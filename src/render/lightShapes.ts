@@ -1,8 +1,8 @@
 /**
- * Rings drawn as lines of light (src/render/lightLines.ts): a whole ring, brighter on one side; one
- * that wavers like a flame's edge or crackles like an arc; a soft haze round one; and dashes along
- * one. src/render/rings.ts and src/render/auraRing.ts build their rings from them. Each adds its
- * line or lines to the frame `lines` is drawing.
+ * Shapes drawn as lines of light (src/render/lightLines.ts): a whole ring, brighter on one side; one
+ * that wavers like a flame's edge or crackles like an arc; a soft haze round one; dashes along one;
+ * and the streak behind a shot. src/render/rings.ts and src/render/auraRing.ts build their rings
+ * from them. Each adds its line or lines to the frame `lines` is drawing.
  */
 
 import { hash01 } from './constructs/shared';
@@ -144,4 +144,32 @@ export function dashRing(
     }
     lines.stop();
   }
+}
+
+/** Pieces a streak is drawn in, and how much thinner it is at its end. */
+const STREAK_PIECES = 3;
+const STREAK_TAPER = 0.75;
+
+/**
+ * The streak behind a shot at (x, y) flying at `angle`: `length` long, `width` across from dark to
+ * dark and at `heat` at its head, thinning and cooling to nothing.
+ */
+export function streak(
+  lines: LightLines,
+  color: number,
+  x: number,
+  y: number,
+  angle: number,
+  length: number,
+  width: number,
+  heat: number,
+): void {
+  const cos = Math.cos(angle) * length;
+  const sin = Math.sin(angle) * length;
+  lines.start(color);
+  for (let i = 0; i <= STREAK_PIECES; i++) {
+    const u = i / STREAK_PIECES;
+    lines.to(x - cos * u, y - sin * u, width * (1 - STREAK_TAPER * u), heat * (1 - u) ** 1.4);
+  }
+  lines.stop();
 }

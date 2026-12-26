@@ -19,6 +19,8 @@ import {
   turnToward,
 } from './drones';
 import type { DroneFrame, EnemyLocator, EnemySpot } from './drones';
+import { LightLines } from './lightLines';
+import { LightRamps } from './lightRamp';
 
 interface Slot {
   readonly kind?: number;
@@ -162,6 +164,8 @@ describe('turret barrels', () => {
 describe('turrets in the drone layer', () => {
   /** The layer bakes its textures through generateTexture only; any texture stands in for them. */
   const renderer = { generateTexture: () => Texture.WHITE } as unknown as Renderer;
+  /** What the drones' ribbons go to; a turret leaves none. */
+  const trails = new LightLines(new LightRamps(), 'test');
   /** DroneLayer.update reads only the DroneFrame part of the run's state. */
   const sim = (tick: number, slots: readonly Slot[]): SimState =>
     frame(tick, slots) as unknown as SimState;
@@ -169,13 +173,12 @@ describe('turrets in the drone layer', () => {
     layer.view.getChildByLabel(label) as ParticleContainer;
 
   it('draws each turret as a base in its seat facing out, its barrel aimed at its last target and recoiling', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
+    const layer = new DroneLayer(renderer, trails);
     const [kites, bases, barrels] = ['drone-kites', 'turret-bases', 'turret-barrels'].map((label) =>
       part(layer, label),
     ) as [ParticleContainer, ParticleContainer, ParticleContainer];
     // The kites keep their place under the turrets; the spirits' kites (C5.7) go over them.
     expect(layer.view.children.map((child) => child.label)).toEqual([
-      'drone-trails',
       'drone-brackets',
       'drone-kites',
       'turret-bases',
@@ -214,7 +217,7 @@ describe('turrets in the drone layer', () => {
   });
 
   it('draws a base and a barrel per turret, drops a turret gone, and forgets them at reset', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
+    const layer = new DroneLayer(renderer, trails);
     const bases = part(layer, 'turret-bases');
     const barrels = part(layer, 'turret-barrels');
     const turret = (x: number): Slot => ({ kind: DRONE_KIND_TURRET, mode: DRONE_FIXED, x, y: 540 });
@@ -232,7 +235,7 @@ describe('turrets in the drone layer', () => {
 
   it('draws a sentry (E8) as an icicle where it stands, not as a turret or a kite, and clears it at reset', () => {
     // Planted bugs: the sentry left undrawn, drawn as a turret or a kite, or kept after reset.
-    const layer = new DroneLayer(renderer, Texture.WHITE);
+    const layer = new DroneLayer(renderer, trails);
     const [kites, spirits, bases, icicles] = [
       'drone-kites',
       'spirit-kites',
@@ -261,7 +264,7 @@ describe('turrets in the drone layer', () => {
   });
 
   it('starts the next run’s turrets afresh at reset: out from the core and home, whatever the last run’s aimed at', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
+    const layer = new DroneLayer(renderer, trails);
     const barrels = part(layer, 'turret-barrels');
     const seat = { kind: DRONE_KIND_TURRET, mode: DRONE_FIXED, x: CENTER.x, y: CENTER.y - 90 };
     const enemies = locator(new Map([[7, { x: CENTER.x + 200, y: seat.y, radius: 20 }]]));

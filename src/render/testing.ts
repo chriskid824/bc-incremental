@@ -1,6 +1,7 @@
 /** Test helpers for the lines of light (src/render/lightLines.ts); the game imports none of it. */
 
 import type { Mesh, MeshGeometry } from 'pixi.js';
+import type { LightLines } from './lightLines';
 
 /** A point of a drawn line: where, how wide across (from dark to dark) and how hot. */
 export interface DrawnPoint {
@@ -57,6 +58,14 @@ export function drawnLines(view: Mesh): DrawnLine[] {
     (lines[lines.length - 1] as { points: DrawnPoint[] }).points.push(point(last));
   }
   return lines;
+}
+
+/** The lines one frame of `draw` leaves in `lines`. */
+export function frameOf(lines: LightLines, draw: () => void): DrawnLine[] {
+  lines.begin();
+  draw();
+  lines.end();
+  return drawnLines(lines.view);
 }
 
 /** The nearest and the farthest a line's points lie from (x, y). */

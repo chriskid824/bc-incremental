@@ -21,6 +21,7 @@ import type { KiteMotif } from './drones';
 import { FloorLight } from './floorLight';
 import { FX_BUBBLE, FX_DEBRIS, FX_FLAME, FX_FLASH, FX_SPARK, FxParticles } from './fx';
 import { CONSTRUCT_COLORS, mixColor } from './palette';
+import { LightLines } from './lightLines';
 import { LightRamps } from './lightRamp';
 import { RingLayer } from './rings';
 import {
@@ -362,7 +363,7 @@ describe('a drone’s size (蜂后, 巨像: the engine may add a size row later)
   });
 
   it('scales the kite by it', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
+    const layer = new DroneLayer(renderer, new LightLines(new LightRamps(), 'test'));
     const kites = layer.view.getChildByLabel('drone-kites') as ParticleContainer;
     layer.update(sim(pool([{}, { x: CENTER.x - 43, size: 1.5 }]), 2), 1, noEnemies);
     expect(kites.particleChildren.map((p) => p.scaleX)).toEqual([1, 1.5]);

@@ -1,25 +1,27 @@
 /**
  * 斬擊線 (docs/v3/game-design-v3.md §4.6, §11.6): the 'slash' event's cut from (x1, y1) to
- * (x2, y2), `width` wide, as a white line of 暴擊's low-chroma light (#FFF4D6) that snaps out
+ * (x2, y2), `width` wide, as a white-hot line of 暴擊's low-chroma light (#FFF4D6) that snaps out
  * from its start in SLASH_GROW_MS, then thins and fades. 火暴「爆斬」 draws one from each
- * explosion, the crit outer's 斬首線 one from each crit. Three additive streak sprites a slash
- * (a wide glow, the blade and its white edge), pooled and capped at SLASH_CAP: a new slash past
- * the cap takes the oldest one's place, so the newest cut always shows.
+ * explosion, the crit outer's 斬首線 one from each crit. Each is a blade of light, wide in its
+ * middle and drawn out to a point at both ends, in a soft haze (src/render/lightLines.ts, the
+ * renderer's trails). At most SLASH_CAP show: a new slash past the cap takes the oldest one's
+ * place, so the newest cut always shows.
  */
 
-import { Particle, ParticleContainer } from 'pixi.js';
-import type { Texture } from 'pixi.js';
-import { packColor } from './fx';
+import type { LightLines } from './lightLines';
 import { MAGMA_COLORS } from './palette';
 import { ageStep } from './timing';
 
 export const SLASH_CAP = 12;
 export const SLASH_MS = 300;
 const SLASH_GROW_MS = 60;
-/** Streak texture size in pixels (src/render/fxTextures.ts). */
-const STREAK_LENGTH = 64;
-const STREAK_HEIGHT = 16;
-const SPRITES_PER_SLASH = 3;
+/** How far along a blade its points lie, and its width at each, as a share of its widest. */
+const BLADE_AT = [0, 0.08, 0.25, 0.55, 0.82, 0.95, 1] as const;
+const BLADE_WIDTH = [0.12, 0.42, 0.85, 1, 0.7, 0.35, 0.1] as const;
+/** The blade's light and its haze: how many times the slash's width they are across, dark to dark. */
+const BLADE = 1.9;
+const HAZE = 5;
+const HAZE_HEAT = 0.6;
 
 /** How far along its line a slash `ageMs` old reaches, 0 to 1: out in SLASH_GROW_MS. */
 export function slashReach(ageMs: number): number {
@@ -48,24 +50,15 @@ interface Slash {
 }
 
 export class SlashLayer {
-  readonly view: ParticleContainer;
   private readonly slashes: Slash[] = [];
-  private readonly sprites: Particle[] = [];
   /** The oldest live slash: the next to be replaced once the layer is full. */
   private oldest = 0;
-  private drawn = 0;
 
   constructor(
-    private readonly streak: Texture,
+    /** Takes the blades, in the frame it has open at update. */
+    private readonly trails: LightLines,
     private readonly color: number = MAGMA_COLORS.slash,
-  ) {
-    this.view = new ParticleContainer({
-      label: 'slashes',
-      texture: streak,
-      dynamicProperties: { position: true, rotation: true, color: true, vertex: true },
-    });
-    this.view.blendMode = 'add';
-  }
+  ) {}
 
   /** Live slashes. */
   get size(): number {
@@ -93,74 +86,43 @@ export class SlashLayer {
   clear(): void {
     this.slashes.length = 0;
     this.oldest = 0;
-    this.view.particleChildren.length = 0;
-    this.drawn = 0;
-    this.view.update();
   }
 
   update(dtMs: number): void {
-    const children = this.view.particleChildren;
-    let n = 0;
-    let dirty = false;
-    for (let i = 0; i < this.slashes.length; i++) {
-      const slash = this.slashes[i] as Slash;
+    for (const slash of this.slashes) {
       slash.ageMs += ageStep(dtMs, slash.fresh);
       slash.fresh = false;
-      const reach = slashReach(slash.ageMs);
-      const alpha = slashAlpha(slash.ageMs);
-      if (alpha <= 0) continue;
-      const dx = slash.x2 - slash.x1;
-      const dy = slash.y2 - slash.y1;
-      const length = Math.sqrt(dx * dx + dy * dy) * reach;
-      if (length < 1) continue;
-      // The streak's head is its bright end: at the tip of the cut, pointing along it.
-      const hx = slash.x1 + dx * reach;
-      const hy = slash.y1 + dy * reach;
-      const rotation = Math.atan2(dy, dx);
-      const sx = length / STREAK_LENGTH;
-      const thin = 0.4 + 0.6 * alpha;
-      for (let k = 0; k < SPRITES_PER_SLASH; k++) {
-        const widthShare = LAYER_WIDTH[k] as number;
-        const color = LAYER_COLOR[k] as number;
-        const a = LAYER_ALPHA[k] as number;
-        let sprite = this.sprites[n];
-        if (sprite === undefined) {
-          sprite = new Particle({ texture: this.streak, anchorX: 1, anchorY: 0.5 });
-          this.sprites.push(sprite);
-        }
-        sprite.x = hx;
-        sprite.y = hy;
-        sprite.rotation = rotation;
-        sprite.scaleX = sx;
-        sprite.scaleY = (slash.width * widthShare * thin) / STREAK_HEIGHT;
-        sprite.color = packColor(color === -1 ? this.color : color, a * alpha);
-        if (children[n] !== sprite) {
-          children[n] = sprite;
-          dirty = true;
-        }
-        n++;
-      }
+      const heat = slashAlpha(slash.ageMs);
+      const thin = 0.4 + 0.6 * heat;
+      this.blade(slash, slash.width * HAZE * thin, HAZE_HEAT * heat, true);
+      this.blade(slash, slash.width * BLADE * thin, heat, false);
     }
     // Expired slashes leave the list; the ring of the oldest restarts at the front.
     let kept = 0;
-    for (let i = 0; i < this.slashes.length; i++) {
-      const slash = this.slashes[i] as Slash;
+    for (const slash of this.slashes) {
       if (slash.ageMs < SLASH_MS) this.slashes[kept++] = slash;
     }
     if (kept !== this.slashes.length) {
       this.slashes.length = kept;
       this.oldest = 0;
     }
-    if (n !== this.drawn) {
-      children.length = n;
-      this.drawn = n;
-      dirty = true;
+  }
+
+  /** The part of a slash's line it has reached, `width` across at its widest. */
+  private blade(slash: Slash, width: number, heat: number, haze: boolean): void {
+    if (heat <= 0) return;
+    const { trails } = this;
+    const reach = slashReach(slash.ageMs);
+    trails.start(this.color, haze);
+    for (let i = 0; i < BLADE_AT.length; i++) {
+      const u = reach * (BLADE_AT[i] as number);
+      trails.to(
+        slash.x1 + (slash.x2 - slash.x1) * u,
+        slash.y1 + (slash.y2 - slash.y1) * u,
+        width * (BLADE_WIDTH[i] as number),
+        heat,
+      );
     }
-    if (dirty) this.view.update();
+    trails.stop();
   }
 }
-
-/** A slash's sprites, glow to edge: share of its width, colour (−1: the layer's), alpha. */
-const LAYER_WIDTH: readonly number[] = [1.6, 0.7, 0.25];
-const LAYER_COLOR: readonly number[] = [-1, -1, 0xffffff];
-const LAYER_ALPHA: readonly number[] = [0.35, 0.9, 1];

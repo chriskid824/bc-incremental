@@ -6,8 +6,12 @@ import { PROJECTILE_CAP } from '../sim/caps';
 import { MOTION_HOMING, MOTION_LOB, MOTION_STRAIGHT } from '../sim/systems/shots';
 import { LOOK_COLORS, LOOK_FIRE, LOOK_ICE, SourceLooks } from './effectLooks';
 import type { LookColors } from './effectLooks';
+import { LightLines } from './lightLines';
+import { LightRamps } from './lightRamp';
 import { CONSTRUCT_COLORS } from './palette';
-import { HOMING, PoolShotLayer, SHOT_SLOTS, ShotTrails } from './poolShots';
+import { HOMING, PoolShotLayer, SHOT_SLOTS, SHOT_TRAIL_TICKS, ShotTrails } from './poolShots';
+import { frameOf } from './testing';
+import type { DrawnLine } from './testing';
 
 interface Shot {
   readonly id: number;
@@ -107,6 +111,41 @@ describe('ShotTrails', () => {
     expect(rows(trails)).toEqual([[4, 30, 6, 40, 8]]);
   });
 
+  it('keeps the way each shot has flown, SHOT_TRAIL_TICKS back at most, bends and skipped ticks too', () => {
+    const trails = new ShotTrails();
+    /** Shot `id`'s positions at the ticks before, newest first. */
+    const back = (id: number): number[][] => {
+      const k = Array.from({ length: trails.size }, (_, i) => trails.id(i)).indexOf(id);
+      return Array.from({ length: trails.trailLength(k) }, (_, age) => [
+        trails.backX(k, age),
+        trails.backY(k, age),
+      ]);
+    };
+    sample(trails, 1, [
+      { id: 1, x: 0, y: 0 },
+      { id: 2, x: 500, y: 500 },
+    ]);
+    expect(back(2)).toEqual([]);
+    sample(trails, 2, [
+      { id: 1, x: 10, y: 0 },
+      { id: 2, x: 500, y: 510 },
+    ]);
+    // 1 has ended, so 2 moves down a slot; it turned, and the frame skipped a tick.
+    sample(trails, 4, [{ id: 2, x: 520, y: 510 }]);
+    expect(back(2)).toEqual([
+      [510, 510],
+      [500, 510],
+      [500, 500],
+    ]);
+    for (let tick = 5; tick < 20; tick++) sample(trails, tick, [{ id: 2, x: tick, y: 0 }]);
+    expect(back(2)).toEqual(Array.from({ length: SHOT_TRAIL_TICKS }, (_, age) => [18 - age, 0]));
+    // A frame that skipped more ticks than it keeps: all along the last line.
+    sample(trails, 39, [{ id: 2, x: 219, y: 0 }]);
+    expect(back(2)).toEqual(
+      Array.from({ length: SHOT_TRAIL_TICKS }, (_, age) => [209 - 10 * age, 0]),
+    );
+  });
+
   it('draws only the homing shots, and starts over on a tick back in time and when cleared', () => {
     const trails = new ShotTrails();
     sample(trails, 5, [
@@ -149,43 +188,63 @@ describe('ShotTrails', () => {
 });
 
 describe('PoolShotLayer', () => {
-  /** The layer draws with the effect sheet's glow and streak; any texture stands in for them. */
-  const textures = { glow: Texture.WHITE, streak: Texture.WHITE };
-  /** Its particles as [x, y, anchorX]: a streak is anchored at its front end, a glow centered. */
-  const drawn = (layer: PoolShotLayer): number[][] =>
-    layer.view.particleChildren.map((particle) => [particle.x, particle.y, particle.anchorX]);
+  /** The layer draws with the effect sheet's glow; any texture stands in for it. */
+  const textures = { glow: Texture.WHITE };
+  const ramps = new LightRamps();
+  function setup(looks?: SourceLooks) {
+    const ribbons = new LightLines(ramps, 'test');
+    const layer = new PoolShotLayer(textures, ribbons, looks);
+    const update = (...args: Parameters<PoolShotLayer['update']>): DrawnLine[] =>
+      frameOf(ribbons, () => layer.update(...args));
+    /** Its sprites as [x, y]. */
+    const drawn = (): number[][] => layer.view.particleChildren.map(({ x, y }) => [x, y]);
+    return { layer, update, drawn };
+  }
+  /** Where a ribbon's points lie, its dark ends left out. */
+  const along = (ribbon: DrawnLine | undefined): number[][] =>
+    (ribbon?.points.slice(1, -1) ?? []).map(({ x, y }) => [x, y]);
 
-  it('draws each homing shot between its last two ticks by alpha: a streak along its move, a halo and a head', () => {
-    const layer = new PoolShotLayer(textures);
-    // New this tick: a halo and a head where it is, and no streak.
-    layer.update(pool([{ id: 1, x: 100, y: 100 }]), 1, 10, 0.25);
-    expect(drawn(layer)).toEqual([
-      [100, 100, 0.5],
-      [100, 100, 0.5],
+  it('draws each homing shot between its last two ticks by alpha: a halo and a head, on a ribbon back the way it flew', () => {
+    const { update, drawn } = setup();
+    // New this tick: a halo and a head where it is, and no ribbon.
+    expect(update(pool([{ id: 1, x: 100, y: 100 }]), 1, 10, 0.25)).toEqual([]);
+    expect(drawn()).toEqual([
+      [100, 100],
+      [100, 100],
     ]);
     // A tick later it is 10 right; the straight shot beside it is the projectile layer's.
     const moved = pool([
       { id: 1, x: 110, y: 100 },
       { id: 2, x: 5, y: 5, motion: MOTION_STRAIGHT },
     ]);
-    layer.update(moved, 2, 11, 0.25);
-    expect(drawn(layer)).toEqual([
-      [102.5, 100, 1],
-      [102.5, 100, 0.5],
-      [102.5, 100, 0.5],
+    const straight = update(moved, 2, 11, 0.25);
+    expect(drawn()).toEqual([
+      [102.5, 100],
+      [102.5, 100],
     ]);
-    expect(layer.view.particleChildren[0]?.rotation).toBe(0);
-    // Up and left the next tick: the streak turns with the move.
-    layer.update(pool([{ id: 1, x: 100, y: 90 }]), 1, 12, 1);
-    expect(drawn(layer)).toEqual([
-      [100, 90, 1],
-      [100, 90, 0.5],
-      [100, 90, 0.5],
+    expect(straight.map(along)).toEqual([
+      [
+        [102.5, 100],
+        [100, 100],
+      ],
     ]);
-    expect(layer.view.particleChildren[0]?.rotation).toBeCloseTo(-0.75 * Math.PI, 12);
+    // Up and left the next tick: the ribbon bends where it turned, cooling and thinning.
+    const [bent] = update(pool([{ id: 1, x: 100, y: 90 }]), 1, 12, 1);
+    expect(drawn()).toEqual([
+      [100, 90],
+      [100, 90],
+    ]);
+    expect(along(bent)).toEqual([
+      [100, 90],
+      [110, 100],
+      [100, 100],
+    ]);
+    const lit = (bent as DrawnLine).points.slice(1, -1);
+    expect(lit[0]?.heat).toBe(1);
+    expect(lit.map((p) => p.heat)).toEqual(lit.map((p) => p.heat).sort((a, b) => b - a));
     // Gone from the pool: nothing drawn.
-    layer.update(pool([]), 0, 13, 0.5);
-    expect(drawn(layer)).toEqual([]);
+    expect(update(pool([]), 0, 13, 0.5)).toEqual([]);
+    expect(drawn()).toEqual([]);
   });
 
   it('draws each shot in its look with source looks (V2), in the hive’s green without', () => {
@@ -202,26 +261,25 @@ describe('PoolShotLayer', () => {
       layer.view.particleChildren.map((particle) => rgbOf(particle.color));
     const fire = LOOK_COLORS[LOOK_FIRE] as LookColors;
     const ice = LOOK_COLORS[LOOK_ICE] as LookColors;
-    const looks = new PoolShotLayer(textures, new SourceLooks('magmaCore'));
+    const looks = setup(new SourceLooks('magmaCore'));
     looks.update(shots, 2, 10, 1, sources);
-    expect(tints(looks)).toEqual([fire.main, fire.light, ice.main, ice.light]);
-    const hive = new PoolShotLayer(textures);
+    expect(tints(looks.layer)).toEqual([fire.main, fire.light, ice.main, ice.light]);
+    const hive = setup();
     hive.update(shots, 2, 10, 1, sources);
     const green = CONSTRUCT_COLORS.hive;
-    expect(tints(hive)).toEqual([green.main, green.cellCenter, green.main, green.cellCenter]);
+    expect(tints(hive.layer)).toEqual([green.main, green.cellCenter, green.main, green.cellCenter]);
   });
 
   it('forgets every shot at reset: the next frame draws a shot where it is', () => {
-    const layer = new PoolShotLayer(textures);
-    layer.update(pool([{ id: 4, x: 0, y: 0 }]), 1, 30, 0.5);
-    layer.update(pool([{ id: 4, x: 20, y: 0 }]), 1, 31, 0.5);
-    expect(layer.view.particleChildren).toHaveLength(3);
+    const { layer, update, drawn } = setup();
+    update(pool([{ id: 4, x: 0, y: 0 }]), 1, 30, 0.5);
+    expect(update(pool([{ id: 4, x: 20, y: 0 }]), 1, 31, 0.5)).toHaveLength(1);
     layer.reset();
-    expect(layer.view.particleChildren).toHaveLength(0);
-    layer.update(pool([{ id: 4, x: 40, y: 0 }]), 1, 32, 0.5);
-    expect(drawn(layer)).toEqual([
-      [40, 0, 0.5],
-      [40, 0, 0.5],
+    expect(drawn()).toEqual([]);
+    expect(update(pool([{ id: 4, x: 40, y: 0 }]), 1, 32, 0.5)).toEqual([]);
+    expect(drawn()).toEqual([
+      [40, 0],
+      [40, 0],
     ]);
   });
 });

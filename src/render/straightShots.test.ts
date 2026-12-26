@@ -15,6 +15,8 @@ import {
   SourceLooks,
 } from './effectLooks';
 import type { LookColors } from './effectLooks';
+import { LightLines } from './lightLines';
+import { LightRamps } from './lightRamp';
 import {
   BIG_CONE_SCALE,
   CONE_FLANKS,
@@ -22,9 +24,10 @@ import {
   STRAIGHT,
   StraightShotLayer,
 } from './straightShots';
+import { drawnLines, widest } from './testing';
+import type { DrawnLine, DrawnPoint } from './testing';
 
 const glow = new Texture();
-const streak = new Texture();
 const shard = new Texture();
 const star = new Texture();
 
@@ -87,17 +90,32 @@ const POISON = 3;
 const CONE = TAG.hit | TAG.projectile | TAG.cold;
 const BULLET = TAG.hit | TAG.projectile;
 
+const ramps = new LightRamps();
+
 function setup() {
+  const trails = new LightLines(ramps, 'test');
   const layer = new StraightShotLayer(
-    { glow, streak, shard, star },
+    { glow, shard, star },
+    trails,
     new SourceLooks('frostCrystal'),
   );
   /** Draws `shots` after tick `tick` at `alpha`; returns the sprites drawn. */
   const draw = (shots: readonly Shot[], tick = 100, alpha = 1): readonly Particle[] => {
+    trails.begin();
     layer.update(pool(shots), shots.length, tick, alpha, SOURCES);
+    trails.end();
     return layer.view.particleChildren as Particle[];
   };
-  return { layer, draw };
+  /** The streaks of light of the last draw. */
+  const streaks = (): DrawnLine[] => drawnLines(trails.view);
+  return { layer, draw, streaks };
+}
+
+/** A streak's head, and how far back its light goes. */
+const headOf = (streak: DrawnLine | undefined): DrawnPoint => streak?.points[1] as DrawnPoint;
+function lengthOf(streak: DrawnLine | undefined): number {
+  const [head, end] = [headOf(streak), streak?.points.at(-2) as DrawnPoint];
+  return Math.hypot(head.x - end.x, head.y - end.y);
 }
 
 /** The colour (0xRRGGBB) of a sprite's packColor tint (BGR, alpha on top). */
@@ -115,35 +133,33 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
       x: s,
       tags: CONE,
     }));
-    // One round of 512 cones: a trail, a halo, two smaller shards, the shard, a core and the
-    // tail's four glints each.
-    expect(draw(full)).toHaveLength(PROJECTILE_CAP * 10);
+    // One round of 512 cones: a halo, two smaller shards, the shard, a core and the tail's four
+    // glints each.
+    expect(draw(full)).toHaveLength(PROJECTILE_CAP * 9);
   });
 
   it('draws only the straight shots: the homing and lobbed ones are other layers’', () => {
     const { draw } = setup();
     expect(draw([{ motion: MOTION_HOMING }, { motion: MOTION_LOB }])).toHaveLength(0);
-    expect(draw([{ motion: MOTION_HOMING }, {}, { motion: MOTION_LOB }])).toHaveLength(3);
+    expect(draw([{ motion: MOTION_HOMING }, {}, { motion: MOTION_LOB }])).toHaveLength(2);
   });
 
   it('draws a fan’s cone as a cluster of ice shards pointing where it flies, with a frost trail, a halo and a white core', () => {
-    const { draw } = setup();
+    const { draw, streaks } = setup();
     const ice = colorsOf(LOOK_ICE);
     const round = [-1, 0, 1].map((k) => ({ round: 4, vx: 20, vy: k * 4, tags: CONE }));
     const sprites = draw(round);
-    // Six sprites a cone, then its frost tail's four glints.
-    expect(sprites).toHaveLength(30);
-    const [trail, halo, left, right, body, core] = sprites as Particle[];
-    expect([trail, halo, left, right, body, core].map((p) => p?.texture)).toEqual([
-      streak,
+    // Five sprites a cone, then its frost tail's four glints.
+    expect(sprites).toHaveLength(27);
+    const [halo, left, right, body, core] = sprites as Particle[];
+    expect([halo, left, right, body, core].map((p) => p?.texture)).toEqual([
       glow,
       shard,
       shard,
       shard,
       glow,
     ]);
-    expect(tintsOf([trail, halo, left, right, body, core] as Particle[])).toEqual([
-      ice.main,
+    expect(tintsOf([halo, left, right, body, core] as Particle[])).toEqual([
       ice.main,
       ice.main,
       ice.main,
@@ -153,7 +169,12 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
     // The shard's long axis is its texture's y: a quarter turn past the flight, here up −y.
     const flight = Math.atan2(-4, 20);
     expect(body?.rotation).toBeCloseTo(flight + Math.PI / 2, 12);
-    expect(trail?.rotation).toBeCloseTo(flight, 12);
+    // Its streak of light runs back from it along the flight.
+    expect(streaks()).toHaveLength(3);
+    const [trail] = streaks() as [DrawnLine];
+    const [head, end] = [headOf(trail), trail.points.at(-2) as DrawnPoint];
+    expect([head.x, head.y]).toEqual([500, 400]);
+    expect(Math.atan2(head.y - end.y, head.x - end.x)).toBeCloseTo(flight, 4);
     // The smaller shards sit behind it, one either side, turned a little outward, and smaller.
     for (const [flank, at] of [
       [left, CONE_FLANKS[0]],
@@ -169,7 +190,7 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
       expect(flank?.scaleY).toBeCloseTo((body?.scaleY ?? 0) * at.size, 12);
     }
     // Its frost tail: star glints back along the flight, each further back, smaller and dimmer.
-    const tail = sprites.slice(6, 10) as Particle[];
+    const tail = sprites.slice(5, 9) as Particle[];
     expect(tail.map((p) => p.texture)).toEqual([star, star, star, star]);
     const behind = tail.map((p) => (p.x - 500) * Math.cos(flight) + (p.y - 400) * Math.sin(flight));
     expect(behind[0]).toBeLessThan(0);
@@ -180,19 +201,19 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
   });
 
   it('draws 冰柱’s or 稜鏡’s one cone, which the sim marks, bigger and in a halo', () => {
-    const { draw } = setup();
+    const { draw, streaks } = setup();
     const fan = draw([
       { round: 7, tags: CONE },
       { round: 7, tags: CONE },
     ]);
-    const fanShard = fan[4] as Particle;
+    const fanShard = fan[3] as Particle;
     const fanLength = fanShard.scaleY;
-    const fanHalo = (fan[1] as Particle).scaleX;
+    const fanHalo = (fan[0] as Particle).scaleX;
+    const [fanTrail] = streaks() as [DrawnLine];
     const icicle = draw([{ round: 8, tags: CONE, form: SINGLE_CONE_FORM }]);
-    // A trail, a halo, four smaller shards, the shard, its core and the tail's four glints.
-    expect(icicle).toHaveLength(12);
+    // A halo, four smaller shards, the shard, its core and the tail's four glints.
+    expect(icicle).toHaveLength(11);
     expect(icicle.map((p) => p.texture)).toEqual([
-      streak,
       glow,
       shard,
       shard,
@@ -205,8 +226,11 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
       star,
       star,
     ]);
-    expect((icicle[6] as Particle).scaleY).toBeCloseTo(fanLength * BIG_CONE_SCALE, 12);
-    expect((icicle[1] as Particle).scaleX).toBeGreaterThan(fanHalo);
+    expect((icicle[5] as Particle).scaleY).toBeCloseTo(fanLength * BIG_CONE_SCALE, 12);
+    expect((icicle[0] as Particle).scaleX).toBeGreaterThan(fanHalo);
+    const [trail] = streaks() as [DrawnLine];
+    expect(widest(trail)).toBeCloseTo(widest(fanTrail) * BIG_CONE_SCALE, 2);
+    expect(lengthOf(trail)).toBeCloseTo(lengthOf(fanTrail) * BIG_CONE_SCALE, 2);
   });
 
   it('draws a fan’s last cone at its size, its round’s others ended before a frame saw them', () => {
@@ -214,7 +238,7 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
     const { draw } = setup();
     const last = draw([{ round: 3, tags: CONE }]);
     expect(last.map((p) => p.texture)).toEqual([
-      ...[streak, glow, shard, shard, shard, glow],
+      ...[glow, shard, shard, shard, glow],
       ...[star, star, star, star],
     ]);
   });
@@ -224,8 +248,8 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
     const amber = colorsOf(LOOK_BARRAGE);
     for (const tags of [BULLET, CONE]) {
       const sprites = draw([{ source: BARRAGE, tags }]);
-      expect(sprites.map((p) => p.texture)).toEqual([streak, glow, glow]);
-      expect(tintsOf(sprites)).toEqual([amber.main, amber.main, amber.light]);
+      expect(sprites.map((p) => p.texture)).toEqual([glow, glow]);
+      expect(tintsOf(sprites)).toEqual([amber.main, amber.light]);
     }
   });
 
@@ -234,36 +258,33 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
     // 冰晶哨's cones (a projectiles effect: round −1) carry cold.
     expect(tintsOf(draw([{ source: FIRE, tags: CONE }]))).toEqual([
       colorsOf(LOOK_ICE).main,
-      colorsOf(LOOK_ICE).main,
       colorsOf(LOOK_ICE).light,
     ]);
     expect(tintsOf(draw([{ source: POISON, tags: BULLET }]))).toEqual([
-      colorsOf(LOOK_POISON).main,
       colorsOf(LOOK_POISON).main,
       colorsOf(LOOK_POISON).light,
     ]);
     // A shot that ended this tick, its payload let go: plain.
     expect(tintsOf(draw([{ ended: true }]))).toEqual([
       colorsOf(LOOK_PLAIN).main,
-      colorsOf(LOOK_PLAIN).main,
       colorsOf(LOOK_PLAIN).light,
     ]);
   });
 
   it('draws a shot back by the rest of its tick’s move, its trail no longer than its way so far', () => {
-    const { draw } = setup();
+    const { draw, streaks } = setup();
     // Launched on tick 100 and drawn after it: where it starts, no trail yet.
     const fresh = draw([{ x: 500, launched: 100, source: BARRAGE }], 100, 0.25);
-    expect(fresh).toHaveLength(2);
-    expect((fresh[0] as Particle).x).toBe(500);
+    expect(fresh.map((p) => p.x)).toEqual([500, 500]);
+    expect(streaks()).toEqual([]);
     // A tick on (it moved 20 to 520): at alpha 0.25 it is 15 back, 5 along its way.
     const young = draw([{ x: 520, launched: 100, source: BARRAGE }], 101, 0.25);
-    expect(young).toHaveLength(3);
-    expect(young.map((p) => p.x)).toEqual([505, 505, 505]);
-    expect((young[0] as Particle).scaleX).toBeCloseTo(5 / 64, 12);
+    expect(young.map((p) => p.x)).toEqual([505, 505]);
+    expect(headOf(streaks()[0]).x).toBe(505);
+    expect(lengthOf(streaks()[0])).toBeCloseTo(5, 3);
     // Long in flight: its full trail.
-    const old = draw([{ x: 900, launched: 60, source: BARRAGE }], 101, 0.25);
-    expect((old[0] as Particle).scaleX).toBeCloseTo(34 / 64, 12);
+    draw([{ x: 900, launched: 60, source: BARRAGE }], 101, 0.25);
+    expect(lengthOf(streaks()[0])).toBeCloseTo(62, 3);
   });
 
   it('tells which way the newest round flies, once, for 霜晶’s attack pose', () => {
