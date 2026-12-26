@@ -4,14 +4,17 @@
  *
  * - The magma bomb in flight, read from the shot pool's lobbed shots (ShotPoolState: the launch
  *   point in vx/vy, the landing point in x/y, the landing tick in until): a glowing ball on a
- *   parabola over its BOMB_FLIGHT_TICKS with a tapering tail of embers behind it, its shadow on the floor growing and darkening as it
- *   falls, and a faint ring where it will land. A 火山 giant bomb (form LOB_VOLCANO) is bigger.
- * - The explosion ('explosion'): a white-hot flash, an orange ring out to its radius, embers
- *   thrown up and falling, and a scorch mark on the floor that stays until the wave is cleared.
- *   霜焰 (火冰, the 'ice' fusion) adds a white-blue frost ring outside the orange one.
+ *   parabola over its BOMB_FLIGHT_TICKS with a comet's tail of light behind it along its arc, its
+ *   shadow on the floor growing and darkening as it falls, and a faint ring where it will land. A
+ *   火山 giant bomb (form LOB_VOLCANO) is bigger.
+ * - The explosion ('explosion'): a white-hot flash, two orange rings out to its radius, embers
+ *   thrown up and falling, glowing cracks in the ground (src/render/floorLight.ts) and a scorch
+ *   mark on the floor that stays until the wave is cleared. 霜焰 (火冰, the 'ice' fusion) adds a
+ *   white-blue frost ring outside the orange ones.
  * - The fire zone (火地), read from the zone pool's signature zones: a glowing patch of ground that
- *   fades in, burns with a flicker (a wide one in a burning ring, src/render/auraRing.ts), flares on each pulse that hit something ('pulse' of kind
- *   'zone') and fades out by its expiry; under 霜焰 its edge is frosted. The effect zones (an
+ *   fades in, burns with a flicker (a wide one in a burning ring, src/render/auraRing.ts), flares
+ *   on each pulse that hit something ('pulse' of kind 'zone') and fades out by its expiry, the
+ *   cracks under it aglow all the while; under 霜焰 its edge is frosted. The effect zones (an
  *   outer's, a fusion's) are the zone layer's, as on every character's run (src/render/zones.ts).
  * - 火毒 瘟爆: an explosion that poisoned an enemy (an 'ailmentApplied' poison in the same tick on
  *   an enemy inside it) bubbles green in the poison skin's accent (shape 'bubble'); a poison
@@ -26,8 +29,11 @@ import type { ParticleContainer, Texture } from 'pixi.js';
 import type { ShotPoolState, ZonePoolState } from '../sim';
 import { hash01 } from './constructs/shared';
 import { drawAuraRing } from './auraRing';
+import { MARK_CRACK } from './floorLight';
+import type { FloorLight } from './floorLight';
 import { FX_BUBBLE, FX_FLAME, FX_FLASH, FX_SPARK, packColor } from './fx';
 import type { FxGroup, FxParticles } from './fx';
+import type { LightLines } from './lightLines';
 import { CONSTRUCT_COLORS, MAGMA_COLORS, mixColor } from './palette';
 import { defaultRandom } from './random';
 import type { RenderRandom } from './random';
@@ -53,10 +59,14 @@ const ARC_MAX = 210;
 const BOMB_HALO = 84;
 const BOMB_CORE = 38;
 const BOMB_HOT = 17;
-const BOMB_TRAIL = 46;
-/** The ember tail: this many glows, each this much flight progress further back. */
-const TRAIL_DOTS = 6;
-const TRAIL_STEP = 0.035;
+/** Its tail of light: this many pieces, each this much flight progress further back. */
+const TAIL_PIECES = 8;
+const TAIL_STEP = 0.042;
+/** The tail's and its haze's width at the ball, dark to dark, and how much thinner it ends. */
+const TAIL_WIDTH = 46;
+const TAIL_HAZE = 120;
+const TAIL_HAZE_HEAT = 0.55;
+const TAIL_TAPER = 0.82;
 const VOLCANO_SCALE = 2.2;
 const SHADOW_SIZE = 46;
 /** A 火地 this wide or wider burns in a ring (src/render/auraRing.ts), and its embers a second per 200 units of radius. */
@@ -69,10 +79,8 @@ const LANDING_RADIUS = 60;
 /** Texture sizes in pixels (src/render/fxTextures.ts). */
 const GLOW_SIZE = 64;
 const BUBBLE_SIZE = 32;
-const STREAK_LENGTH = 64;
-const STREAK_HEIGHT = 16;
 
-/** Sprites per pool: the bombs and their shadows (4 a bomb), and the fire zones (3 a zone). */
+/** Sprites per pool: the bombs (3 a bomb, and a shadow), and the fire zones (3 a zone). */
 const MAX_BOMBS = 48;
 const MAX_ZONES = 80;
 /** Scorch marks kept at once; a new one past this takes the oldest one's place. */
@@ -91,6 +99,8 @@ const SCORCH_FADE_MS = 900;
 /** A zone fades in over this share of its life and out over the last ZONE_FADE_OUT of it. */
 const ZONE_FADE_IN = 0.08;
 const ZONE_FADE_OUT = 0.3;
+/** How hot a fire zone keeps the cracks under it. */
+const ZONE_CRACK_HEAT = 0.62;
 /** A pulse that hit something flares its zone, decaying over this. */
 const PULSE_FLARE_MS = 180;
 const MAX_FLARES = 32;
@@ -231,6 +241,10 @@ export class MagmaLayer {
     private readonly tex: MagmaTextures,
     private readonly fx: FxParticles,
     private readonly rings: RingLayer,
+    /** The ground its bombs split, glowing on under its fire zones (src/render/floorLight.ts). */
+    private readonly floor: FloorLight,
+    /** Takes the bombs' tails, in the frame it has open at update. */
+    private readonly trails: LightLines,
     private readonly looks: MagmaLooks = DEFAULT_MAGMA_LOOKS,
     private readonly random: RenderRandom = defaultRandom,
   ) {
@@ -238,7 +252,7 @@ export class MagmaLayer {
     this.smoulder = new SpriteBatch('magma-smoulder', tex.glow, 'add', SCORCH_CAP);
     this.zoneGlow = new SpriteBatch('magma-zones', tex.glow, 'add', MAX_ZONES * 3);
     this.shadows = new SpriteBatch('magma-shadows', tex.glow, 'normal', MAX_BOMBS);
-    this.bombs = new SpriteBatch('magma-bombs', tex.glow, 'add', MAX_BOMBS * (4 + TRAIL_DOTS));
+    this.bombs = new SpriteBatch('magma-bombs', tex.glow, 'add', MAX_BOMBS * 3);
     this.rims.blendMode = 'add';
   }
 
@@ -471,6 +485,7 @@ export class MagmaLayer {
       const flicker =
         0.85 + 0.15 * Math.sin(this.timeMs * 0.011 + hash01(id, 7) * TAU) + 0.35 * flare;
       const k = fade * flicker;
+      this.floor.hold(MARK_CRACK, id, x, y, r, C.main, ZONE_CRACK_HEAT * k);
       const outer = (r * 2.5) / GLOW_SIZE;
       batch.add(this.tex.glow, 0.5, x, y, 0, outer, outer, packColor(M.zoneDeep, 0.55 * k));
       const mid = (r * 1.7) / GLOW_SIZE;
@@ -490,7 +505,7 @@ export class MagmaLayer {
       if (r >= RING_RADIUS) {
         // A wide 火地 burns in a ring (src/render/auraRing.ts), embers rising off its rim.
         drawAuraRing(
-          g,
+          this.floor.lines,
           x,
           y,
           r,
@@ -558,41 +573,8 @@ export class MagmaLayer {
         alpha: 0.12 + 0.25 * p,
       });
 
-      // A tapering tail of embers back along the arc (slice pass 2, Gemini's 「漸層拖尾」): each a
-      // step further back, smaller, dimmer and redder.
-      for (let k = 1; k <= TRAIL_DOTS && p - k * TRAIL_STEP > 0; k++) {
-        const at = bombPoseInto(this.backPose, fromX, fromY, toX, toY, p - k * TRAIL_STEP);
-        const u = k / (TRAIL_DOTS + 1);
-        const size = (BOMB_CORE * scale * (1 - 0.75 * u)) / GLOW_SIZE;
-        const color = mixColor(C.coreMid, M.zoneDeep, u);
-        air.add(
-          this.tex.glow,
-          0.5,
-          at.groundX,
-          at.groundY - at.height,
-          0,
-          size,
-          size,
-          packColor(color, 0.75 * (1 - u)),
-        );
-      }
-      // The trail points back along the arc: toward where the ball was a little earlier.
-      const back = bombPoseInto(this.backPose, fromX, fromY, toX, toY, p - 0.12);
-      const tdx = bx - back.groundX;
-      const tdy = by - (back.groundY - back.height);
-      const trailLength = Math.min(BOMB_TRAIL * scale, Math.sqrt(tdx * tdx + tdy * tdy) * 1.4);
-      if (trailLength > 1) {
-        air.add(
-          this.tex.streak,
-          1,
-          bx,
-          by,
-          Math.atan2(tdy, tdx),
-          trailLength / STREAK_LENGTH,
-          (BOMB_CORE * 0.8 * scale) / STREAK_HEIGHT,
-          packColor(C.main, 0.6),
-        );
-      }
+      this.tail(fromX, fromY, toX, toY, p, TAIL_HAZE * scale, TAIL_HAZE_HEAT, true);
+      this.tail(fromX, fromY, toX, toY, p, TAIL_WIDTH * scale, 1, false);
       const halo = (BOMB_HALO * scale) / GLOW_SIZE;
       air.add(this.tex.glow, 0.5, bx, by, 0, halo, halo, packColor(C.main, 0.55));
       const core = (BOMB_CORE * scale) / GLOW_SIZE;
@@ -602,6 +584,35 @@ export class MagmaLayer {
     }
     air.end();
     shadows.end();
+  }
+
+  /**
+   * A bomb's tail back along its arc from flight progress `p` (slice pass 2, Gemini's 「漸層拖尾」, in
+   * light since 2026-12-26): white-hot at the ball, thinning and reddening, never past its launch.
+   */
+  private tail(
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    p: number,
+    width: number,
+    heat: number,
+    haze: boolean,
+  ): void {
+    const { trails } = this;
+    trails.start(haze ? M.zoneDeep : C.main, haze);
+    for (let k = 0; k <= TAIL_PIECES && p - k * TAIL_STEP >= 0; k++) {
+      const at = bombPoseInto(this.backPose, fromX, fromY, toX, toY, p - k * TAIL_STEP);
+      const u = k / TAIL_PIECES;
+      trails.to(
+        at.groundX,
+        at.groundY - at.height,
+        width * (1 - TAIL_TAPER * u),
+        heat * (1 - u) ** 1.3,
+      );
+    }
+    trails.stop();
   }
 
   private flareOf(id: number): number {
@@ -616,7 +627,7 @@ export class MagmaLayer {
     const big = Math.sqrt(radius / LANDING_RADIUS);
     this.glow(FX_FLASH, x, y, radius * 1.5, 0xffffff, M.bombHot, 0.9, 130);
     this.glow(FX_FLASH, x, y, radius * 3, C.main, M.zoneDeep, 0.6, 320);
-    this.rings.shock(x, y, radius * 1.1, C.main, 10 * big, 320);
+    this.rings.blast(x, y, radius * 1.1, C.main, M.zoneDeep, 9 * big);
     if (this.looks.frost) {
       this.rings.shock(x, y, radius * 1.45, M.frostRim, 5 * big, 440);
       this.sparks(x, y, 5, M.frostRim, M.frost, 0.9 * big);
@@ -654,7 +665,10 @@ export class MagmaLayer {
       p.alpha0 = 0.5;
       p.fadeFrom = 0.3;
     }
-    if (scorch) this.addScorch(x, y, radius);
+    if (scorch) {
+      this.addScorch(x, y, radius);
+      this.floor.crack(x, y, radius, C.main);
+    }
   }
 
   private addScorch(x: number, y: number, radius: number): void {

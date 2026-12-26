@@ -72,6 +72,23 @@ describe('renderWeb (gd §3, §8 items 2, 9)', () => {
     expect(count(markup, /<g class="v3p-node"[^>]*opacity="0.16"/g)).toBe(model.nodes.length - 2);
   });
 
+  it('fades the links a filter leaves out, the lit ones and the ways on too', () => {
+    const model = webModel(web, layout, owning, account);
+    const links = (highlight: ReadonlySet<string> | null): string[] =>
+      renderWeb(web, model, { level: 1, scale: 0.4, lookup: zh, highlight }).match(
+        /<line class="v3p-edge[^>]*>/g,
+      ) ?? [];
+    const plain = links(null);
+    expect(plain.some((link) => link.includes('v3p-edge-next'))).toBe(true);
+    expect(plain.some((link) => link.includes('v3p-edge-lit'))).toBe(true);
+    for (const link of links(new Set())) {
+      // One opacity: a second one on the same element would be ignored.
+      const opacities = link.match(/ opacity="[^"]+"/g) ?? [];
+      expect(opacities).toHaveLength(1);
+      expect(Number(opacities[0]?.slice(10, -1))).toBeLessThanOrEqual(0.16);
+    }
+  });
+
   it('draws hidden outers as 「？」 and collapsed ones with their name', () => {
     const model = webModel(web, layout, start, account);
     const markup = renderWeb(web, model, { level: 0, scale: 0.2, lookup: zh });

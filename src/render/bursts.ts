@@ -343,7 +343,7 @@ export class Bursts {
     const r = Math.max(24, radius);
     this.glow(FX_FLASH, x, y, r * 1.6, 0xffffff, c.light, 0.85, 140);
     this.glow(FX_FLASH, x, y, r * 2.6, c.main, c.deep, 0.5, 280);
-    this.rings.shock(x, y, r * 1.05, c.main, 7, 300);
+    this.rings.blast(x, y, r * 1.05, c.main, c.deep, 7);
     this.sparks(x, y, 0, 0, BLAST_SPARKS, c.light, c.main, Math.min(1.4, 0.6 + r / 120));
   }
 

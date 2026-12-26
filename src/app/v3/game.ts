@@ -430,6 +430,7 @@ export class GamePage {
       data: this.data,
       zoom: readWebZoom(this.prefs),
       onZoom: (level) => writeWebZoom(this.prefs, level),
+      reducedMotion: this.loop.reducedMotion,
     });
     // Over the panel, which was appended after it.
     this.root.append(this.picker.root);
@@ -728,6 +729,7 @@ export class GamePage {
   private setReducedMotion(on: boolean): void {
     this.loop.reducedMotion = on;
     if (this.renderer !== null) this.renderer.reducedMotion = on;
+    if (this.panel !== null) this.panel.reducedMotion = on;
     writeReducedMotion(this.prefs, on);
   }
 

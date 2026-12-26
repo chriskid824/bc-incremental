@@ -6,7 +6,7 @@
  * URL parameters: `character` (default fire), `scope` (full, demoA, demoB), `locale` (en, zh-TW),
  * `wave` (the best wave, default 15: the recommended outers and revealAt15's), `shards`, `cores`,
  * `default=<n>` (the first n purchases of the default order owned), `singularity` (3 fusion slots),
- * `zoom` (the opening level: 0 far, 1 mid, 2 near, the default).
+ * `zoom` (the opening level: 0 far, 1 mid, 2 near, the default), `still` (reduced motion).
  *
  * The text here is for developers, not players, so it is plain English rather than i18n keys.
  */
@@ -54,6 +54,7 @@ const state = { progress: initial, starts: 0, backs: 0 };
 const panel = new WebPanel(host, {
   web,
   zoom: parseZoomLevel(params.get('zoom'), 2),
+  reducedMotion: params.has('still'),
   account,
   locale,
   initial,

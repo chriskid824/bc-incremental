@@ -141,6 +141,12 @@ const CSS = `
 .v3p .v3p-slot[data-filled='false'] { cursor: default; }
 .v3p-stage { position: relative; flex: 1; min-height: 0; }
 .v3p-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.v3p-light { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.v3p-stage[data-light='true'] .v3p-edge-lit,
+.v3p-stage[data-light='true'] .v3p-edge-glow,
+.v3p-stage[data-light='true'] .v3p-floor,
+.v3p-stage[data-light='true'] .v3p-glow { display: none; }
+.v3p-stage[data-light='true'] .v3p-edge-next { stroke-width: 3.5px; }
 .v3p-svg[data-dragging='true'] { cursor: grabbing; }
 .v3p-svg text { pointer-events: none; font-family: inherit; paint-order: stroke; stroke: #0b0d12; stroke-linejoin: round; }
 .v3p-svg .v3p-outer-label text, .v3p-svg .v3p-spoke text { pointer-events: auto; cursor: pointer; }

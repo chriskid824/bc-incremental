@@ -42,3 +42,28 @@ export function combCells(
   }
   return cells;
 }
+
+/**
+ * The middle of the cell (x, y) lies in, on the lattice of combCells: the nearest whole (q, r),
+ * found by rounding all three hex axes and keeping them summing to 0.
+ */
+export function cellAt(
+  x: number,
+  y: number,
+  cx: number,
+  cy: number,
+  size: number,
+): { readonly x: number; readonly y: number } {
+  const w = Math.sqrt(3) * size;
+  const r = (y - cy) / (1.5 * size);
+  const q = (x - cx) / w - r / 2;
+  let rq = Math.round(q);
+  let rr = Math.round(r);
+  const rs = Math.round(-q - r);
+  const dq = Math.abs(rq - q);
+  const dr = Math.abs(rr - r);
+  const ds = Math.abs(rs + q + r);
+  if (dq > dr && dq > ds) rq = -rr - rs;
+  else if (dr > ds) rr = -rq - rs;
+  return { x: cx + w * (rq + rr / 2), y: cy + 1.5 * size * rr };
+}

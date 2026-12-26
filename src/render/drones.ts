@@ -1,10 +1,10 @@
 /**
  * The run's drones and turrets (docs/v3 C5 design D25, §13.2): kite sprites from one texture
  * baked from the hive's kite (src/render/constructs/hive.ts), drawn between the last two ticks'
- * positions, nose along the move and outward while docked; a short trail behind each, from the
- * positions of its last TRAIL_TICKS sim ticks, as streak particles tapering, cooling from near
- * white to the skin's trail colour and fading (2026-12-17) in one
- * ParticleContainer; a small hive-green corner bracket on every enemy a drone dashes at; and each
+ * positions, nose along the move and outward while docked; a ribbon of light behind each, through
+ * the positions of its last TRAIL_TICKS sim ticks, white-hot at the kite and cooling through the
+ * skin's trail colour in a soft haze (src/render/lightLines.ts, the renderer's trails); a small
+ * hive-green corner bracket on every enemy a drone dashes at; and each
  * turret as a square base in its seat with a barrel that turns toward the enemy its last firing
  * aimed at (the turretFire event, through EnemyLayer.positionOf) and recoils when it fires. Its
  * shots are drawn by the shot pool's layer (src/render/poolShots.ts). A spirit, a timed row of a
@@ -33,29 +33,24 @@ import {
 } from '../sim';
 import type { DroneViewState, SimState } from '../sim';
 import { KITE } from './constructs/hive';
-import { packColor } from './fx';
-import { CONSTRUCT_COLORS, mixColor } from './palette';
+import type { LightLines } from './lightLines';
+import { CONSTRUCT_COLORS } from './palette';
 
 const C = CONSTRUCT_COLORS.hive;
 
-/** Sim ticks of positions each drone's trail keeps (§13.2: K = 5). */
-export const TRAIL_TICKS = 5;
+/** Sim ticks of positions each drone's trail keeps (§13.2's K = 5, longer for a ribbon of light). */
+export const TRAIL_TICKS = 14;
 /** A move shorter than this a tick keeps the last heading, so a drone that sits still keeps it. */
 export const HEADING_HOLD_PX = 0.01;
 
-/** Streak texture size in pixels (src/render/fxTextures.ts). */
-const STREAK_LENGTH = 64;
-const STREAK_HEIGHT = 16;
 const TRAIL_WIDTH = 9;
-/** Each streak reaches a little past the older point, so the trail reads as one stroke. */
-const TRAIL_OVERLAP = 1.3;
-const TRAIL_ALPHA = 0.7;
-/**
- * The trail tapers and cools (2026-12-17, 熔核's bomb tail carried over): its oldest piece this
- * share narrower than its newest, and its newest this share of the way to white.
- */
+/** A ribbon's light runs out into the dark this many times as wide as its trail, its haze more. */
+const RIBBON = 3.2;
+const RIBBON_HAZE = 8;
+const RIBBON_HAZE_HEAT = 0.55;
+/** Its oldest end is this share narrower than its newest; a dash's goes out this far back. */
 const TRAIL_TAPER = 0.6;
-const TRAIL_HEAT = 0.5;
+const TRAIL_REACH = 320;
 /**
  * 冰晶哨 (E8's seated sentry, gd:528 「地上長出小冰柱，頂端一點黃綠光」): a small ice pillar seen from
  * above, a long hexagonal crystal standing still, with a yellow-green spark at its tip. Every
@@ -67,8 +62,9 @@ const SENTRY_LENGTH = 22;
 const SENTRY_WIDTH = 9;
 /** A spirit's kite and trail width, as a share of a drone's. */
 export const SPIRIT_SCALE = 0.6;
-/** Shorter trail pieces (a drone at rest) are not drawn. */
-const MIN_STREAK_PX = 0.5;
+/** A trail this short (a drone at rest) is not drawn; one glows in full from BRIGHT_PX on. */
+const MIN_TRAIL_PX = 4;
+const BRIGHT_PX = 40;
 /** The kite texture's pixels per arena unit, enough for a crisp kite on a large screen. */
 const KITE_RESOLUTION = 4;
 /** The chase bracket's corners sit this far outside the enemy's radius. */
@@ -512,13 +508,11 @@ export class DroneLayer {
   readonly view = new Container({ label: 'drones' });
   /** Share of the run's drones docked at the last update (HiveCoreView's setDocked). */
   dockedShare = 1;
-  private readonly trails: ParticleContainer;
   private readonly brackets = new Graphics({ label: 'drone-brackets' });
   private readonly kites: ParticleContainer;
   private readonly kiteTexture: Texture;
   private readonly kiteAnchorX: number;
   private readonly kiteAnchorY: number;
-  private readonly streakSprites: Particle[] = [];
   private readonly kiteSprites: Particle[] = [];
   private readonly spirits: ParticleContainer;
   private readonly spiritSprites: Particle[] = [];
@@ -539,21 +533,15 @@ export class DroneLayer {
   private readonly trailWidth: number;
 
   /**
-   * `streak` is the effect sheet's spark streak (src/render/fxTextures.ts); `skin` the drones'
-   * colours (the turrets keep the hive's).
+   * `trails` takes the ribbons, in the frame it has open at update; `skin` is the drones' colours
+   * (the turrets keep the hive's).
    */
   constructor(
     renderer: Renderer,
-    private readonly streak: Texture,
+    private readonly trails: LightLines,
     private readonly skin: DroneSkin = HIVE_DRONE_SKIN,
   ) {
     this.trailWidth = skin.trailWidth ?? TRAIL_WIDTH;
-    this.trails = new ParticleContainer({
-      label: 'drone-trails',
-      texture: streak,
-      dynamicProperties: { position: true, rotation: true, color: true, vertex: true },
-    });
-    this.trails.blendMode = 'add';
     const kite = drawKite(new Graphics(), skin);
     const bounds = kite.getLocalBounds();
     this.kiteAnchorX = -bounds.minX / bounds.width;
@@ -645,7 +633,6 @@ export class DroneLayer {
       dynamicProperties: { position: true, rotation: false, color: false, vertex: false },
     });
     this.view.addChild(
-      this.trails,
       this.brackets,
       this.kites,
       this.bases,
@@ -660,8 +647,6 @@ export class DroneLayer {
     this.tracks.clear();
     this.turrets.clear();
     this.dockedShare = 1;
-    this.trails.particleChildren.length = 0;
-    this.trails.update();
     this.kites.particleChildren.length = 0;
     this.kites.update();
     this.bases.particleChildren.length = 0;
@@ -692,16 +677,13 @@ export class DroneLayer {
     this.tracks.follow(state);
     this.turrets.follow(state, dtMs, enemies);
     this.dockedShare = dockedFraction(ds, count);
-    const streaks = this.trails.particleChildren;
     const kites = this.kites.particleChildren;
     const spirits = this.spirits.particleChildren;
-    const previousStreaks = streaks.length;
     const previousKites = kites.length;
     const previousSpirits = spirits.length;
     const previousTurrets = this.bases.particleChildren.length;
     const previousSentries = this.sentries.particleChildren.length;
     let sentryCount = 0;
-    let streakCount = 0;
     let kiteCount = 0;
     let spiritCount = 0;
     let turretCount = 0;
@@ -730,7 +712,7 @@ export class DroneLayer {
       const base = spirit ? SPIRIT_SCALE : 1;
       const size = droneSize(ds, s) * base;
       // The kite grows with its row's size; its trail keeps its width (E4).
-      streakCount = this.drawTrail(track.trail, hx, hy, streakCount, this.trailWidth * base);
+      this.drawTrail(track.trail, hx, hy, this.trailWidth * base);
       const kite = spirit ? this.spirit(spiritCount++) : this.kite(kiteCount++);
       kite.x = hx;
       kite.y = hy;
@@ -740,8 +722,6 @@ export class DroneLayer {
         resized = true;
       }
     }
-    streaks.length = streakCount;
-    if (streakCount !== previousStreaks) this.trails.update();
     kites.length = kiteCount;
     if (kiteCount !== previousKites || resized) this.kites.update();
     spirits.length = spiritCount;
@@ -786,33 +766,45 @@ export class DroneLayer {
     barrel.rotation = angle;
   }
 
-  /** Streaks `width` wide from the drawn position back through the trail, fading with age. */
-  private drawTrail(trail: TrailRing, hx: number, hy: number, n: number, width: number): number {
-    let fromX = hx;
-    let fromY = hy;
+  /** A ribbon of light from the drawn position back through the trail, in its haze. */
+  private drawTrail(trail: TrailRing, hx: number, hy: number, width: number): void {
+    let length = 0;
+    let x = hx;
+    let y = hy;
     for (let age = 0; age < trail.size; age++) {
-      const toX = trail.x(age);
-      const toY = trail.y(age);
-      const dx = fromX - toX;
-      const dy = fromY - toY;
-      const length = Math.sqrt(dx * dx + dy * dy);
-      if (length >= MIN_STREAK_PX) {
-        const streak = this.streakSprite(n++);
-        streak.x = fromX;
-        streak.y = fromY;
-        streak.rotation = Math.atan2(dy, dx);
-        const old = age / TRAIL_TICKS;
-        streak.scaleX = (length * TRAIL_OVERLAP) / STREAK_LENGTH;
-        streak.scaleY = (width * (1 - TRAIL_TAPER * old)) / STREAK_HEIGHT;
-        streak.color = packColor(
-          mixColor(this.skin.trail, 0xffffff, TRAIL_HEAT * (1 - old)),
-          TRAIL_ALPHA * (1 - old),
-        );
-      }
-      fromX = toX;
-      fromY = toY;
+      length += Math.hypot(x - trail.x(age), y - trail.y(age));
+      x = trail.x(age);
+      y = trail.y(age);
     }
-    return n;
+    if (length < MIN_TRAIL_PX) return;
+    const glow = Math.min(1, length / BRIGHT_PX);
+    this.ribbon(trail, hx, hy, width * RIBBON_HAZE, RIBBON_HAZE_HEAT * glow, true);
+    this.ribbon(trail, hx, hy, width * RIBBON, glow, false);
+  }
+
+  private ribbon(
+    trail: TrailRing,
+    hx: number,
+    hy: number,
+    width: number,
+    heat: number,
+    haze: boolean,
+  ): void {
+    const { trails } = this;
+    trails.start(this.skin.trail, haze);
+    trails.to(hx, hy, width, heat);
+    let x = hx;
+    let y = hy;
+    let way = 0;
+    let old = 0;
+    for (let age = 0; age < trail.size && old < 1; age++) {
+      way += Math.hypot(x - trail.x(age), y - trail.y(age));
+      x = trail.x(age);
+      y = trail.y(age);
+      old = Math.min(1, Math.max((age + 1) / TRAIL_TICKS, way / TRAIL_REACH));
+      trails.to(x, y, width * (1 - TRAIL_TAPER * old), heat * (1 - old) ** 1.3);
+    }
+    trails.stop();
   }
 
   /** A corner bracket around every enemy a drone dashes at, where the enemy is drawn. */
@@ -847,16 +839,6 @@ export class DroneLayer {
         join: 'round',
       });
     }
-  }
-
-  private streakSprite(n: number): Particle {
-    let sprite = this.streakSprites[n];
-    if (sprite === undefined) {
-      sprite = new Particle({ texture: this.streak, anchorX: 1, anchorY: 0.5 });
-      this.streakSprites.push(sprite);
-    }
-    this.trails.particleChildren[n] = sprite;
-    return sprite;
   }
 
   /** The nth sprite of a turret layer, its `sprites` pool, made from `texture` when new. */

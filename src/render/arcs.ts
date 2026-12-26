@@ -1,40 +1,45 @@
 /**
- * Chain lightning: jagged bolts between chain hits, redrawn into one additive Graphics each
- * frame. A bolt re-rolls its zigzag every few frames while it lives, so it flickers like an
- * electric arc; it is a wide purple glow (COLORS.chain) with a white-hot core, thinner on later jumps. Pooled
- * and capped; when full, the oldest bolt is replaced. Once it has struck, its last shape lingers
- * as an afterglow for AFTERGLOW_MS (2026-12-17, 熔核's bomb tail carried over to 雷塔's
- * attack): a faint violet band round a thin pale line, held still and fading.
+ * Chain lightning: a bolt between chain hits (src/render/bolt.ts), drawn as lines of light
+ * (src/render/lightLines.ts): a white-hot beam in COLORS.chain in a wide haze, with violet
+ * branches that thin and cool to their tips, and short ones splashing off the enemy it strikes. It
+ * re-rolls its shape every few frames while it lives, so it flickers like an electric arc; later
+ * jumps are thinner and have fewer branches, and so has every bolt of a crowded volley. Pooled and
+ * capped; when full, the oldest bolt is replaced. Once it has struck, its last shape lingers as an
+ * afterglow for AFTERGLOW_MS (2026-12-17, 熔核's bomb tail carried over to 雷塔's attack): held
+ * still, cooling through its violet and going out from its branches' tips.
  */
 
-import { Graphics } from 'pixi.js';
-import { COLORS } from './palette';
+import type { Mesh } from 'pixi.js';
+import { growBolt, newBolt } from './bolt';
+import type { BoltShape, Limb } from './bolt';
+import { LightLines } from './lightLines';
+import type { LightRamps } from './lightRamp';
+import { COLORS, CONSTRUCT_COLORS } from './palette';
 import { defaultRandom } from './random';
 import type { RenderRandom } from './random';
 import { ageStep } from './timing';
 
-const ARC_MS = 180;
-/** The afterglow's length, and its band's and its line's widths and alphas at its start. */
-const AFTERGLOW_MS = 240;
-const AFTERGLOW_BAND = 12;
-const AFTERGLOW_BAND_ALPHA = 0.2;
-const AFTERGLOW_LINE = 2;
-const AFTERGLOW_LINE_ALPHA = 0.45;
-/** The afterglow's pale line: the chain's violet toward white. */
-const AFTERGLOW_LIGHT = 0xe6dbff;
-/** The zigzag is re-rolled this often. */
+export const ARC_MS = 180;
+export const AFTERGLOW_MS = 260;
+/** The shape is re-rolled this often. */
 const REJITTER_MS = 42;
-const MAX_ARCS = 120;
-/** Roughly one kink per this many arena units. */
-const SEGMENT_LENGTH = 30;
-const MIN_SEGMENTS = 4;
-const MAX_SEGMENTS = 14;
-/** Sideways jitter of a kink, as a fraction of the bolt length (capped in units). */
-const JITTER = 0.16;
-const MAX_JITTER = 34;
+export const MAX_ARCS = 120;
+/** A first jump's beam and its haze, a deeper violet, from dark to dark, in arena units. */
+const BEAM_WIDTH = 58;
+const HAZE_WIDTH = 180;
+const HAZE_HEAT = 0.8;
+const HAZE_COLOR = CONSTRUCT_COLORS.teslaTower.deep;
+/** The strike itself: this much wider at first, for about STRIKE_MS. */
+const STRIKE = 0.7;
+const STRIKE_MS = 34;
 /** Width factor lost per jump after the first, down to MIN_WIDTH. */
-const WIDTH_PER_JUMP = 0.14;
-const MIN_WIDTH = 0.4;
+const WIDTH_PER_JUMP = 0.16;
+const MIN_WIDTH = 0.36;
+/** A volley of up to CALM bolts has all its branches; one of CROWDED has none. */
+const CALM = 6;
+const CROWDED = 36;
+/** The haze follows every HAZE_STEP-th point: it is too wide for the kinks. */
+const HAZE_STEP = 4;
 
 interface Arc {
   fromX: number;
@@ -42,6 +47,8 @@ interface Arc {
   toX: number;
   toY: number;
   width: number;
+  /** The share of its branches it grows. */
+  detail: number;
   ageMs: number;
   /** Time until the next re-roll. */
   rejitterMs: number;
@@ -49,19 +56,28 @@ interface Arc {
   flicker: number;
   /** Added since the last update (see src/render/timing.ts). */
   fresh: boolean;
-  /** Polyline x0, y0, x1, y1, …, rebuilt in place on every re-roll. */
-  readonly points: number[];
-  /** A short side fork; empty when the bolt has none this roll. */
-  readonly fork: number[];
+  readonly shape: BoltShape;
 }
 
 export class ArcLayer {
-  readonly view = new Graphics({ label: 'chain-arcs' });
+  private readonly lines: LightLines;
   private readonly arcs: Arc[] = [];
   private readonly pool: Arc[] = [];
 
-  constructor(private readonly random: RenderRandom = defaultRandom) {
-    this.view.blendMode = 'add';
+  constructor(
+    ramps: LightRamps,
+    private readonly random: RenderRandom = defaultRandom,
+  ) {
+    this.lines = new LightLines(ramps, 'chain-arcs', 9000);
+  }
+
+  get view(): Mesh {
+    return this.lines.view;
+  }
+
+  /** Bolts on screen, their afterglows too. */
+  get size(): number {
+    return this.arcs.length;
   }
 
   /** A bolt for the `chainIndex`-th jump (1 = first jump). */
@@ -74,6 +90,8 @@ export class ArcLayer {
     arc.toX = toX;
     arc.toY = toY;
     arc.width = Math.max(MIN_WIDTH, 1 - WIDTH_PER_JUMP * (chainIndex - 1));
+    const room = 1 - (this.arcs.length - CALM) / (CROWDED - CALM);
+    arc.detail = Math.min(1, Math.max(0, room)) * (chainIndex <= 1 ? 1 : 0.55);
     arc.ageMs = 0;
     arc.fresh = true;
     reroll(arc, this.random);
@@ -83,12 +101,11 @@ export class ArcLayer {
   clear(): void {
     for (const arc of this.arcs) this.pool.push(arc);
     this.arcs.length = 0;
-    this.view.clear();
+    this.lines.clear();
   }
 
   update(dtMs: number): void {
-    const g = this.view;
-    g.clear();
+    this.lines.begin();
     let kept = 0;
     for (let i = 0; i < this.arcs.length; i++) {
       const arc = this.arcs[i] as Arc;
@@ -100,33 +117,66 @@ export class ArcLayer {
         continue;
       }
       this.arcs[kept++] = arc;
-      if (arc.ageMs >= ARC_MS) {
-        // The afterglow: the bolt's last shape, still, fading out.
-        const u = (arc.ageMs - ARC_MS) / AFTERGLOW_MS;
-        const left = (1 - u) * (1 - u);
-        const w = arc.width;
-        g.poly(arc.points, false).stroke({
-          width: AFTERGLOW_BAND * w,
-          color: COLORS.chain,
-          alpha: AFTERGLOW_BAND_ALPHA * left,
-        });
-        g.poly(arc.points, false).stroke({
-          width: AFTERGLOW_LINE * w,
-          color: AFTERGLOW_LIGHT,
-          alpha: AFTERGLOW_LINE_ALPHA * left,
-        });
-        continue;
-      }
-      arc.rejitterMs -= stepMs;
-      if (arc.rejitterMs <= 0) reroll(arc, this.random);
-      const t = arc.ageMs / ARC_MS;
-      // Full strength for the first half, then a quick fade.
-      const fade = (t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5) * arc.flicker;
-      const w = arc.width;
-      drawBolt(g, arc.points, w, fade);
-      if (arc.fork.length > 0) drawBolt(g, arc.fork, w * 0.6, fade * 0.8);
+      if (arc.ageMs < ARC_MS) {
+        arc.rejitterMs -= stepMs;
+        if (arc.rejitterMs <= 0) reroll(arc, this.random);
+        this.drawLive(arc);
+      } else this.drawAfterglow(arc);
     }
     this.arcs.length = kept;
+    this.lines.end();
+  }
+
+  private drawLive(arc: Arc): void {
+    const t = arc.ageMs / ARC_MS;
+    // Full strength for the first half, then a quick fade into the afterglow's.
+    const heat = (t < 0.5 ? 1 : 1 - (t - 0.5) * 0.7) * arc.flicker;
+    const strike = 1 + STRIKE * Math.exp(-arc.ageMs / STRIKE_MS);
+    const width = BEAM_WIDTH * arc.width * strike;
+    const { limbs, count } = arc.shape;
+    this.haze((limbs[0] as Limb).points, HAZE_WIDTH * arc.width, HAZE_HEAT * heat);
+    for (let i = 0; i < count; i++) this.limb(limbs[i] as Limb, width, heat, 0);
+  }
+
+  private drawAfterglow(arc: Arc): void {
+    // The bolt's last shape, still, cooling: its branches go out from their tips back.
+    const left = 1 - (arc.ageMs - ARC_MS) / AFTERGLOW_MS;
+    const { limbs, count } = arc.shape;
+    const width = BEAM_WIDTH * arc.width * (0.35 + 0.35 * left);
+    const heat = 0.55 * left * arc.flicker;
+    this.haze((limbs[0] as Limb).points, HAZE_WIDTH * arc.width * 0.7, 0.3 * left * left);
+    for (let i = 0; i < count; i++) this.limb(limbs[i] as Limb, width, heat, 1 - left);
+  }
+
+  /** One line of the bolt; a loose one thins and cools to its tip, the more the more is `gone`. */
+  private limb(limb: Limb, width: number, heat: number, gone: number): void {
+    const { lines } = this;
+    const { points } = limb;
+    const last = points.length / 2 - 1;
+    const wide = width * limb.width;
+    const hot = heat * limb.heat;
+    lines.start(COLORS.chain);
+    for (let i = 0; i <= last; i++) {
+      const u = limb.loose ? i / last : 0;
+      const cool = 1 - u * (0.6 + 0.8 * gone);
+      lines.to(
+        points[i * 2] as number,
+        points[i * 2 + 1] as number,
+        wide * (1 - 0.6 * u),
+        hot * Math.max(0, cool),
+      );
+    }
+    lines.stop();
+  }
+
+  private haze(points: readonly number[], width: number, heat: number): void {
+    const { lines } = this;
+    const last = points.length / 2 - 1;
+    lines.start(HAZE_COLOR, true);
+    for (let i = 0; i <= last; i += HAZE_STEP) {
+      lines.to(points[i * 2] as number, points[i * 2 + 1] as number, width, heat);
+    }
+    lines.stop();
   }
 }
 
@@ -137,61 +187,18 @@ function createArc(): Arc {
     toX: 0,
     toY: 0,
     width: 1,
+    detail: 1,
     ageMs: 0,
     rejitterMs: 0,
     flicker: 1,
     fresh: true,
-    points: [],
-    fork: [],
+    shape: newBolt(),
   };
 }
 
-function drawBolt(g: Graphics, points: number[], width: number, alpha: number): void {
-  g.poly(points, false).stroke({ width: 30 * width, color: COLORS.chain, alpha: 0.14 * alpha });
-  g.poly(points, false).stroke({ width: 14 * width, color: COLORS.chain, alpha: 0.28 * alpha });
-  g.poly(points, false).stroke({ width: 7 * width, color: COLORS.chain, alpha: 0.9 * alpha });
-  g.poly(points, false).stroke({ width: 3 * width, color: 0xffffff, alpha });
-}
-
-/** Rebuilds the zigzag (and maybe a fork) with fresh random kinks; the ends stay pinned. */
+/** A fresh shape and brightness; the ends stay pinned. */
 function reroll(arc: Arc, random: RenderRandom): void {
   arc.rejitterMs = REJITTER_MS;
-  arc.flicker = 0.7 + 0.3 * random();
-  const { fromX, fromY, toX, toY } = arc;
-  const dx = toX - fromX;
-  const dy = toY - fromY;
-  const len = Math.sqrt(dx * dx + dy * dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  const jitter = Math.min(MAX_JITTER, len * JITTER);
-  const segments = Math.min(MAX_SEGMENTS, Math.max(MIN_SEGMENTS, Math.round(len / SEGMENT_LENGTH)));
-  const points = arc.points;
-  points.length = 0;
-  points.push(fromX, fromY);
-  for (let s = 1; s < segments; s++) {
-    const t = s / segments;
-    // Kinks are largest mid-bolt.
-    const envelope = Math.sin(Math.PI * t);
-    const offset = (random() * 2 - 1) * jitter * (0.4 + 0.6 * envelope);
-    points.push(fromX + dx * t + nx * offset, fromY + dy * t + ny * offset);
-  }
-  points.push(toX, toY);
-
-  const fork = arc.fork;
-  fork.length = 0;
-  if (len < 60 || random() < 0.4) return;
-  // Fork off one of the kinks, angled away from the bolt.
-  const at = 1 + Math.floor(random() * (segments - 1));
-  let x = points[at * 2] ?? fromX;
-  let y = points[at * 2 + 1] ?? fromY;
-  const side = random() < 0.5 ? -1 : 1;
-  const angle = Math.atan2(dy, dx) + side * (0.5 + random() * 0.5);
-  const step = len * (0.08 + random() * 0.06);
-  fork.push(x, y);
-  for (let k = 0; k < 3; k++) {
-    const a = angle + (random() * 2 - 1) * 0.6;
-    x += Math.cos(a) * step;
-    y += Math.sin(a) * step;
-    fork.push(x, y);
-  }
+  arc.flicker = 0.8 + 0.2 * random();
+  growBolt(arc.shape, arc.fromX, arc.fromY, arc.toX, arc.toY, arc.detail, random);
 }

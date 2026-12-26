@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FX_SPARK, FxParticles } from './fx';
 import type { FxParticle } from './fx';
 import { COLORS } from './palette';
+import { LightRamps } from './lightRamp';
 import { RingLayer } from './rings';
 
 interface BurstsModule {
@@ -44,7 +45,12 @@ describe('the renderer’s v3 events (§2.9)', () => {
       if (p !== null) spawned.push(p);
       return p;
     });
-    const bursts = new Bursts(fx, new FxParticles({ glow: tex }), TEXTURES, new RingLayer());
+    const bursts = new Bursts(
+      fx,
+      new FxParticles({ glow: tex }),
+      TEXTURES,
+      new RingLayer(new LightRamps()),
+    );
     // The player is to the left of the enemy: the sparks fly left.
     bursts.blocked(1200, 540, -240, 0);
     expect(spawned.length).toBeGreaterThan(1);

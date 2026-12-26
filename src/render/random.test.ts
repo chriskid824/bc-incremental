@@ -10,12 +10,15 @@ import type { EnemyState } from '../sim';
 import type { BurnStack, Enemy } from '../sim/systems/context';
 import { makeTestData } from '../sim/testing';
 import { ArcLayer } from './arcs';
+import { FloorLight } from './floorLight';
 import { FxParticles } from './fx';
+import { LightRamps } from './lightRamp';
 import { ShardParticles } from './particles';
 import { defaultRandom } from './random';
 import type { RenderRandom } from './random';
 import { RingLayer } from './rings';
 import { ScreenShake } from './shake';
+import { drawnLines } from './testing';
 
 /** What the scenes use of bursts.ts' Bursts. */
 interface BurstsLayer {
@@ -75,7 +78,11 @@ function newBursts(random?: RenderRandom): {
 } {
   const fx = new FxParticles({ glow: tex });
   const under = new FxParticles({ glow: tex });
-  return { bursts: new Bursts(fx, under, TEXTURES, new RingLayer(), random), fx, under };
+  return {
+    bursts: new Bursts(fx, under, TEXTURES, new RingLayer(new LightRamps()), random),
+    fx,
+    under,
+  };
 }
 
 /** Three burn records live through the scene's tick 1: EnemyLayer draws the live ones. */
@@ -113,14 +120,21 @@ const SCENES: Readonly<Record<string, (random?: RenderRandom) => unknown>> = {
     return offsets;
   },
   arcs: (random) => {
-    const arcs = new ArcLayer(random);
+    const arcs = new ArcLayer(new LightRamps(), random);
     arcs.add(0, 0, 320, 60, 1);
     arcs.add(-200, 10, 140, -220, 2);
     arcs.update(16);
     arcs.update(50);
-    return arcs.view.context.instructions.map((i) =>
-      JSON.stringify((i.data as { path?: { instructions: unknown } }).path?.instructions),
-    );
+    return drawnLines(arcs.view);
+  },
+  floor: (random) => {
+    const floor = new FloorLight(new LightRamps(), random);
+    floor.crack(0, 0, 60, 0xff8040);
+    floor.frost(200, 0, 90, 0x80c0ff);
+    floor.sear(0, 200, 70, 0xb080ff);
+    floor.begin();
+    floor.update(16);
+    return drawnLines(floor.view);
   },
   bursts: (random) => {
     const { bursts, fx } = newBursts(random);
@@ -232,6 +246,7 @@ describe('src/render reads no clock and no unseeded stream (OWN test 3)', () => 
     expect(source).toContain('const random = options.random ?? defaultRandom;');
     for (const layer of [
       'ArcLayer',
+      'FloorLight',
       'DamageNumbers',
       'EnemyLayer',
       'Bursts',

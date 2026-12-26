@@ -34,10 +34,10 @@ describe('the renderer on a character run', () => {
     expect(source).toMatch(
       /const hive = options\.construct === 'hive' \|\| look\?\.construct === 'hive';/,
     );
-    expect(source).toMatch(/\? new DroneLayer\(app\.renderer, textures\.streak\)\s*:/);
+    expect(source).toMatch(/\? new DroneLayer\(app\.renderer, trails\)\s*:/);
     // Any other character's homing shots (an effect's, 熔核's 餘燼彈) in their looks (V2).
     expect(source).toMatch(
-      /this\.poolShots =\s*hive \|\| summons\s*\? new PoolShotLayer\(textures\)\s*: look !== null\s*\? new PoolShotLayer\(textures, this\.sourceLooks\)\s*: null;/,
+      /this\.poolShots =\s*hive \|\| summons\s*\? new PoolShotLayer\(textures, trails\)\s*: look !== null\s*\? new PoolShotLayer\(textures, trails, this\.sourceLooks\)\s*: null;/,
     );
     expect(source).toMatch(/const summons = look !== null && !hive && look\.summons;/);
   });
@@ -46,10 +46,8 @@ describe('the renderer on a character run', () => {
     expect(source).toMatch(
       /const swarmLook = hive && look !== null \? swarmLooks\(slotSkins\(look\)\) : null;/,
     );
-    expect(source).toMatch(/this\.swarm =\s*swarmLook === null \? null : new SwarmLayer\(/);
-    expect(source).toMatch(
-      /new DroneLayer\(app\.renderer, textures\.streak, swarmDroneSkin\(swarmLook\)\)/,
-    );
+    expect(source).toMatch(/this\.swarm =\s*swarmLook === null\s*\? null\s*: new SwarmLayer\(/);
+    expect(source).toMatch(/new DroneLayer\(app\.renderer, trails, swarmDroneSkin\(swarmLook\)\)/);
     // `?hive` and the summons on another construct keep the plain impact ring.
     expect(source).toMatch(
       /case 'impact':\s*if \(this\.swarm !== null\) \{\s*this\.swarm\.impact\([\s\S]*?\} else \{\s*this\.rings\.impact\(event\.x, event\.y, event\.radius\);/,
@@ -106,7 +104,7 @@ describe('the renderer on a character run', () => {
       /this\.zones =\s*look === null\s*\? null\s*: new ZoneLayer\(\s*textures,\s*this\.fx,\s*this\.flames,\s*sourceLooks,\s*\{ skipSignature: this\.magma !== null \},/,
     );
     expect(source).toMatch(
-      /this\.straightShots = look === null \? null : new StraightShotLayer\(textures, sourceLooks\);/,
+      /this\.straightShots =\s*look === null \? null : new StraightShotLayer\(textures, trails, sourceLooks\);/,
     );
     // Off 熔核's run a burst waits for its first area hit to name its look, drawn at the tick's
     // end; 熔核's are its own.
@@ -135,6 +133,33 @@ describe('the renderer on a character run', () => {
     expect(at('this.zones.airView')).toBeGreaterThan(at('this.enemies.view,'));
     expect(at('[this.straightShots.view]')).toBeGreaterThan(at('this.projectiles.view,'));
     expect(at('[this.straightShots.view]')).toBeLessThan(at('[this.poolShots.view]'));
+  });
+
+  it('opens the trails’ and the floor’s frames before every layer that draws light in them, and closes them after', () => {
+    // Planted bugs: a slash drawn after the trails' frame has closed, or a zone after the floor's.
+    const render = /\n {2}render\([^)]*\): void \{([\s\S]*?)\n {2}\}/.exec(source)?.[1] ?? '';
+    const at = (call: string): number => {
+      expect(render.split(call)).toHaveLength(2);
+      return render.indexOf(call);
+    };
+    const inTrails = [
+      'drones?',
+      'straightShots',
+      'poolShots?',
+      'magma?',
+      'slashes?',
+      'bloodTrails?',
+    ];
+    for (const layer of inTrails) {
+      expect(at(`this.${layer}.update(`)).toBeGreaterThan(at('this.trails.begin();'));
+      expect(at(`this.${layer}.update(`)).toBeLessThan(at('this.trails.end();'));
+    }
+    for (const layer of ['magma?', 'zones?']) {
+      expect(at(`this.${layer}.update(`)).toBeGreaterThan(at('this.floor?.begin();'));
+      expect(at(`this.${layer}.update(`)).toBeLessThan(at('this.floor?.update(dt);'));
+    }
+    // Every layer given the trails is among them.
+    expect(source.match(/\btrails,|\btrails\)/g)).toHaveLength(9);
   });
 
   it('draws a nova at the player as 火環, an explode as a small blast', () => {

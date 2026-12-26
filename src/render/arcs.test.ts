@@ -1,73 +1,126 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ArcLayer } from './arcs';
+import { AFTERGLOW_MS, ArcLayer, ARC_MS, MAX_ARCS } from './arcs';
+import { LightRamps } from './lightRamp';
+import { COLORS } from './palette';
+import { drawnLines, hottest, widest } from './testing';
+import type { DrawnLine } from './testing';
 
-/** Stroke widths drawn by the layer's last update, in draw order. */
-function strokeWidths(arcs: ArcLayer): number[] {
-  const widths: number[] = [];
-  for (const instruction of arcs.view.context.instructions) {
-    if (instruction.action === 'stroke') widths.push(instruction.data.style.width);
-  }
-  return widths;
-}
+const ramps = new LightRamps();
+const VIOLET = Math.fround(ramps.row(COLORS.chain));
+
+/** The bolts' own lines: from end to end, in the chain's violet, no haze. */
+const beams = (arcs: ArcLayer): DrawnLine[] =>
+  drawnLines(arcs.view).filter((line) => !line.haze && line.row === VIOLET);
+/** How far the farthest of a line's points (its dark ends aside) moved from `a` to `b`. */
+const moved = (a: DrawnLine, b: DrawnLine): number =>
+  Math.max(
+    ...a.points.slice(1, -1).map((p, i) => {
+      const q = b.points[i + 1] ?? { x: Infinity, y: 0 };
+      return Math.hypot(q.x - p.x, q.y - p.y);
+    }),
+  );
 
 describe('ArcLayer', () => {
-  it('caps live bolts, replacing the oldest', () => {
-    const arcs = new ArcLayer();
-    for (let i = 0; i < 200; i++) arcs.add(0, 0, 200, 0, 1);
+  it('draws a bolt as a white-hot line of the chain’s violet in a wide haze, branches beside it', () => {
+    const arcs = new ArcLayer(ramps);
+    arcs.add(0, 0, 400, 0, 1);
     arcs.update(16);
-    // Four strokes per bolt, four more for a fork: 120 bolts at most.
-    const strokes = strokeWidths(arcs).length;
-    expect(strokes).toBeGreaterThanOrEqual(120 * 4);
-    expect(strokes).toBeLessThanOrEqual(120 * 8);
+    const [haze, main, ...others] = drawnLines(arcs.view);
+    if (haze === undefined || main === undefined) throw new Error('no bolt');
+    expect(haze.haze).toBe(true);
+    expect(main.haze).toBe(false);
+    expect(main.row).toBe(VIOLET);
+    expect(widest(haze)).toBeGreaterThan(1.5 * widest(main));
+    expect(hottest(main)).toBeGreaterThan(0.75);
+    // Its ends lie on the enemies it jumps between (the first and last points are the caps').
+    expect(main.points[1]).toMatchObject({ x: 0, y: 0 });
+    expect(main.points.at(-2)).toMatchObject({ x: 400, y: 0 });
+    expect(others.length).toBeGreaterThan(5);
+    // Branches cool to their tips.
+    const branch = others.at(-1) as DrawnLine;
+    expect(branch.points.at(-2)?.heat).toBeLessThan(branch.points[1]?.heat as number);
+  });
+
+  it('caps live bolts, replacing the oldest', () => {
+    const arcs = new ArcLayer(ramps);
+    for (let i = 0; i < 200; i++) arcs.add(0, i, 50, i, 1);
+    expect(arcs.size).toBe(MAX_ARCS);
+    arcs.update(16);
+    // Jumps this short have no branches: one line a bolt.
+    const rows = beams(arcs).map((line) => line.points[1]?.y);
+    expect(rows).toEqual(Array.from({ length: MAX_ARCS }, (_, i) => 200 - MAX_ARCS + i));
+  });
+
+  it('sheds the branches of a crowded volley’s bolts, not the bolts', () => {
+    const arcs = new ArcLayer(ramps);
+    for (let i = 0; i < 60; i++) arcs.add(0, i, 400, i, 1);
+    arcs.update(16);
+    const lines = beams(arcs);
+    const from = (y: number): number => lines.filter((line) => line.points[1]?.y === y).length;
+    expect(from(0)).toBeGreaterThan(1);
+    for (let i = 40; i < 60; i++) expect(from(i)).toBe(1);
+  });
+
+  it('flickers: rolls a new shape every few frames while it lives, and none after', () => {
+    const arcs = new ArcLayer(ramps);
+    arcs.add(0, 0, 400, 0, 1);
+    arcs.update(16);
+    const first = beams(arcs)[0] as DrawnLine;
+    arcs.update(10);
+    expect(moved(first, beams(arcs)[0] as DrawnLine)).toBeLessThan(0.01);
+    arcs.update(40);
+    expect(moved(first, beams(arcs)[0] as DrawnLine)).toBeGreaterThan(1);
   });
 
   it('keeps a new bolt on screen through a slow first frame, then lets it fade out', () => {
-    const arcs = new ArcLayer();
+    const arcs = new ArcLayer(ramps);
     arcs.add(0, 0, 40, 0, 1);
     arcs.update(500);
-    expect(strokeWidths(arcs)).toHaveLength(4);
+    expect(beams(arcs)).toHaveLength(1);
     arcs.update(500);
-    expect(strokeWidths(arcs)).toHaveLength(0);
+    expect(drawnLines(arcs.view)).toHaveLength(0);
+    expect(arcs.size).toBe(0);
   });
 
-  it('leaves an afterglow once a bolt has struck: its shape held still, two strokes, fading out', () => {
-    const arcs = new ArcLayer();
-    arcs.add(0, 0, 40, 0, 1);
+  it('leaves an afterglow once a bolt has struck: its last shape held still, cooling and thinner', () => {
+    const arcs = new ArcLayer(ramps);
+    arcs.add(0, 0, 400, 0, 1);
     arcs.update(16);
-    arcs.update(170);
-    const firstPath = (): string =>
-      JSON.stringify(
-        (arcs.view.context.instructions[0]?.data as { path: { instructions: unknown } }).path
-          .instructions,
-      );
-    const shape = firstPath();
-    // Past its 180 ms: two strokes, a wide faint band and a thin line, in the bolt's last shape.
+    arcs.update(ARC_MS - 20);
+    const struck = beams(arcs)[0] as DrawnLine;
     arcs.update(20);
-    const glow = arcs.view.context.instructions.filter((i) => i.action === 'stroke');
-    expect(glow).toHaveLength(2);
-    expect(firstPath()).toBe(shape);
-    const alphaAt = (): number =>
-      (arcs.view.context.instructions[0] as { data: { style: { alpha: number } } }).data.style
-        .alpha;
-    const early = alphaAt();
-    arcs.update(100);
-    expect(alphaAt()).toBeLessThan(early);
-    arcs.update(200);
-    expect(strokeWidths(arcs)).toHaveLength(0);
+    const glow = beams(arcs)[0] as DrawnLine;
+    expect(moved(struck, glow)).toBeLessThan(0.01);
+    expect(hottest(glow)).toBeLessThan(hottest(struck));
+    expect(widest(glow)).toBeLessThan(widest(struck));
+    arcs.update(AFTERGLOW_MS / 2);
+    const later = beams(arcs)[0] as DrawnLine;
+    expect(moved(struck, later)).toBeLessThan(0.01);
+    expect(hottest(later)).toBeLessThan(hottest(glow));
+    arcs.update(AFTERGLOW_MS);
+    expect(drawnLines(arcs.view)).toHaveLength(0);
   });
 
   it('draws later chain jumps thinner', () => {
-    const widest = (chainIndex: number): number => {
-      const arcs = new ArcLayer();
-      // Short bolts never fork, so the strokes are exactly the bolt's four layers.
+    const beam = (chainIndex: number): number => {
+      const arcs = new ArcLayer(ramps);
       arcs.add(0, 0, 40, 0, chainIndex);
       arcs.update(16);
-      return Math.max(...strokeWidths(arcs));
+      return Math.max(...beams(arcs).map(widest));
     };
-    expect(widest(2)).toBeLessThan(widest(1));
-    expect(widest(4)).toBeLessThan(widest(2));
-    expect(widest(50)).toBeGreaterThan(0);
+    expect(beam(2)).toBeLessThan(beam(1));
+    expect(beam(4)).toBeLessThan(beam(2));
+    expect(beam(50)).toBeGreaterThan(0);
+  });
+
+  it('is empty again after clear()', () => {
+    const arcs = new ArcLayer(ramps);
+    arcs.add(0, 0, 400, 0, 1);
+    arcs.update(16);
+    arcs.clear();
+    expect(arcs.size).toBe(0);
+    expect(drawnLines(arcs.view)).toHaveLength(0);
   });
 });
 

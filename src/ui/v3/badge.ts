@@ -431,7 +431,7 @@ export function badgeSvg(
   if (lit) {
     parts.push(
       `<polygon class="v3p-glow" points="${hexPoints(r + 14)}" fill="${color}" opacity="0.1"/>`,
-      `<polygon points="${hexPoints(r + 7)}" fill="${color}" opacity="0.2"/>`,
+      `<polygon class="v3p-glow" points="${hexPoints(r + 7)}" fill="${color}" opacity="0.2"/>`,
     );
   } else if (state === 'buyable') {
     parts.push(`<polygon points="${hexPoints(r + 6)}" fill="${open}" opacity="0.1"/>`);
@@ -444,6 +444,12 @@ export function badgeSvg(
   parts.push(
     `<polygon class="v3p-badge" points="${hexPoints(r)}" fill="${fill}" stroke="${frame}" stroke-width="${width}"/>`,
   );
+  if (lit) {
+    // The frame's white-hot middle, as in a lit tube.
+    parts.push(
+      `<polygon points="${hexPoints(r)}" fill="none" stroke="${mix(frame, '#ffffff', 0.78)}" stroke-width="1.8"/>`,
+    );
+  }
   if (tier !== 'minor') {
     parts.push(
       `<polygon points="${hexPoints(r - 8)}" fill="none" stroke="${frame}" stroke-width="2" opacity="${lit ? 0.75 : 0.5}"/>`,

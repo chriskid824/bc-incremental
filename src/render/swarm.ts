@@ -9,7 +9,8 @@
  *   「無人機留下淡淡的航跡」), sampled every WAKE_EVERY sim ticks and fading over WAKE_MS; the
  *   trail skin may shed embers, frost or bubbles behind them too.
  * - The impact ('impact'): a flash and a ring out to its splash radius (40 for the signature),
- *   and sparks thrown outward, or the impact skin's effect.
+ *   and sparks thrown outward, or the impact skin's effect; the comb's cells under it light up
+ *   (src/render/floorLight.ts).
  * - A turret's muzzle flash ('turretFire') at the barrel's tip, toward its target.
  *
  * Fusion skins are parameters (gd §5.3, §11.7): the owned fusions' skins in slot order give the
@@ -29,6 +30,7 @@ import type { ShapeId, Skin } from '../data/web/types';
 import { DOCK_RADIUS } from './constructs/hive';
 import { droneSize, HIVE_DRONE_SKIN, SPIRIT_SCALE } from './drones';
 import type { DroneSkin, KiteMotif } from './drones';
+import type { FloorLight } from './floorLight';
 import { FX_BUBBLE, FX_DEBRIS, FX_FLAME, FX_FLASH, FX_SPARK, packColor } from './fx';
 import type { FxGroup, FxParticles } from './fx';
 import { CONSTRUCT_COLORS, HIVE_COLORS, mixColor } from './palette';
@@ -254,6 +256,8 @@ export class SwarmLayer {
     private readonly tex: SwarmTextures,
     private readonly fx: FxParticles,
     private readonly rings: RingLayer,
+    /** The comb's cells its impacts light up (src/render/floorLight.ts). */
+    private readonly floor: FloorLight,
     looks: SwarmLooks = PLAIN_SWARM,
     private readonly random: RenderRandom = defaultRandom,
   ) {
@@ -302,6 +306,7 @@ export class SwarmLayer {
     this.rings.impact(x, y, radius, this.impactColor);
     if (this.impactsLeft <= 0) return;
     this.impactsLeft--;
+    this.floor.cells(x, y, this.impactColor);
     const out = Math.atan2(y - cy, x - cx);
     const color = this.impactColor;
     this.glow(FX_FLASH, x, y, Math.max(28, radius * 1.3), HIVE_COLORS.flash, color, 0.75, 150);

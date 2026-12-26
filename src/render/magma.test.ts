@@ -6,6 +6,7 @@ import { LOB_VOLCANO } from '../sim/emitters/lob';
 import type { LobSpec } from '../sim/emitters/types';
 import { magmaBomb } from '../sim/rules/magmaBomb';
 import { MOTION_HOMING, MOTION_LOB } from '../sim/systems/shots';
+import { FloorLight, MARK_CRACK } from './floorLight';
 import { FX_BUBBLE, FX_FLASH, FxParticles } from './fx';
 import {
   arcHeight,
@@ -19,8 +20,12 @@ import {
   zoneFade,
 } from './magma';
 import type { MagmaTextures } from './magma';
+import { LightLines } from './lightLines';
+import { LightRamps } from './lightRamp';
 import { MAGMA_COLORS } from './palette';
 import { RingLayer } from './rings';
+import { frameOf, hottest, widest } from './testing';
+import type { DrawnLine } from './testing';
 
 const tex = Texture.WHITE;
 const TEXTURES: MagmaTextures = { glow: tex, streak: tex, flame: tex, bubble: tex };
@@ -106,13 +111,19 @@ const NO_ZONES = zonePool([]);
 
 function setup(frost = false) {
   const fx = new FxParticles({ glow: tex });
-  const rings = new RingLayer();
+  const rings = new RingLayer(new LightRamps());
+  const floor = new FloorLight(new LightRamps());
+  const trails = new LightLines(new LightRamps(), 'test');
   const shock = vi.spyOn(rings, 'shock');
+  const blast = vi.spyOn(rings, 'blast');
+  const crack = vi.spyOn(floor, 'crack');
+  const hold = vi.spyOn(floor, 'hold');
   let n = 0;
   // A fixed stream: the layer's draws are the test's to know.
   const random = (): number => (((n++ * 0.37) % 1) + 1) % 1;
-  const magma = new MagmaLayer(TEXTURES, fx, rings, { frost, poison: 0x3fd08a }, random);
-  return { fx, rings, shock, magma };
+  const looks = { frost, poison: 0x3fd08a };
+  const magma = new MagmaLayer(TEXTURES, fx, rings, floor, trails, looks, random);
+  return { fx, rings, floor, trails, shock, blast, crack, hold, magma };
 }
 
 const sprites = (view: ParticleContainer): number => view.particleChildren.length;
@@ -150,25 +161,53 @@ describe('the bomb’s flight (gd §1.2, §11.4: a parabola with a shadow)', () 
     expect(bombProgress(124, 140, 1)).toBe(1);
   });
 
-  it('draws a shadow, an ember tail and four sprites a lobbed shot, none for the other shots', () => {
-    const { magma } = setup();
+  it('draws a shadow, three glows and a tail of light a lobbed shot, none for the other shots', () => {
+    const { magma, trails } = setup();
     const [, , , , shadows] = magma.groundViews as ParticleContainer[];
     const shots = shotPool([
       { fromX: 960, fromY: 540, x: 1200, y: 400, until: 124 },
       { fromX: 0, fromY: 0, x: 300, y: 300, until: 999, motion: MOTION_HOMING },
       { fromX: 960, fromY: 540, x: 700, y: 700, until: 130, form: VOLCANO_FORM },
     ]);
-    magma.update(shots, 3, NO_ZONES, 0, 112, 1, 16);
+    const tails = frameOf(trails, () => magma.update(shots, 3, NO_ZONES, 0, 112, 1, 16));
     expect(sprites(shadows as ParticleContainer)).toBe(2);
-    // Four sprites a bomb and its ember tail: six glows each this far into the flight.
-    expect(sprites(magma.airView)).toBe(20);
+    expect(sprites(magma.airView)).toBe(6);
     const halo = (k: number): number => magma.airView.particleChildren[k]?.scaleX ?? 0;
-    // The giant bomb's halo (sprite 17: the second bomb's tail, trail, then halo) is bigger than
-    // the first's (sprite 7).
-    expect(halo(17)).toBeGreaterThan(halo(7) * 2);
+    // The giant bomb's halo and tail are bigger than the other's.
+    expect(halo(3)).toBeGreaterThan(halo(0) * 2);
+    expect(tails.map((tail) => tail.haze)).toEqual([true, false, true, false]);
+    const [haze, tail, , giant] = tails as [DrawnLine, DrawnLine, DrawnLine, DrawnLine];
+    expect(widest(haze)).toBeGreaterThan(widest(tail));
+    expect(widest(giant)).toBeGreaterThan(widest(tail) * 2);
     // Gone once they leave the pool.
-    magma.update(NO_SHOTS, 0, NO_ZONES, 0, 131, 1, 16);
+    expect(frameOf(trails, () => magma.update(NO_SHOTS, 0, NO_ZONES, 0, 131, 1, 16))).toEqual([]);
     expect(sprites(magma.airView)).toBe(0);
+  });
+
+  it('trails its light back along the arc it flew, white-hot at the ball, never past its launch', () => {
+    const { magma, trails } = setup();
+    const shots = shotPool([{ fromX: 960, fromY: 540, x: 1260, y: 540, until: 124 }]);
+    const tailAt = (tick: number): DrawnLine | undefined =>
+      frameOf(trails, () => magma.update(shots, 1, NO_ZONES, 0, tick, 1, 16))[1];
+    // Just launched: no way flown yet.
+    expect(tailAt(100)).toBeUndefined();
+    const young = tailAt(104)?.points.slice(1, -1) ?? [];
+    expect(young.length).toBeGreaterThan(2);
+    expect(Math.min(...young.map((p) => p.x))).toBeGreaterThanOrEqual(960);
+    const tail = tailAt(118) as DrawnLine;
+    const points = tail.points.slice(1, -1);
+    const ball = bombPose(960, 540, 1260, 540, 18 / 24);
+    expect([points[0]?.x, points[0]?.y]).toEqual([
+      expect.closeTo(ball.groundX, 2),
+      expect.closeTo(ball.groundY - ball.height, 2),
+    ]);
+    expect(points[0]?.heat).toBe(1);
+    expect(hottest(tail)).toBe(1);
+    for (const p of points) {
+      const on = bombPose(960, 540, 1260, 540, (p.x - 960) / 300);
+      expect(p.y).toBeCloseTo(on.groundY - on.height, 1);
+    }
+    expect(points.at(-1)?.heat).toBe(0);
   });
 });
 
@@ -195,6 +234,28 @@ describe('the fire zone (火地)', () => {
     expect(sprites(glows as ParticleContainer)).toBe(0);
   });
 
+  it('keeps the ground split under it, and burns in a ring of light if it is wide', () => {
+    const { magma, floor, hold } = setup();
+    const zones = zonePool([
+      { id: 1, radius: 60, created: 100, expiresAt: 190 },
+      { id: 2, radius: 90, created: 100, expiresAt: 190 },
+      { id: 3, radius: 90, created: 100, expiresAt: 220, signature: false },
+    ]);
+    const frame = (count: number): number => {
+      floor.begin();
+      magma.update(NO_SHOTS, 0, zones, count, 140, 1, 16);
+      return floor.lines.size;
+    };
+    expect(frame(1)).toBe(0);
+    expect(hold.mock.calls.map((call) => call.slice(0, 6))).toEqual([
+      [MARK_CRACK, 1, 500, 400, 60, 0xff7a2f],
+    ]);
+    expect(frame(2)).toBeGreaterThan(200);
+    hold.mockClear();
+    frame(3);
+    expect(hold.mock.calls.map((call) => call[1])).toEqual([1, 2]);
+  });
+
   it('flares on a pulse that hit something', () => {
     const { magma } = setup();
     const [, , glows] = magma.groundViews as ParticleContainer[];
@@ -210,13 +271,15 @@ describe('the fire zone (火地)', () => {
 });
 
 describe('the explosion', () => {
-  it('flashes, rings out to its radius in the character orange and leaves a scorch mark', () => {
-    const { fx, shock, magma } = setup();
+  it('flashes, rings out to its radius in the character orange, splits the ground and leaves a scorch mark', () => {
+    const { fx, shock, blast, crack, magma } = setup();
     magma.explosion(800, 400, 60);
     magma.flushTick();
     expect(fx.count(FX_FLASH)).toBeGreaterThanOrEqual(2);
-    expect(shock).toHaveBeenCalledTimes(1);
-    expect(shock.mock.calls[0]?.slice(0, 4)).toEqual([800, 400, 66, 0xff7a2f]);
+    expect(blast).toHaveBeenCalledTimes(1);
+    expect(blast.mock.calls[0]?.slice(0, 5)).toEqual([800, 400, 66, 0xff7a2f, 0xc2340f]);
+    expect(shock).not.toHaveBeenCalled();
+    expect(crack.mock.calls).toEqual([[800, 400, 60, 0xff7a2f]]);
     expect(magma.scorchMarks).toBe(1);
   });
 
@@ -231,20 +294,21 @@ describe('the explosion', () => {
     expect(magma.scorchMarks).toBe(0);
   });
 
-  it('draws 連環爆’s small blasts without a scorch mark', () => {
-    const { shock, magma } = setup();
+  it('draws 連環爆’s small blasts without a scorch mark or cracks', () => {
+    const { blast, crack, magma } = setup();
     magma.smallBlast(800, 400, 40);
-    expect(shock).toHaveBeenCalledTimes(1);
+    expect(blast).toHaveBeenCalledTimes(1);
+    expect(crack).not.toHaveBeenCalled();
     expect(magma.scorchMarks).toBe(0);
   });
 
-  it('adds 霜焰’s white-blue frost ring outside the orange one', () => {
-    const { shock, magma } = setup(true);
+  it('adds 霜焰’s white-blue frost ring outside the orange ones', () => {
+    const { shock, blast, magma } = setup(true);
     magma.explosion(800, 400, 60);
-    expect(shock).toHaveBeenCalledTimes(2);
-    const [orange, frost] = shock.mock.calls;
+    expect(shock).toHaveBeenCalledTimes(1);
+    const [frost] = shock.mock.calls;
     expect(frost?.[3]).toBe(MAGMA_COLORS.frostRim);
-    expect(frost?.[2]).toBeGreaterThan(orange?.[2] ?? Infinity);
+    expect(frost?.[2]).toBeGreaterThan(blast.mock.calls[0]?.[2] ?? Infinity);
   });
 });
 

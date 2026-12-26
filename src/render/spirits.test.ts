@@ -10,9 +10,12 @@ import {
   DroneLayer,
   DroneTracks,
   SPIRIT_SCALE,
-  TRAIL_TICKS,
 } from './drones';
 import type { DroneFrame, EnemyLocator } from './drones';
+import { LightLines } from './lightLines';
+import { LightRamps } from './lightRamp';
+import { frameOf, widest } from './testing';
+import type { DrawnLine } from './testing';
 
 /**
  * A slot of a fake pool: its id (the pool's rows come and go, so ids skip), kind and motion.
@@ -134,18 +137,21 @@ describe('spirits in the drone layer', () => {
 
   it('draws a spirit as a drone’s kite at SPIRIT_SCALE, over the turrets, and its trail at that width; draws no bracket for its target', () => {
     expect(SPIRIT_SCALE).toBe(0.6);
-    const layer = new DroneLayer(renderer, Texture.WHITE);
+    const trails = new LightLines(new LightRamps(), 'test');
+    const layer = new DroneLayer(renderer, trails);
     const kites = part<ParticleContainer>(layer, 'drone-kites');
     const spirits = part<ParticleContainer>(layer, 'spirit-kites');
-    const trails = part<ParticleContainer>(layer, 'drone-trails');
     const brackets = part<Graphics>(layer, 'drone-brackets');
     // Over the turrets; only the sentries' icicles (E8) go over the spirits.
     expect(layer.view.children.at(-2)).toBe(spirits);
     expect(layer.view.children.at(-1)?.label).toBe('sentry-icicles');
     // A drone dashing along x beside the spirit, both +10 px a tick.
     const dash = (tick: number): Slot => ({ ...spirit(2, tick, 600), kind: DRONE_KIND_DRONE });
+    let ribbons: DrawnLine[] = [];
     for (let tick = 1; tick <= 7; tick++) {
-      layer.update(sim(tick, [dash(tick), spirit(9, tick)]), 0.5, enemies);
+      ribbons = frameOf(trails, () =>
+        layer.update(sim(tick, [dash(tick), spirit(9, tick)]), 0.5, enemies),
+      );
     }
     expect([kites.particleChildren.length, spirits.particleChildren.length]).toEqual([1, 1]);
     const kite = kites.particleChildren[0];
@@ -156,12 +162,17 @@ describe('spirits in the drone layer', () => {
     expectAngle(s?.rotation ?? NaN, 0);
     expect([s?.anchorX, s?.anchorY]).toEqual([kite?.anchorX, kite?.anchorY]);
     expect(s?.texture).toBe(kite?.texture);
-    // Its trail: as many streaks as a drone's, SPIRIT_SCALE as wide.
-    const streaks = trails.particleChildren;
-    expect(streaks).toHaveLength(2 * TRAIL_TICKS);
-    const drone = streaks.slice(0, TRAIL_TICKS).map((p) => p.scaleY);
-    const mine = streaks.slice(TRAIL_TICKS).map((p) => p.scaleY);
-    mine.forEach((w, i) => expect(w).toBeCloseTo((drone[i] as number) * SPIRIT_SCALE, 12));
+    // Its trail: a haze and a ribbon like a drone's, SPIRIT_SCALE as wide.
+    expect(ribbons).toHaveLength(4);
+    const [droneHaze, drone, spiritHaze, mine] = ribbons as [
+      DrawnLine,
+      DrawnLine,
+      DrawnLine,
+      DrawnLine,
+    ];
+    expect(mine.points).toHaveLength(drone.points.length);
+    expect(widest(mine)).toBeCloseTo(widest(drone) * SPIRIT_SCALE, 2);
+    expect(widest(spiritHaze)).toBeCloseTo(widest(droneHaze) * SPIRIT_SCALE, 2);
     // Only the drone's target is bracketed.
     expect(brackets.context.instructions).toHaveLength(1);
     layer.update(sim(8, [{ ...dash(8), mode: DRONE_DOCKED }, spirit(9, 8)]), 0.5, enemies);
@@ -169,18 +180,22 @@ describe('spirits in the drone layer', () => {
   });
 
   it('drops a spirit’s kite and trail once it has left the pool, and forgets every spirit at reset', () => {
-    const layer = new DroneLayer(renderer, Texture.WHITE);
+    const trails = new LightLines(new LightRamps(), 'test');
+    const layer = new DroneLayer(renderer, trails);
     const spirits = part<ParticleContainer>(layer, 'spirit-kites');
-    const trails = part<ParticleContainer>(layer, 'drone-trails');
     layer.update(sim(1, [DOCKED, spirit(4, 1), spirit(6, 1, 300)]), 0.5, enemies);
     layer.update(sim(2, [DOCKED, spirit(4, 2), spirit(6, 2, 300)]), 0.5, enemies);
     expect(spirits.particleChildren.map((p) => p.x)).toEqual([1215, 315]);
     // 4 left in tick 3's stage: 6 moved down a slot, and keeps its own trail.
-    layer.update(sim(3, [DOCKED, spirit(6, 3, 300)]), 0.5, enemies);
+    const ribbons = frameOf(trails, () =>
+      layer.update(sim(3, [DOCKED, spirit(6, 3, 300)]), 0.5, enemies),
+    );
     expect(spirits.particleChildren.map((p) => p.x)).toEqual([325]);
-    expect(trails.particleChildren.every((p) => p.x < 1000)).toBe(true);
-    layer.update(sim(4, [DOCKED]), 0.5, enemies);
-    expect([spirits.particleChildren.length, trails.particleChildren.length]).toEqual([0, 0]);
+    expect(ribbons).toHaveLength(2);
+    expect(ribbons.every((ribbon) => ribbon.points.every((p) => p.x < 1000))).toBe(true);
+    // The docked drone at rest leaves none.
+    expect(frameOf(trails, () => layer.update(sim(4, [DOCKED]), 0.5, enemies))).toEqual([]);
+    expect(spirits.particleChildren).toHaveLength(0);
     layer.update(sim(5, [DOCKED, spirit(8, 1)]), 0.5, enemies);
     expect(spirits.particleChildren).toHaveLength(1);
     layer.reset();
