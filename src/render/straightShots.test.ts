@@ -169,12 +169,16 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
     // The shard's long axis is its texture's y: a quarter turn past the flight, here up −y.
     const flight = Math.atan2(-4, 20);
     expect(body?.rotation).toBeCloseTo(flight + Math.PI / 2, 12);
-    // Its streak of light runs back from it along the flight.
-    expect(streaks()).toHaveLength(3);
-    const [trail] = streaks() as [DrawnLine];
-    const [head, end] = [headOf(trail), trail.points.at(-2) as DrawnPoint];
-    expect([head.x, head.y]).toEqual([500, 400]);
-    expect(Math.atan2(head.y - end.y, head.x - end.x)).toBeCloseTo(flight, 4);
+    // Two streaks of light run back from it along the flight: a wide haze, then its core over it.
+    expect(streaks()).toHaveLength(6);
+    const [haze, trail] = streaks() as [DrawnLine, DrawnLine];
+    for (const line of [haze, trail]) {
+      const [head, end] = [headOf(line), line.points.at(-2) as DrawnPoint];
+      expect([head.x, head.y]).toEqual([500, 400]);
+      expect(Math.atan2(head.y - end.y, head.x - end.x)).toBeCloseTo(flight, 4);
+    }
+    expect([haze.haze, trail.haze]).toEqual([true, false]);
+    expect(widest(haze)).toBeGreaterThan(widest(trail) * 2);
     // The smaller shards sit behind it, one either side, turned a little outward, and smaller.
     for (const [flank, at] of [
       [left, CONE_FLANKS[0]],
@@ -209,7 +213,7 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
     const fanShard = fan[3] as Particle;
     const fanLength = fanShard.scaleY;
     const fanHalo = (fan[0] as Particle).scaleX;
-    const [fanTrail] = streaks() as [DrawnLine];
+    const fanTrails = streaks().slice(0, 2);
     const icicle = draw([{ round: 8, tags: CONE, form: SINGLE_CONE_FORM }]);
     // A halo, four smaller shards, the shard, its core and the tail's four glints.
     expect(icicle).toHaveLength(11);
@@ -228,9 +232,13 @@ describe('StraightShotLayer (V2: cones, barrage bullets and bolts in flight)', (
     ]);
     expect((icicle[5] as Particle).scaleY).toBeCloseTo(fanLength * BIG_CONE_SCALE, 12);
     expect((icicle[0] as Particle).scaleX).toBeGreaterThan(fanHalo);
-    const [trail] = streaks() as [DrawnLine];
-    expect(widest(trail)).toBeCloseTo(widest(fanTrail) * BIG_CONE_SCALE, 2);
-    expect(lengthOf(trail)).toBeCloseTo(lengthOf(fanTrail) * BIG_CONE_SCALE, 2);
+    // Its haze and its core are bigger alike.
+    expect(streaks()).toHaveLength(2);
+    streaks().forEach((trail, i) => {
+      const fanTrail = fanTrails[i] as DrawnLine;
+      expect(widest(trail)).toBeCloseTo(widest(fanTrail) * BIG_CONE_SCALE, 2);
+      expect(lengthOf(trail)).toBeCloseTo(lengthOf(fanTrail) * BIG_CONE_SCALE, 2);
+    });
   });
 
   it('draws a fan’s last cone at its size, its round’s others ended before a frame saw them', () => {
